@@ -1,6 +1,6 @@
 # Architecture du compilateur
 
-État : étape 1 sur 4 (build et lexer). Ce document grandit à chaque étape.
+État : étape 2 sur 4 (build, lexer, parser). Ce document grandit à chaque étape.
 
 ## Outils utilisés
 
@@ -12,7 +12,7 @@ change entre versions majeures : si `codegen.c` ne compile plus après une mise
 
 ```
 fichier.azr → main.c → lexer.c → parser.c → checker.c → codegen.c → linker → exécutable
-              fait     fait      étape 2    étape 3     étape 4     étape 4
+              fait     fait      fait       étape 3     étape 4     étape 4
 ```
 
 1. **main.c** lit tout le fichier en mémoire. Ce texte reste chargé jusqu'à la
@@ -21,14 +21,38 @@ fichier.azr → main.c → lexer.c → parser.c → checker.c → codegen.c → 
    son genre, son texte, sa ligne, sa colonne et sa valeur si c'est un entier.
    Les espaces et les commentaires disparaissent ici.
 
-Pour l'instant, `build/azur fichier.azr` affiche les jetons.
+3. **parser.c** demande les jetons un par un et construit l'arbre décrit dans
+   `ast.h` : un `Program` contient des `Function`, qui contiennent des
+   `Statement` (instructions), qui contiennent des `Expression`.
+
+Pour l'instant, `build/azur fichier.azr` vérifie seulement la syntaxe.
+
+## Lire l'arbre
+
+`build/azur --tree fichier.azr` montre comment ton code est compris. Chaque
+opération est entre parenthèses : `1 + 2 * 3` s'affiche `(1 + (2 * 3))`. Un
+`elseif` s'affiche comme un `if` dans un `else`, car c'est ainsi qu'il est rangé.
+
+## Le parser
+
+- Une fonction par règle de grammaire, avec la règle en commentaire.
+- Les priorités sont toutes dans `binary_precedence`.
+- À la première erreur de syntaxe, le jeton courant devient la fin du fichier :
+  toutes les fonctions en cours se terminent seules. Une seule erreur de syntaxe
+  est donc signalée par compilation.
+- Limite connue : le parser est récursif. Des dizaines de milliers de
+  parenthèses ou d'opérations dans une seule expression épuiseraient la pile.
 
 ## Les erreurs
 
 Tous les messages sont dans la table de `diagnostic.c`, chacun avec un code
 stable. Le lexer n'affiche rien : il renvoie un `TOKEN_ERROR` qui contient le
-genre d'erreur, et l'appelant l'affiche. Le lexer peut donc continuer et
-trouver plusieurs erreurs d'un coup.
+genre d'erreur, et le parser l'affiche. Le lexer peut donc continuer et trouver
+plusieurs erreurs d'un coup.
+
+Quand il manque quelque chose, l'erreur montre le jeton trouvé à la place. S'il
+est sur une autre ligne, elle montre plutôt la fin de la ligne incomplète. Voir
+`error_position` dans `parser.c`.
 
 Pour ajouter une erreur : un genre dans `DiagnosticKind` (`diagnostic.h`), puis
 son code et son message dans `diagnostic_texts` (`diagnostic.c`).
@@ -43,7 +67,9 @@ son code et son message dans `diagnostic_texts` (`diagnostic.c`).
   Valgrind en attendant : au 23 décembre 2026, Valgrind ne démarre pas ici, car
   la glibc installée (2.44+r78) n'a plus de symboles en ligne.
 - `tests/test_lexer.c` : teste le lexer directement.
-- `tests/errors/NOM.azr` : programme fautif, message attendu dans `NOM.expected`.
+- `tests/run_programs.sh` : teste le compilateur entier sur deux dossiers.
+  - `tests/errors/NOM.azr` : programme fautif, message attendu dans `NOM.expected`.
+  - `tests/trees/NOM.azr` : programme correct, arbre attendu dans `NOM.expected`.
 
 ## Comment ajouter un mot-clé
 
@@ -51,7 +77,11 @@ son code et son message dans `diagnostic_texts` (`diagnostic.c`).
 2. `lexer.c` : ajoute une ligne dans `keywords` et une dans `token_names`.
 3. `tests/test_lexer.c` : ajoute-le dans `test_keywords`.
 4. `docs/spec.md` : ajoute-le à la liste des mots-clés.
-5. Parser, vérificateur, générateur : à compléter aux étapes suivantes.
+5. `parser.c` : pour une instruction, ajoute un `case` dans `parse_statement`,
+   sa fonction `parse_...`, et un genre dans `StatementKind` (`ast.h`). GCC
+   signale alors le `switch` à compléter dans `ast.c` pour l'affichage.
+6. `tests/trees/statements.azr` et `.expected` : ajoute un exemple.
+7. Vérificateur, générateur : à compléter aux étapes suivantes.
 
 ## Comment ajouter un opérateur
 
@@ -60,9 +90,13 @@ son code et son message dans `diagnostic_texts` (`diagnostic.c`).
    `scan_symbol`. Si l'opérateur a deux caractères, suis le modèle de `<=`.
 3. `tests/test_lexer.c` : ajoute-le dans `test_symbols`.
 4. `docs/spec.md` : ajoute-le à la liste des opérateurs.
-5. Parser, vérificateur, générateur : à compléter aux étapes suivantes.
+5. `parser.c` : pour un opérateur binaire, ajoute un `case` dans
+   `binary_precedence`. Rien d'autre : l'arbre garde le jeton de l'opérateur.
+   Pour un opérateur unaire, complète la condition de `parse_unary`.
+6. `tests/trees/priorities.azr` et `.expected` : ajoute un exemple.
+7. Vérificateur, générateur : à compléter aux étapes suivantes.
 
 ## Comment ajouter un type
 
-Rien à faire dans le lexer : `int` et `bool` sont des noms ordinaires, auxquels
+Rien à faire dans le lexer ni le parser : `int` et `bool` sont des noms ordinaires, auxquels
 le vérificateur donnera un sens. La suite sera décrite à l'étape 3.

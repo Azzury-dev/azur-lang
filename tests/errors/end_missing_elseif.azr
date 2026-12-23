@@ -1,0 +1,5 @@
+function main()
+  if true then
+    print(1)
+  elseif false then
+    print(2)

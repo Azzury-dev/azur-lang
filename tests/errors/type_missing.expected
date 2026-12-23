@@ -1,0 +1,1 @@
+tests/errors/type_missing.azr:1:15: erreur E0012 : type attendu avant ')'

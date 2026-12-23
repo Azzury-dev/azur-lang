@@ -1,0 +1,32 @@
+function empty()
+end
+
+function fib(n: int): int
+  if n < 2 then
+    return n
+  end
+  return fib(n - 1) + fib(n - 2)
+end
+
+function sign(n: int, strict: bool): int
+  if n < 0 then
+    return -1
+  elseif n == 0 then
+    return 0
+  else
+    return 1
+  end
+end
+
+function main()
+  local i = 007
+  local ready: bool = true
+  while ready and i > 0 do
+    i = i - 1
+    if i == 3 then
+      return
+    end
+    print(sign(i, false))
+  end
+  empty()
+end

@@ -1,14 +1,15 @@
 // Rôle : point d'entrée du compilateur, enchaîne les étapes.
-// Reçoit : le chemin d'un fichier .azr en argument.
-// Produit : pour l'instant, la liste des jetons sur stdout.
+// Reçoit : le chemin d'un fichier .azr, précédé ou non de --tree.
+// Produit : pour l'instant, vérifie la syntaxe. --tree affiche l'arbre.
 //           Code de sortie 0 si tout va bien, 1 en cas d'erreur.
 
 #include "diagnostic.h"
-#include "lexer.h"
+#include "parser.h"
 
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 typedef struct {
     char *text;
@@ -57,39 +58,32 @@ static bool read_file(const char *path, Source *source) {
     return success;
 }
 
-// Provisoire : sera remplacé par l'appel au parser à l'étape 2.
-static bool print_tokens(const char *path, const Source *source) {
-    Lexer lexer = lexer_create(source->text, source->length);
-    bool success = true;
-
-    for (;;) {
-        Token token = lexer_next(&lexer);
-
-        if (token.kind == TOKEN_ERROR) {
-            diagnostic_report_source(path, token.line, token.column, token.error,
-                                     token.start, token.length);
-            success = false;
-            continue;
-        }
-        printf("%d:%d\t%s\t%.*s\n", token.line, token.column,
-               token_kind_name(token.kind), (int)token.length, token.start);
-        if (token.kind == TOKEN_END_OF_FILE) {
-            return success;
-        }
+// Provisoire : les étapes suivantes s'ajouteront après le parser.
+static bool compile(const char *path, const Source *source, bool show_tree) {
+    Program program;
+    if (!parser_parse(path, source->text, source->length, &program)) {
+        return false;
     }
+    if (show_tree) {
+        ast_print_program(&program, stdout);
+    }
+    ast_free_program(&program);
+    return true;
 }
 
 int main(int argc, char **argv) {
-    if (argc != 2) {
+    bool show_tree = argc == 3 && strcmp(argv[1], "--tree") == 0;
+    if (argc != 2 && !show_tree) {
         diagnostic_report_tool(DIAG_USAGE, NULL);
         return EXIT_FAILURE;
     }
 
+    const char *path = argv[argc - 1];
     Source source;
-    if (!read_file(argv[1], &source)) {
+    if (!read_file(path, &source)) {
         return EXIT_FAILURE;
     }
-    bool success = print_tokens(argv[1], &source);
+    bool success = compile(path, &source, show_tree);
     free(source.text);
     return success ? EXIT_SUCCESS : EXIT_FAILURE;
 }

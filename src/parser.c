@@ -1,0 +1,438 @@
+// Rôle : deuxième étape, construire l'arbre du programme.
+// Reçoit : le contenu d'un fichier .azr, qu'il fait découper par le lexer.
+// Produit : un Program, ou des messages d'erreur sur stderr.
+//
+// Il y a une fonction par règle de grammaire. Chacune regarde le jeton
+// courant, consomme les siens et renvoie un nœud.
+//
+// À la première erreur de syntaxe, le jeton courant devient la fin du fichier.
+// Toutes les fonctions en cours se terminent alors d'elles-mêmes, sans avoir
+// à tester un échec après chaque appel. L'arbre incomplet est jeté à la fin.
+
+#include "parser.h"
+
+typedef struct {
+    const char *file;
+    Lexer lexer;
+    Token previous; // Dernier jeton consommé.
+    Token current;  // Prochain jeton à consommer.
+    bool had_error;
+} Parser;
+
+// --- Jetons ---
+
+// Prochain jeton valide. Les erreurs du lexer sont signalées puis sautées.
+static Token next_valid_token(Parser *parser) {
+    Token token = lexer_next(&parser->lexer);
+
+    while (token.kind == TOKEN_ERROR) {
+        SourcePosition position = {parser->file, token.line, token.column};
+        diagnostic_report_source(position, token.error, token.start, token.length);
+        parser->had_error = true;
+        token = lexer_next(&parser->lexer);
+    }
+    return token;
+}
+
+static void advance(Parser *parser) {
+    parser->previous = parser->current;
+    parser->current = next_valid_token(parser);
+}
+
+static bool check(const Parser *parser, TokenKind kind) {
+    return parser->current.kind == kind;
+}
+
+// Consomme le jeton courant seulement s'il est du genre voulu.
+static bool match(Parser *parser, TokenKind kind) {
+    if (!check(parser, kind)) {
+        return false;
+    }
+    advance(parser);
+    return true;
+}
+
+// --- Erreurs ---
+
+// Position du jeton courant, s'il est lui-même la faute ou si l'oubli est juste
+// avant lui. Mais s'il commence une autre ligne, l'oubli est à la fin de la
+// ligne précédente : on montre alors la suite du dernier jeton consommé.
+static SourcePosition error_position(const Parser *parser, DiagnosticKind kind) {
+    Token previous = parser->previous;
+    Token current = parser->current;
+    bool current_is_wrong = kind == DIAG_EXPECTED_STATEMENT ||
+                            kind == DIAG_EXPECTED_FUNCTION;
+
+    if (current_is_wrong || current.line == previous.line) {
+        return (SourcePosition){parser->file, current.line, current.column};
+    }
+    int after_previous = previous.column + (int)previous.length;
+    return (SourcePosition){parser->file, previous.line, after_previous};
+}
+
+// Lit le reste du fichier sans l'analyser, pour signaler quand même les
+// erreurs du lexer qui s'y trouvent.
+static void stop_parsing(Parser *parser) {
+    parser->had_error = true;
+    while (!check(parser, TOKEN_END_OF_FILE)) {
+        parser->current = next_valid_token(parser);
+    }
+}
+
+// expected est le symbole manquant pour DIAG_EXPECTED_SYMBOL, sinon NULL.
+static void report_syntax_error(Parser *parser, DiagnosticKind kind,
+                                const char *expected) {
+    // Après une première erreur, les suivantes n'en sont souvent que l'effet.
+    if (!parser->had_error) {
+        diagnostic_report_syntax(error_position(parser, kind), kind, expected,
+                                 parser->current.start, parser->current.length);
+    }
+    stop_parsing(parser);
+}
+
+static void expect(Parser *parser, TokenKind kind) {
+    if (!match(parser, kind)) {
+        report_syntax_error(parser, DIAG_EXPECTED_SYMBOL, token_kind_name(kind));
+    }
+}
+
+// opener est le mot-clé du bloc à fermer : function, if ou while.
+static void expect_end(Parser *parser, Token opener) {
+    if (match(parser, TOKEN_END)) {
+        return;
+    }
+    if (!parser->had_error) {
+        diagnostic_report_missing_end(error_position(parser, DIAG_MISSING_END),
+                                      token_kind_name(opener.kind), opener.line,
+                                      parser->current.start, parser->current.length);
+    }
+    stop_parsing(parser);
+}
+
+// Sert aux noms et aux types, qui sont aussi des noms pour le lexer. error est
+// l'erreur à signaler si le jeton courant n'en est pas un.
+static Token expect_identifier(Parser *parser, DiagnosticKind error) {
+    Token token = parser->current;
+    if (!match(parser, TOKEN_IDENTIFIER)) {
+        report_syntax_error(parser, error, NULL);
+    }
+    return token;
+}
+
+// --- Expressions ---
+
+static Expression *parse_expression(Parser *parser);
+
+// Plus le nombre est grand, plus l'opérateur est prioritaire. 0 : ce jeton
+// n'est pas un opérateur binaire. not et le moins unaire passent avant tous
+// ceux-ci : voir parse_unary.
+static int binary_precedence(TokenKind kind) {
+    switch (kind) {
+    case TOKEN_OR:
+        return 1;
+    case TOKEN_AND:
+        return 2;
+    case TOKEN_EQUAL_EQUAL:
+    case TOKEN_NOT_EQUAL:
+    case TOKEN_LESS:
+    case TOKEN_LESS_EQUAL:
+    case TOKEN_GREATER:
+    case TOKEN_GREATER_EQUAL:
+        return 3;
+    case TOKEN_PLUS:
+    case TOKEN_MINUS:
+        return 4;
+    case TOKEN_STAR:
+    case TOKEN_SLASH_SLASH:
+        return 5;
+    default:
+        return 0;
+    }
+}
+
+// appel = NOM "(" [expression {"," expression}] ")"
+// Le nom est déjà consommé, et le jeton courant est la parenthèse ouvrante.
+static Expression *parse_call(Parser *parser, Token name) {
+    Expression *call = ast_new_expression(EXPRESSION_CALL, name);
+    expect(parser, TOKEN_LEFT_PAREN);
+    if (match(parser, TOKEN_RIGHT_PAREN)) {
+        return call;
+    }
+
+    call->arguments = parse_expression(parser);
+    Expression *last = call->arguments;
+    // Si une expression manque (NULL), le jeton courant est déjà la fin du
+    // fichier : la boucle s'arrête donc avant d'utiliser last.
+    while (match(parser, TOKEN_COMMA)) {
+        last->next = parse_expression(parser);
+        last = last->next;
+    }
+    expect(parser, TOKEN_RIGHT_PAREN);
+    return call;
+}
+
+// primaire = ENTIER | "true" | "false" | NOM | appel | "(" expression ")"
+// Renvoie NULL en cas d'erreur.
+static Expression *parse_primary(Parser *parser) {
+    Token token = parser->current;
+
+    switch (token.kind) {
+    case TOKEN_INTEGER:
+        advance(parser);
+        return ast_new_expression(EXPRESSION_INTEGER, token);
+    case TOKEN_TRUE:
+    case TOKEN_FALSE:
+        advance(parser);
+        return ast_new_expression(EXPRESSION_BOOLEAN, token);
+    case TOKEN_IDENTIFIER:
+        advance(parser);
+        if (check(parser, TOKEN_LEFT_PAREN)) {
+            return parse_call(parser, token);
+        }
+        return ast_new_expression(EXPRESSION_VARIABLE, token);
+    case TOKEN_LEFT_PAREN: {
+        advance(parser);
+        // Pas de nœud pour les parenthèses : la forme de l'arbre suffit.
+        Expression *inside = parse_expression(parser);
+        expect(parser, TOKEN_RIGHT_PAREN);
+        return inside;
+    }
+    default:
+        report_syntax_error(parser, DIAG_EXPECTED_EXPRESSION, NULL);
+        return NULL;
+    }
+}
+
+// unaire = ("not" | "-") unaire | primaire
+static Expression *parse_unary(Parser *parser) {
+    Token operator = parser->current;
+
+    if (match(parser, TOKEN_NOT) || match(parser, TOKEN_MINUS)) {
+        Expression *unary = ast_new_expression(EXPRESSION_UNARY, operator);
+        unary->right = parse_unary(parser);
+        return unary;
+    }
+    return parse_primary(parser);
+}
+
+// Lit une suite d'opérations dont la priorité est au moins minimum.
+//
+// Exemple avec 1 + 2 * 3 : après « 1 + », la partie droite est lue avec un
+// minimum plus grand que la priorité de +. Elle prend donc « 2 * 3 » en entier.
+// Avec 1 - 2 - 3, elle s'arrête à 2, ce qui donne bien (1 - 2) - 3.
+static Expression *parse_binary(Parser *parser, int minimum) {
+    Expression *left = parse_unary(parser);
+
+    while (binary_precedence(parser->current.kind) >= minimum) {
+        Token operator = parser->current;
+        advance(parser);
+
+        Expression *binary = ast_new_expression(EXPRESSION_BINARY, operator);
+        binary->left = left;
+        binary->right = parse_binary(parser, binary_precedence(operator.kind) + 1);
+        left = binary;
+    }
+    return left;
+}
+
+static Expression *parse_expression(Parser *parser) {
+    return parse_binary(parser, 1);
+}
+
+// --- Instructions ---
+
+static Statement *parse_block(Parser *parser);
+
+// local = "local" NOM [":" TYPE] "=" expression
+static Statement *parse_local(Parser *parser) {
+    expect(parser, TOKEN_LOCAL);
+    Token name = expect_identifier(parser, DIAG_EXPECTED_NAME);
+    Statement *statement = ast_new_statement(STATEMENT_LOCAL, name);
+
+    if (match(parser, TOKEN_COLON)) {
+        statement->has_type = true;
+        statement->type = expect_identifier(parser, DIAG_EXPECTED_TYPE);
+    }
+    expect(parser, TOKEN_ASSIGN);
+    statement->value = parse_expression(parser);
+    return statement;
+}
+
+// if = "if" expression "then" bloc {"elseif" expression "then" bloc}
+//      ["else" bloc] "end"
+// Appelée aussi sur chaque elseif. opener reste le if de départ, car un seul
+// end ferme toute la chaîne.
+static Statement *parse_if(Parser *parser, Token opener) {
+    Statement *statement = ast_new_statement(STATEMENT_IF, parser->current);
+    advance(parser);
+    statement->value = parse_expression(parser);
+    expect(parser, TOKEN_THEN);
+    statement->body = parse_block(parser);
+
+    if (check(parser, TOKEN_ELSEIF)) {
+        statement->else_body = parse_if(parser, opener);
+        return statement;
+    }
+    if (match(parser, TOKEN_ELSE)) {
+        statement->else_body = parse_block(parser);
+    }
+    expect_end(parser, opener);
+    return statement;
+}
+
+// while = "while" expression "do" bloc "end"
+static Statement *parse_while(Parser *parser) {
+    Token opener = parser->current;
+    Statement *statement = ast_new_statement(STATEMENT_WHILE, opener);
+    advance(parser);
+    statement->value = parse_expression(parser);
+    expect(parser, TOKEN_DO);
+    statement->body = parse_block(parser);
+    expect_end(parser, opener);
+    return statement;
+}
+
+// function n'est jamais permis dans un bloc : si on en voit un, c'est que le
+// end de la fonction précédente a été oublié.
+static bool is_at_block_end(const Parser *parser) {
+    return check(parser, TOKEN_END) || check(parser, TOKEN_ELSE) ||
+           check(parser, TOKEN_ELSEIF) || check(parser, TOKEN_FUNCTION) ||
+           check(parser, TOKEN_END_OF_FILE);
+}
+
+// return = "return" [expression]
+// Toujours en dernier dans son bloc, comme en Lua. Sinon, on ne saurait pas si
+// ce qui suit un return seul est sa valeur ou une autre instruction.
+static Statement *parse_return(Parser *parser) {
+    Statement *statement = ast_new_statement(STATEMENT_RETURN, parser->current);
+    advance(parser);
+
+    if (!is_at_block_end(parser)) {
+        statement->value = parse_expression(parser);
+    }
+    if (!is_at_block_end(parser)) {
+        report_syntax_error(parser, DIAG_RETURN_NOT_LAST, NULL);
+    }
+    return statement;
+}
+
+// affectation = NOM "=" expression
+// Un appel peut aussi servir d'instruction.
+static Statement *parse_assign_or_call(Parser *parser) {
+    Token name = parser->current;
+    advance(parser);
+
+    if (check(parser, TOKEN_LEFT_PAREN)) {
+        Statement *call = ast_new_statement(STATEMENT_CALL, name);
+        call->value = parse_call(parser, name);
+        return call;
+    }
+
+    Statement *assign = ast_new_statement(STATEMENT_ASSIGN, name);
+    if (match(parser, TOKEN_ASSIGN)) {
+        assign->value = parse_expression(parser);
+    } else {
+        report_syntax_error(parser, DIAG_EXPECTED_ASSIGN_OR_CALL, NULL);
+    }
+    return assign;
+}
+
+// Renvoie NULL en cas d'erreur.
+static Statement *parse_statement(Parser *parser) {
+    switch (parser->current.kind) {
+    case TOKEN_LOCAL:
+        return parse_local(parser);
+    case TOKEN_IF:
+        return parse_if(parser, parser->current);
+    case TOKEN_WHILE:
+        return parse_while(parser);
+    case TOKEN_RETURN:
+        return parse_return(parser);
+    case TOKEN_IDENTIFIER:
+        return parse_assign_or_call(parser);
+    default:
+        report_syntax_error(parser, DIAG_EXPECTED_STATEMENT, NULL);
+        return NULL;
+    }
+}
+
+// bloc = {instruction}
+// Ne consomme pas le mot-clé qui termine le bloc. Renvoie NULL s'il est vide.
+static Statement *parse_block(Parser *parser) {
+    Statement *first = NULL;
+    // Désigne la case où ranger la prochaine instruction : d'abord first,
+    // puis le next de la dernière instruction ajoutée.
+    Statement **slot = &first;
+
+    while (!is_at_block_end(parser)) {
+        Statement *statement = parse_statement(parser);
+        if (statement == NULL) {
+            break;
+        }
+        *slot = statement;
+        slot = &statement->next;
+    }
+    return first;
+}
+
+// --- Fonctions ---
+
+// paramètres = "(" [NOM ":" TYPE {"," NOM ":" TYPE}] ")"
+static Parameter *parse_parameters(Parser *parser) {
+    Parameter *first = NULL;
+    Parameter **slot = &first; // Même principe que dans parse_block.
+
+    expect(parser, TOKEN_LEFT_PAREN);
+    if (match(parser, TOKEN_RIGHT_PAREN)) {
+        return NULL;
+    }
+    do {
+        Token name = expect_identifier(parser, DIAG_EXPECTED_NAME);
+        expect(parser, TOKEN_COLON);
+        Token type = expect_identifier(parser, DIAG_EXPECTED_TYPE);
+        *slot = ast_new_parameter(name, type);
+        slot = &(*slot)->next;
+    } while (match(parser, TOKEN_COMMA));
+
+    expect(parser, TOKEN_RIGHT_PAREN);
+    return first;
+}
+
+// fonction = "function" NOM paramètres [":" TYPE] bloc "end"
+static Function *parse_function(Parser *parser) {
+    Token opener = parser->current;
+    expect(parser, TOKEN_FUNCTION);
+    Function *function = ast_new_function(expect_identifier(parser, DIAG_EXPECTED_NAME));
+    function->parameters = parse_parameters(parser);
+
+    if (match(parser, TOKEN_COLON)) {
+        function->has_return_type = true;
+        function->return_type = expect_identifier(parser, DIAG_EXPECTED_TYPE);
+    }
+    function->body = parse_block(parser);
+    expect_end(parser, opener);
+    return function;
+}
+
+// programme = {fonction}
+bool parser_parse(const char *file, const char *source, size_t length,
+                  Program *program) {
+    Parser parser = {.file = file, .lexer = lexer_create(source, length)};
+    parser.current = next_valid_token(&parser);
+
+    program->functions = NULL;
+    Function **slot = &program->functions; // Même principe que dans parse_block.
+    while (check(&parser, TOKEN_FUNCTION)) {
+        *slot = parse_function(&parser);
+        slot = &(*slot)->next;
+    }
+    if (!check(&parser, TOKEN_END_OF_FILE)) {
+        report_syntax_error(&parser, DIAG_EXPECTED_FUNCTION, NULL);
+    }
+
+    if (parser.had_error) {
+        ast_free_program(program);
+        return false;
+    }
+    return true;
+}

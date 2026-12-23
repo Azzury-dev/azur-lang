@@ -1,0 +1,5 @@
+function first()
+  print(1)
+
+function main()
+end

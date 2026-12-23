@@ -1,0 +1,1 @@
+tests/errors/statement_invalid.azr:2:3: erreur E0014 : instruction attendue avant '1'

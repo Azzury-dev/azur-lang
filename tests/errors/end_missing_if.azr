@@ -1,0 +1,4 @@
+function main()
+  print(1)
+  if true then
+    print(2)

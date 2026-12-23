@@ -1,0 +1,1 @@
+tests/errors/end_missing_function.azr:4:4: erreur E0017 : 'end' attendu pour fermer 'function' (ligne 1) avant la fin du fichier

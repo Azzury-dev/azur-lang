@@ -235,6 +235,7 @@ L’environnement de développement est Linux, avec GCC et LLVM. Les versions Wi
 | `azur run main.azr` | Compile puis lance |
 | `azur check main.azr --json` | Vérifie sans compiler, erreurs en JSON |
 | `azur fmt main.azr` | Met en forme le fichier |
+| `azur --tree main.azr` | Affiche l’arbre du programme, pour comprendre ou déboguer |
 
 Chaque erreur a un code stable, une position et, si possible, une correction :
 
@@ -273,6 +274,11 @@ Chaque version doit compiler de vrais programmes avant de passer à la suivante.
 ### Détails de la v0
 
 - **Opérateurs** : `+ - * //`, le moins unaire `-x`, `== ~= < <= > >=`, `and or not`.
+- **Priorités**, de la plus faible à la plus forte, comme en Lua : `or`, puis `and`, puis les comparaisons, puis `+ -`, puis `* //`, puis `not` et le moins unaire. `not a == b` signifie donc `(not a) == b`.
+- **Associativité** : à priorité égale, on calcule de gauche à droite. `1 - 2 - 3` signifie `(1 - 2) - 3`.
+- **Variables** : `local` demande toujours une valeur. Le type est facultatif : `local x: int = 5`.
+- **`return`** : toujours en dernier dans son bloc, avec ou sans valeur.
+- **Instructions** : seul un appel de fonction peut servir d’instruction, pas une expression comme `x + 1`.
 - **Division entière** : `//` arrondit vers le bas, comme en Lua. `-7 // 2` donne `-4`.
 - **Division par zéro** : le programme s’arrête avec une erreur claire.
 - **Dépassement d’un `int`** : le programme s’arrête toujours avec une erreur. Le cas de `--release` sera décidé après la v0.

@@ -12,7 +12,7 @@ et le modifier seul. En cas de doute, choisis la solution la plus simple
 - Un fichier = une étape. Dans src/ :
   - main.c : ligne de commande, enchaîne les étapes, lance le linker.
   - lexer.c : texte → jetons.
-  - ast.c : nœuds de l'arbre, création et libération.
+  - ast.c : nœuds de l'arbre, création, affichage et libération.
   - parser.c : jetons → arbre.
   - checker.c : noms et types.
   - codegen.c : arbre → fichier objet.

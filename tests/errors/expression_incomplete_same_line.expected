@@ -1,0 +1,1 @@
+tests/errors/expression_incomplete_same_line.azr:2:13: erreur E0013 : expression attendue avant ')'

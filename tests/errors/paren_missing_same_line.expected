@@ -1,0 +1,1 @@
+tests/errors/paren_missing_same_line.azr:2:13: erreur E0010 : ')' attendu avant 'then'

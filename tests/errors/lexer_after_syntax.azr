@@ -1,0 +1,5 @@
+-- L'erreur de syntaxe n'empêche pas de voir la suivante, trouvée par le lexer.
+function main()
+  local x = 1 +
+  local y = 2 @ 3
+end

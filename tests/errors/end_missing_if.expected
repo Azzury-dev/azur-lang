@@ -1,0 +1,1 @@
+tests/errors/end_missing_if.azr:4:13: erreur E0017 : 'end' attendu pour fermer 'if' (ligne 3) avant la fin du fichier

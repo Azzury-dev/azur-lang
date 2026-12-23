@@ -1,0 +1,2 @@
+tests/errors/lexer_after_syntax.azr:3:16: erreur E0013 : expression attendue avant 'local'
+tests/errors/lexer_after_syntax.azr:4:15: erreur E0001 : caractère inattendu : '@'

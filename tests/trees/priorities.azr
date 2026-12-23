@@ -1,0 +1,32 @@
+function priorities(a: bool, b: bool, c: bool, x: int)
+  -- Entre opérateurs différents
+  p(1 + 2 * 3)
+  p(1 * 2 + 3)
+  p(-x * 2)
+  p(2 * -x)
+  p(-x // 2)
+  p(1 + x < 2 * 3)
+  p(not a == b)
+  p(a == not b)
+  p(a or b and c)
+  p(a and b or c)
+  p(not a and b)
+  p(x < 1 or x > 2 and x ~= 3)
+
+  -- À priorité égale : de gauche à droite
+  p(1 - 2 - 3)
+  p(8 // 4 * 2)
+  p(a == b ~= c)
+
+  -- Les parenthèses l'emportent
+  p((1 + 2) * 3)
+  p(1 - (2 - 3))
+  p(-(x * 2))
+  p(not (a == b))
+  p((a or b) and c)
+
+  -- Opérateurs unaires répétés
+  p(not not a)
+  p(- -x)
+  p(1 - -x)
+end
