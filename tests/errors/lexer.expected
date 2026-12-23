@@ -1,0 +1,5 @@
+tests/errors/lexer.azr:3:15: erreur E0001 : caractère inattendu : '@'
+tests/errors/lexer.azr:4:13: erreur E0001 : caractère inattendu : 'é'
+tests/errors/lexer.azr:5:13: erreur E0003 : nombre mal écrit : '12abc'
+tests/errors/lexer.azr:6:13: erreur E0002 : entier trop grand (maximum 9223372036854775807) : '9223372036854775808'
+tests/errors/lexer.azr:7:15: erreur E0004 : division float pas encore disponible, utilise // pour une division entière : '/'

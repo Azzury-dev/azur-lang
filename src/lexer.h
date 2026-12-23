@@ -1,0 +1,86 @@
+// Rôle : première étape, découper le texte en jetons.
+// Reçoit : le contenu d'un fichier .azr.
+// Produit : un jeton à chaque appel de lexer_next, jusqu'à TOKEN_END_OF_FILE.
+
+#ifndef AZUR_LEXER_H
+#define AZUR_LEXER_H
+
+#include "diagnostic.h"
+
+#include <stddef.h>
+#include <stdint.h>
+
+typedef enum {
+    TOKEN_END_OF_FILE,
+    TOKEN_ERROR,
+
+    TOKEN_IDENTIFIER,
+    TOKEN_INTEGER,
+
+    // Mots-clés
+    TOKEN_AND,
+    TOKEN_DO,
+    TOKEN_ELSE,
+    TOKEN_ELSEIF,
+    TOKEN_END,
+    TOKEN_FALSE,
+    TOKEN_FUNCTION,
+    TOKEN_IF,
+    TOKEN_LOCAL,
+    TOKEN_NOT,
+    TOKEN_OR,
+    TOKEN_RETURN,
+    TOKEN_THEN,
+    TOKEN_TRUE,
+    TOKEN_WHILE,
+
+    // Opérateurs
+    TOKEN_PLUS,
+    TOKEN_MINUS,
+    TOKEN_STAR,
+    TOKEN_SLASH_SLASH,
+    TOKEN_EQUAL_EQUAL,
+    TOKEN_NOT_EQUAL,
+    TOKEN_LESS,
+    TOKEN_LESS_EQUAL,
+    TOKEN_GREATER,
+    TOKEN_GREATER_EQUAL,
+    TOKEN_ASSIGN,
+
+    // Ponctuation
+    TOKEN_LEFT_PAREN,
+    TOKEN_RIGHT_PAREN,
+    TOKEN_COMMA,
+    TOKEN_COLON,
+
+    TOKEN_KIND_COUNT, // Toujours en dernier : donne le nombre de genres.
+} TokenKind;
+
+typedef struct {
+    TokenKind kind;
+    const char *start;    // Pointe dans le source, qui doit rester en mémoire.
+    size_t length;
+    int line;             // À partir de 1.
+    int column;           // À partir de 1, en caractères et non en octets.
+    int64_t int_value;    // Seulement pour TOKEN_INTEGER.
+    DiagnosticKind error; // Seulement pour TOKEN_ERROR.
+} Token;
+
+// Position de lecture dans le source. À créer avec lexer_create.
+typedef struct {
+    const char *current;
+    const char *end;
+    int line;
+    int column;
+} Lexer;
+
+Lexer lexer_create(const char *source, size_t length);
+
+// Après un TOKEN_ERROR, on peut continuer d'appeler lexer_next : cela permet
+// de signaler plusieurs erreurs en une seule compilation.
+Token lexer_next(Lexer *lexer);
+
+// Nom d'un genre de jeton, pour l'affichage et les tests.
+const char *token_kind_name(TokenKind kind);
+
+#endif

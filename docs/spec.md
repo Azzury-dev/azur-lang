@@ -1,0 +1,319 @@
+# Azur : spécification du langage
+
+23 déc. 2026 · @Azzury
+
+Azur est un langage à la syntaxe proche de Lua, typé par défaut et compilé en binaire natif. Il vise les jeux, la performance et le code écrit par des IA. Les fichiers portent l’extension `.azr`.
+
+## Objectifs
+
+Azur doit être presque aussi simple que Lua, avec une vitesse située entre Go et Rust.
+
+- **Vitesse** : bien plus rapide que Python sur du calcul, proche de Rust dans les meilleurs cas.
+- **Écriture** : plus rapide à écrire que Rust, pour un humain comme pour une IA.
+- **Évolution** : un noyau petit, facile à modifier.
+
+## Décisions
+
+Ces choix sont fixés. Les détails encore proposés sont regroupés dans les questions ouvertes.
+
+| Sujet | Choix |
+| --- | --- |
+| Sortie | Binaire natif via LLVM, puis transpileur Luau séparé |
+| Plateforme | Linux d’abord, Windows ensuite |
+| Compilateur | Écrit en C avec LLVM, puis réécrit en Azur |
+| Syntaxe | Style Lua, une seule façon d’écrire chaque chose |
+| Types | Typé par défaut avec inférence, `any` explicite |
+| Nil | Interdit, sauf si le type finit par `?` |
+| Tables | Table avec un type déclaré : struct. Table `any` : dynamique |
+| Tableaux | Commencent à 1 |
+| Variables | `local` obligatoire, aucune globale |
+| Erreurs | `error` et `pcall` |
+| Contrats | `requires` et `ensures`, vérifiés à l’exécution |
+| Diagnostics | Erreurs de compilation disponibles en JSON |
+| Concurrence | Coroutines, après la v0 |
+
+## Syntaxe
+
+Un programme démarre par la fonction `main`. Les blocs se ferment par `end`, sans point-virgule.
+
+```lua
+-- commentaire
+function carre(n: int): int
+  return n * n
+end
+
+function main()
+  local total = 0
+
+  for i = 1, 10 do
+    if i % 2 == 0 then
+      total = total + carre(i)
+    elseif i == 9 then
+      break
+    end
+  end
+
+  while total > 100 do
+    total = total - 10
+  end
+
+  print(total)
+end
+```
+
+Pour garder une seule écriture possible :
+
+- Les chaînes utilisent uniquement les guillemets doubles.
+- Les appels ont toujours des parenthèses : `print("salut")`, jamais `print "salut"`.
+- Les paramètres et le retour d’une fonction sont toujours typés.
+- `azur fmt` impose la mise en forme, sans option.
+
+Affecter une variable jamais déclarée est une erreur de compilation. Un `local` placé en haut d’un fichier est visible dans tout ce fichier.
+
+## Types
+
+Le type d’une variable locale est déduit de sa valeur, et il ne change plus ensuite.
+
+| Type | Contenu | Exemple |
+| --- | --- | --- |
+| `int` | Entier signé 64 bits | `42` |
+| `float` | Flottant 64 bits | `3.14` |
+| `bool` | Vrai ou faux | `true` |
+| `string` | Texte UTF-8 non modifiable | `"Azur"` |
+| `T?` | Une valeur de type T, ou `nil` | `string?` |
+| `any` | Type connu seulement à l’exécution | `local x: any = 5` |
+
+Une valeur `T?` doit être testée avant usage. Dans le `if`, le compilateur sait qu’elle n’est plus `nil`.
+
+```lua
+local pseudo: string? = chercherPseudo(12)
+
+if pseudo ~= nil then
+  print(pseudo)
+end
+```
+
+Aucune conversion n’est automatique entre `int` et `float` : il faut écrire `float(n)` ou `int(x)`. L’opérateur `/` donne un `float`, `//` donne une division entière.
+
+`any` coûte plus cher, car chaque opération vérifie le type à l’exécution.
+
+## Tables et mémoire
+
+La table reste la seule structure de données, mais son type décide de sa forme en mémoire.
+
+| Écriture | Forme compilée | Accès |
+| --- | --- | --- |
+| `{ nom: string, pv: int }` | Struct | Position fixe, le plus rapide |
+| `{int}` | Tableau contigu, à partir de 1 | Direct, hors limites : erreur |
+| `{[string]: int}` | Table de hachage | Renvoie `int?` |
+| `any` | Table dynamique | Le plus lent |
+
+```lua
+type Joueur = { nom: string, pv: int }
+
+function Joueur.soigner(self: Joueur, soin: int)
+  self.pv = self.pv + soin
+end
+
+function main()
+  local bob: Joueur = { nom = "Bob", pv = 50 }
+  bob:soigner(20)
+
+  local scores: {int} = { 10, 20, 30 }
+  print(scores[1])  -- 10
+end
+```
+
+Une table est passée par référence : la modifier dans une fonction la modifie partout.
+
+La mémoire utilise le comptage de références. Une table est libérée dès que plus rien ne la désigne, sans pause.
+
+Deux tables qui se désignent l’une l’autre ne seraient jamais libérées. Le mot-clé `weak` marque la référence qui ne compte pas :
+
+```lua
+type Noeud = { valeur: int, enfants: {Noeud}, weak parent: Noeud? }
+```
+
+### Méthodes sur les types de base
+
+Une méthode peut s’ajouter à n’importe quel type, y compris `string` ou `{int}`, directement en Azur :
+
+```lua
+function {int}.somme(self: {int}): int
+  local total = 0
+  for i = 1, #self do
+    total = total + self[i]
+  end
+  return total
+end
+```
+
+Elle s’appelle ensuite avec `scores:somme()`. La bibliothèque standard est écrite en Azur autant que possible, avec un seul nom par opération.
+
+## Erreurs et contrats
+
+`error` interrompt la fonction en cours, `pcall` rattrape l’erreur. Une erreur jamais rattrapée arrête le programme avec le fichier et la ligne.
+
+`pcall` renvoie trois valeurs : le succès, le résultat (`T?`) et le message (`string?`).
+
+```lua
+local ok, reste, message = pcall(retirer, 50, 100)
+
+if not ok then
+  print(message)
+end
+```
+
+Un contrat décrit ce qu’une fonction exige et ce qu’elle garantit. Il se place entre la signature et le corps.
+
+```lua
+function retirer(solde: int, montant: int): int
+  requires montant > 0 and montant <= solde
+  ensures result >= 0
+  return solde - montant
+end
+```
+
+- `requires` est testé à l’entrée de la fonction.
+- `ensures` est testé juste avant le retour, où `result` désigne la valeur renvoyée.
+- Un contrat non respecté déclenche une `error` qui cite la condition.
+- Les contrats sont actifs par défaut et retirés avec `--release`.
+
+## Modules
+
+Un fichier est un module. Tout y est privé, sauf ce qui est marqué `export`.
+
+```lua
+-- joueur.azr
+export type Joueur = { nom: string, pv: int }
+
+export function creer(nom: string): Joueur
+  return { nom = nom, pv = 100 }
+end
+```
+
+```lua
+-- main.azr
+import "joueur" as joueur
+
+function main()
+  local bob = joueur.creer("Bob")
+  print(bob.nom)
+end
+```
+
+Les imports se placent en haut du fichier. Deux modules qui s’importent l’un l’autre provoquent une erreur de compilation.
+
+## Bibliothèques C
+
+Azur appelle une bibliothèque C existante avec `extern`, sans code intermédiaire. SQLite, raylib ou curl deviennent ainsi utilisables.
+
+```lua
+extern "raylib" function InitWindow(largeur: c_int, hauteur: c_int, titre: c_string)
+```
+
+Les types `c_int` et `c_string` suivent les tailles du C, car un `int` Azur fait 64 bits. Azur ne garantit pas la sûreté du code appelé.
+
+## Compilateur
+
+Le compilateur transforme un fichier `.azr` en exécutable en cinq passes :
+
+1. **Lexer** : découpe le texte en jetons.
+2. **Parser** : construit l’arbre du programme.
+3. **Vérificateur** : résout les noms, déduit et contrôle les types.
+4. **Générateur** : produit le code LLVM, qui l’optimise.
+5. **Linker** : assemble le code et le runtime d’Azur en exécutable.
+
+Le runtime, écrit en C, contient la mémoire, les chaînes, les tables et `print`. Le code propre à Windows ou Linux tient dans un seul fichier.
+
+L’environnement de développement est Linux, avec GCC et LLVM. Les versions Windows seront produites depuis Linux avec MinGW-w64.
+
+| Commande | Effet |
+| --- | --- |
+| `azur build main.azr` | Crée l’exécutable |
+| `azur build main.azr --release` | Optimise et retire les contrats |
+| `azur run main.azr` | Compile puis lance |
+| `azur check main.azr --json` | Vérifie sans compiler, erreurs en JSON |
+| `azur fmt main.azr` | Met en forme le fichier |
+
+Chaque erreur a un code stable, une position et, si possible, une correction :
+
+```json
+{
+  "code": "E0101",
+  "message": "variable inconnue : scroe",
+  "file": "main.azr",
+  "line": 4,
+  "column": 3,
+  "suggestion": "score"
+}
+```
+
+### Compilation rapide
+
+`azur build` et `azur run` limitent les optimisations pour compiler vite. Les optimisations lourdes sont réservées à `--release`.
+
+### Guide pour les IA
+
+Un guide court résume la syntaxe, les types et les pièges pour quelqu’un qui connaît Lua. Il est fourni à l’IA à chaque session, et ses exemples sont compilés par les tests.
+
+## Étapes de réalisation
+
+Chaque version doit compiler de vrais programmes avant de passer à la suivante.
+
+1. **v0** : `int`, `bool`, `local`, fonctions, `if`, `while`, `print` d’un entier. Test final : un Fibonacci récursif compilé en exécutable Linux.
+2. **v0.1** : `float`, `string`, `for`, erreurs en JSON.
+3. **v0.2** : structs, tableaux, méthodes, comptage de références, libs C, `T?`.
+4. **v0.3** : `error`, `pcall`, contrats, modules.
+5. **v0.4** : dictionnaires, `any`, `weak`, `azur fmt`.
+6. **v0.5** : Windows.
+7. **v1** : coroutines et bot Discord de démonstration.
+8. **Ensuite** : transpileur Luau pour Roblox, puis compilateur réécrit en Azur, capable de se compiler lui-même.
+
+### Détails de la v0
+
+- **Opérateurs** : `+ - * //`, le moins unaire `-x`, `== ~= < <= > >=`, `and or not`.
+- **Division entière** : `//` arrondit vers le bas, comme en Lua. `-7 // 2` donne `-4`.
+- **Division par zéro** : le programme s’arrête avec une erreur claire.
+- **Dépassement d’un `int`** : le programme s’arrête toujours avec une erreur. Le cas de `--release` sera décidé après la v0.
+- **Logique** : `and`, `or` et `not` n’acceptent que des `bool` et donnent un `bool`. `and` et `or` n’évaluent la partie droite que si nécessaire.
+- **Reste `%`** : ajouté à la fin de la v0. Il suit la règle de Lua : `-7 % 2` donne `1`.
+- **Division `/`** : refusée avec une erreur dédiée, car elle donne un `float` (v0.1).
+- **Commentaires** : `--` jusqu’à la fin de la ligne. Il n’y a pas de commentaire sur plusieurs lignes.
+- **Noms** : lettres ASCII, chiffres et `_`, sans commencer par un chiffre.
+- **Entiers écrits dans le code** : en décimal, de `0` à `9223372036854775807`. Le signe moins est un opérateur à part.
+- **Mots-clés** : `and do else elseif end false function if local not or return then true while`.
+- **Pas encore dans la v0** : `for`, `break`, les chaînes et les `local` en haut d’un fichier.
+- **Messages d’erreur** : en français, au format `fichier:ligne:colonne: erreur CODE : message`. Les colonnes comptent les caractères à partir de 1.
+
+### Test comparatif à la v0.2
+
+Cinq petits programmes sont écrits en Azur, Python, JavaScript et Rust. Trois mesures décident de la suite : la vitesse, la longueur du code et le nombre d’essais de l’IA avant un programme correct. Si Azur ne gagne sur aucune, le projet s’arrête ou change d’objectif.
+
+### Démo de la v1 : un bot Discord
+
+Le même bot est écrit en Azur, JavaScript et Python, avec les mêmes commandes. La démo compare la RAM au repos, la RAM sous charge, le temps de calcul par commande et la taille à déployer.
+
+Le temps de réponse vu par l’utilisateur sera proche dans les trois langages, car le réseau domine. L’avantage attendu d’Azur est la RAM et le déploiement en un seul binaire.
+
+La connexion à Discord passe par une bibliothèque C : libcurl ou Concord. Un premier bot limité à `/ping` sert d’essai dès la v0.4.
+
+## Règles d’évolution
+
+- Avant la v1, tout peut changer, même si du code existant casse.
+- Après la v1, un changement qui casse du code demande une nouvelle version majeure. `azur fmt` convertit l’ancien code quand c’est possible.
+- Chaque changement met à jour ensemble le compilateur, un test et le guide pour les IA.
+- Un ajout s’écrit en Azur si possible, sinon dans le runtime, et en dernier recours dans la syntaxe.
+
+## Questions ouvertes
+
+La spécification suppose une réponse à chacun de ces points. Ils restent à confirmer.
+
+- [ ] Mémoire : comptage de références avec `weak` ?
+- [x] Dépassement d’un `int` : arrêt avec une erreur.
+- [ ] Dépassement d’un `int` en `--release` : même erreur, ou retour au minimum ?
+- [ ] Entiers sur Roblox : un nombre Luau n’est exact que jusqu’à 2^53. Limiter `int` à cette plage dans le transpileur ?
+- [ ] Conversions entre `int` et `float` : toujours explicites ?
+- [ ] Méthodes : `function Joueur.soigner(self: Joueur, …)` comme seule écriture ?
+- [ ] Modules : `export` et `import … as …` ?
+- [x] Messages du compilateur : en français.

@@ -1,0 +1,293 @@
+// Rôle : première étape, découper le texte en jetons.
+// Reçoit : le contenu d'un fichier .azr.
+// Produit : un jeton à chaque appel de lexer_next, jusqu'à TOKEN_END_OF_FILE.
+//
+// Le lexer n'affiche rien : une erreur devient un TOKEN_ERROR, que
+// l'appelant signale avec diagnostic.c.
+
+#include "lexer.h"
+
+#include <stdbool.h>
+#include <string.h>
+
+typedef struct {
+    const char *text;
+    TokenKind kind;
+} Keyword;
+
+static const Keyword keywords[] = {
+    {"and", TOKEN_AND},       {"do", TOKEN_DO},
+    {"else", TOKEN_ELSE},     {"elseif", TOKEN_ELSEIF},
+    {"end", TOKEN_END},       {"false", TOKEN_FALSE},
+    {"function", TOKEN_FUNCTION}, {"if", TOKEN_IF},
+    {"local", TOKEN_LOCAL},   {"not", TOKEN_NOT},
+    {"or", TOKEN_OR},         {"return", TOKEN_RETURN},
+    {"then", TOKEN_THEN},     {"true", TOKEN_TRUE},
+    {"while", TOKEN_WHILE},
+};
+
+static const char *const token_names[TOKEN_KIND_COUNT] = {
+    [TOKEN_END_OF_FILE] = "end of file",
+    [TOKEN_ERROR] = "error",
+    [TOKEN_IDENTIFIER] = "identifier",
+    [TOKEN_INTEGER] = "integer",
+    [TOKEN_AND] = "and",
+    [TOKEN_DO] = "do",
+    [TOKEN_ELSE] = "else",
+    [TOKEN_ELSEIF] = "elseif",
+    [TOKEN_END] = "end",
+    [TOKEN_FALSE] = "false",
+    [TOKEN_FUNCTION] = "function",
+    [TOKEN_IF] = "if",
+    [TOKEN_LOCAL] = "local",
+    [TOKEN_NOT] = "not",
+    [TOKEN_OR] = "or",
+    [TOKEN_RETURN] = "return",
+    [TOKEN_THEN] = "then",
+    [TOKEN_TRUE] = "true",
+    [TOKEN_WHILE] = "while",
+    [TOKEN_PLUS] = "+",
+    [TOKEN_MINUS] = "-",
+    [TOKEN_STAR] = "*",
+    [TOKEN_SLASH_SLASH] = "//",
+    [TOKEN_EQUAL_EQUAL] = "==",
+    [TOKEN_NOT_EQUAL] = "~=",
+    [TOKEN_LESS] = "<",
+    [TOKEN_LESS_EQUAL] = "<=",
+    [TOKEN_GREATER] = ">",
+    [TOKEN_GREATER_EQUAL] = ">=",
+    [TOKEN_ASSIGN] = "=",
+    [TOKEN_LEFT_PAREN] = "(",
+    [TOKEN_RIGHT_PAREN] = ")",
+    [TOKEN_COMMA] = ",",
+    [TOKEN_COLON] = ":",
+};
+
+const char *token_kind_name(TokenKind kind) {
+    return token_names[kind];
+}
+
+// --- Caractères ---
+// On n'utilise pas ctype.h : son résultat dépend de la langue du système.
+
+static bool is_digit(char c) {
+    return c >= '0' && c <= '9';
+}
+
+static bool is_name_start(char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
+}
+
+static bool is_name_part(char c) {
+    return is_name_start(c) || is_digit(c);
+}
+
+// En UTF-8, un caractère accentué occupe plusieurs octets. Tous sauf le
+// premier ont la forme binaire 10xxxxxx.
+static bool is_utf8_continuation(char c) {
+    return ((unsigned char)c & 0xC0) == 0x80;
+}
+
+// --- Lecture ---
+
+static bool is_at_end(const Lexer *lexer) {
+    return lexer->current == lexer->end;
+}
+
+// Caractère situé à offset du caractère courant, ou '\0' après la fin.
+static char peek(const Lexer *lexer, size_t offset) {
+    size_t remaining = (size_t)(lexer->end - lexer->current);
+    return offset < remaining ? lexer->current[offset] : '\0';
+}
+
+static void advance(Lexer *lexer) {
+    char c = *lexer->current;
+    lexer->current++;
+
+    if (c == '\n') {
+        lexer->line++;
+        lexer->column = 1;
+    } else if (!is_utf8_continuation(c)) {
+        lexer->column++;
+    }
+}
+
+// Avance seulement si le caractère courant est celui attendu.
+static bool match(Lexer *lexer, char expected) {
+    if (is_at_end(lexer) || *lexer->current != expected) {
+        return false;
+    }
+    advance(lexer);
+    return true;
+}
+
+static void skip_comment(Lexer *lexer) {
+    while (!is_at_end(lexer) && *lexer->current != '\n') {
+        advance(lexer);
+    }
+}
+
+static void skip_spaces_and_comments(Lexer *lexer) {
+    while (!is_at_end(lexer)) {
+        char c = *lexer->current;
+
+        if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+            advance(lexer);
+        } else if (c == '-' && peek(lexer, 1) == '-') {
+            skip_comment(lexer);
+        } else {
+            return;
+        }
+    }
+}
+
+// --- Jetons ---
+// Un jeton commence avec begin_token (position), puis se termine avec
+// finish_token ou finish_error (genre et longueur).
+
+static Token begin_token(const Lexer *lexer) {
+    Token token = {0};
+    token.start = lexer->current;
+    token.line = lexer->line;
+    token.column = lexer->column;
+    return token;
+}
+
+static Token finish_token(const Lexer *lexer, Token token, TokenKind kind) {
+    token.kind = kind;
+    token.length = (size_t)(lexer->current - token.start);
+    return token;
+}
+
+static Token finish_error(const Lexer *lexer, Token token, DiagnosticKind error) {
+    token.error = error;
+    return finish_token(lexer, token, TOKEN_ERROR);
+}
+
+static TokenKind find_name_kind(const char *text, size_t length) {
+    size_t count = sizeof(keywords) / sizeof(keywords[0]);
+
+    for (size_t i = 0; i < count; i++) {
+        if (strlen(keywords[i].text) == length &&
+            memcmp(keywords[i].text, text, length) == 0) {
+            return keywords[i].kind;
+        }
+    }
+    return TOKEN_IDENTIFIER;
+}
+
+static Token scan_name(Lexer *lexer, Token token) {
+    while (is_name_part(peek(lexer, 0))) {
+        advance(lexer);
+    }
+    size_t length = (size_t)(lexer->current - token.start);
+    return finish_token(lexer, token, find_name_kind(token.start, length));
+}
+
+static Token scan_integer(Lexer *lexer, Token token) {
+    int64_t value = 0;
+    bool too_large = false;
+
+    while (is_digit(peek(lexer, 0))) {
+        int digit = *lexer->current - '0';
+        // On teste avant de calculer : en C, dépasser un entier signé
+        // est un comportement indéfini.
+        if (value > (INT64_MAX - digit) / 10) {
+            too_large = true;
+        } else {
+            value = value * 10 + digit;
+        }
+        advance(lexer);
+    }
+
+    // « 12abc » est une faute de frappe, pas un nombre suivi d'un nom.
+    if (is_name_start(peek(lexer, 0))) {
+        while (is_name_part(peek(lexer, 0))) {
+            advance(lexer);
+        }
+        return finish_error(lexer, token, DIAG_MALFORMED_NUMBER);
+    }
+    if (too_large) {
+        return finish_error(lexer, token, DIAG_INTEGER_TOO_LARGE);
+    }
+    token.int_value = value;
+    return finish_token(lexer, token, TOKEN_INTEGER);
+}
+
+static Token scan_unexpected(Lexer *lexer, Token token) {
+    // On prend le caractère UTF-8 entier, pour l'afficher correctement.
+    while (is_utf8_continuation(peek(lexer, 0))) {
+        advance(lexer);
+    }
+    return finish_error(lexer, token, DIAG_UNEXPECTED_CHARACTER);
+}
+
+static Token scan_symbol(Lexer *lexer, Token token) {
+    char c = *lexer->current;
+    advance(lexer);
+
+    switch (c) {
+    case '+': return finish_token(lexer, token, TOKEN_PLUS);
+    case '-': return finish_token(lexer, token, TOKEN_MINUS);
+    case '*': return finish_token(lexer, token, TOKEN_STAR);
+    case '(': return finish_token(lexer, token, TOKEN_LEFT_PAREN);
+    case ')': return finish_token(lexer, token, TOKEN_RIGHT_PAREN);
+    case ',': return finish_token(lexer, token, TOKEN_COMMA);
+    case ':': return finish_token(lexer, token, TOKEN_COLON);
+    case '/':
+        if (match(lexer, '/')) {
+            return finish_token(lexer, token, TOKEN_SLASH_SLASH);
+        }
+        return finish_error(lexer, token, DIAG_FLOAT_DIVISION);
+    case '=':
+        if (match(lexer, '=')) {
+            return finish_token(lexer, token, TOKEN_EQUAL_EQUAL);
+        }
+        return finish_token(lexer, token, TOKEN_ASSIGN);
+    case '~':
+        if (match(lexer, '=')) {
+            return finish_token(lexer, token, TOKEN_NOT_EQUAL);
+        }
+        return scan_unexpected(lexer, token);
+    case '<':
+        if (match(lexer, '=')) {
+            return finish_token(lexer, token, TOKEN_LESS_EQUAL);
+        }
+        return finish_token(lexer, token, TOKEN_LESS);
+    case '>':
+        if (match(lexer, '=')) {
+            return finish_token(lexer, token, TOKEN_GREATER_EQUAL);
+        }
+        return finish_token(lexer, token, TOKEN_GREATER);
+    default:
+        return scan_unexpected(lexer, token);
+    }
+}
+
+Lexer lexer_create(const char *source, size_t length) {
+    Lexer lexer = {
+        .current = source,
+        .end = source + length,
+        .line = 1,
+        .column = 1,
+    };
+    return lexer;
+}
+
+Token lexer_next(Lexer *lexer) {
+    skip_spaces_and_comments(lexer);
+    Token token = begin_token(lexer);
+
+    if (is_at_end(lexer)) {
+        return finish_token(lexer, token, TOKEN_END_OF_FILE);
+    }
+
+    char c = *lexer->current;
+    if (is_name_start(c)) {
+        return scan_name(lexer, token);
+    }
+    if (is_digit(c)) {
+        return scan_integer(lexer, token);
+    }
+    return scan_symbol(lexer, token);
+}

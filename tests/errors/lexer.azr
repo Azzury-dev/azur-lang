@@ -1,0 +1,8 @@
+-- Chaque ligne fautive donne sa propre erreur.
+function main()
+  local a = 1 @ 2
+  local b = é
+  local c = 12abc
+  local d = 9223372036854775808
+  local e = 7 / 2
+end

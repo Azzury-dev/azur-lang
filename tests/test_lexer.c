@@ -1,0 +1,187 @@
+// Rôle : tester le lexer seul.
+// Reçoit : rien, les textes à découper sont dans ce fichier.
+// Produit : les échecs sur stderr, et le code de sortie 1 s'il y en a.
+
+#include "lexer.h"
+
+#include <stdio.h>
+#include <string.h>
+
+// Chaque fonction de test renvoie son nombre d'échecs.
+
+static int fail(const char *source, const char *expected, const char *actual) {
+    fprintf(stderr, "ÉCHEC pour « %s » : attendu %s, obtenu %s\n",
+            source, expected, actual);
+    return 1;
+}
+
+// Vérifie que source donne exactement les genres attendus. La liste expected
+// se termine par TOKEN_END_OF_FILE.
+static int check_kinds(const char *source, const TokenKind *expected) {
+    Lexer lexer = lexer_create(source, strlen(source));
+
+    for (size_t i = 0;; i++) {
+        Token token = lexer_next(&lexer);
+        if (token.kind != expected[i]) {
+            return fail(source, token_kind_name(expected[i]),
+                        token_kind_name(token.kind));
+        }
+        if (token.kind == TOKEN_END_OF_FILE) {
+            return 0;
+        }
+    }
+}
+
+static int check_integer(const char *source, int64_t expected) {
+    Lexer lexer = lexer_create(source, strlen(source));
+    Token token = lexer_next(&lexer);
+
+    if (token.kind != TOKEN_INTEGER || token.int_value != expected) {
+        return fail(source, "cet entier", token_kind_name(token.kind));
+    }
+    return 0;
+}
+
+// Vérifie le genre de la première erreur et la longueur du texte fautif.
+static int check_error(const char *source, DiagnosticKind expected, size_t length) {
+    Lexer lexer = lexer_create(source, strlen(source));
+    Token token = lexer_next(&lexer);
+
+    if (token.kind != TOKEN_ERROR) {
+        return fail(source, "error", token_kind_name(token.kind));
+    }
+    if (token.error != expected || token.length != length) {
+        return fail(source, "une autre erreur", "un genre ou une longueur incorrects");
+    }
+    return 0;
+}
+
+static int test_names_exist(void) {
+    int failures = 0;
+    for (int kind = 0; kind < TOKEN_KIND_COUNT; kind++) {
+        if (token_kind_name((TokenKind)kind) == NULL) {
+            fprintf(stderr, "ÉCHEC : le jeton %d n'a pas de nom\n", kind);
+            failures++;
+        }
+    }
+    return failures;
+}
+
+static int test_keywords(void) {
+    return check_kinds(
+        "and do else elseif end false function if local not or return then true while",
+        (TokenKind[]){TOKEN_AND, TOKEN_DO, TOKEN_ELSE, TOKEN_ELSEIF, TOKEN_END,
+                      TOKEN_FALSE, TOKEN_FUNCTION, TOKEN_IF, TOKEN_LOCAL, TOKEN_NOT,
+                      TOKEN_OR, TOKEN_RETURN, TOKEN_THEN, TOKEN_TRUE, TOKEN_WHILE,
+                      TOKEN_END_OF_FILE});
+}
+
+static int test_identifiers(void) {
+    // Un nom qui contient un mot-clé reste un nom. int et print aussi :
+    // c'est le vérificateur qui leur donnera un sens.
+    return check_kinds(
+        "x _a b2 ending If int print",
+        (TokenKind[]){TOKEN_IDENTIFIER, TOKEN_IDENTIFIER, TOKEN_IDENTIFIER,
+                      TOKEN_IDENTIFIER, TOKEN_IDENTIFIER, TOKEN_IDENTIFIER,
+                      TOKEN_IDENTIFIER, TOKEN_END_OF_FILE});
+}
+
+static int test_symbols(void) {
+    int failures = check_kinds(
+        "+ - * // == ~= < <= > >= = ( ) , :",
+        (TokenKind[]){TOKEN_PLUS, TOKEN_MINUS, TOKEN_STAR, TOKEN_SLASH_SLASH,
+                      TOKEN_EQUAL_EQUAL, TOKEN_NOT_EQUAL, TOKEN_LESS, TOKEN_LESS_EQUAL,
+                      TOKEN_GREATER, TOKEN_GREATER_EQUAL, TOKEN_ASSIGN,
+                      TOKEN_LEFT_PAREN, TOKEN_RIGHT_PAREN, TOKEN_COMMA, TOKEN_COLON,
+                      TOKEN_END_OF_FILE});
+    // Sans espaces : le symbole le plus long gagne, le moins reste séparé.
+    failures += check_kinds(
+        "a<=-7//2",
+        (TokenKind[]){TOKEN_IDENTIFIER, TOKEN_LESS_EQUAL, TOKEN_MINUS, TOKEN_INTEGER,
+                      TOKEN_SLASH_SLASH, TOKEN_INTEGER, TOKEN_END_OF_FILE});
+    return failures;
+}
+
+static int test_spaces_and_comments(void) {
+    int failures = 0;
+    failures += check_kinds("", (TokenKind[]){TOKEN_END_OF_FILE});
+    failures += check_kinds(" \t\r\n", (TokenKind[]){TOKEN_END_OF_FILE});
+    failures += check_kinds("-- fin sans retour", (TokenKind[]){TOKEN_END_OF_FILE});
+    failures += check_kinds("1 -- été @ \"\n- 2",
+                            (TokenKind[]){TOKEN_INTEGER, TOKEN_MINUS, TOKEN_INTEGER,
+                                          TOKEN_END_OF_FILE});
+    return failures;
+}
+
+static int test_integers(void) {
+    int failures = 0;
+    failures += check_integer("0", 0);
+    failures += check_integer("007", 7);
+    failures += check_integer("9223372036854775807", INT64_MAX);
+    return failures;
+}
+
+static int test_errors(void) {
+    int failures = 0;
+    failures += check_error("9223372036854775808", DIAG_INTEGER_TOO_LARGE, 19);
+    failures += check_error("99999999999999999999999", DIAG_INTEGER_TOO_LARGE, 23);
+    failures += check_error("12abc", DIAG_MALFORMED_NUMBER, 5);
+    failures += check_error("/ 2", DIAG_FLOAT_DIVISION, 1);
+    failures += check_error("~", DIAG_UNEXPECTED_CHARACTER, 1);
+    failures += check_error("@", DIAG_UNEXPECTED_CHARACTER, 1);
+    failures += check_error("é", DIAG_UNEXPECTED_CHARACTER, 2);
+    // Le lexer reprend après une erreur.
+    failures += check_kinds("@ 1", (TokenKind[]){TOKEN_ERROR, TOKEN_INTEGER,
+                                                 TOKEN_END_OF_FILE});
+    return failures;
+}
+
+// Un octet nul au milieu du fichier est une erreur, pas la fin du programme.
+static int test_null_byte(void) {
+    const char source[] = {'\0', 'x'};
+    Lexer lexer = lexer_create(source, sizeof(source));
+    TokenKind first = lexer_next(&lexer).kind;
+    TokenKind second = lexer_next(&lexer).kind;
+
+    if (first != TOKEN_ERROR || second != TOKEN_IDENTIFIER) {
+        return fail("\\0x", "error puis identifier", token_kind_name(first));
+    }
+    return 0;
+}
+
+static int test_positions(void) {
+    const char *source = "local x\n  -- note\n  é y";
+    const int expected[][2] = {{1, 1}, {1, 7}, {3, 3}, {3, 5}, {3, 6}};
+    Lexer lexer = lexer_create(source, strlen(source));
+    int failures = 0;
+
+    for (size_t i = 0; i < sizeof(expected) / sizeof(expected[0]); i++) {
+        Token token = lexer_next(&lexer);
+        if (token.line != expected[i][0] || token.column != expected[i][1]) {
+            fprintf(stderr, "ÉCHEC position : attendu %d:%d, obtenu %d:%d\n",
+                    expected[i][0], expected[i][1], token.line, token.column);
+            failures++;
+        }
+    }
+    return failures;
+}
+
+int main(void) {
+    int failures = 0;
+    failures += test_names_exist();
+    failures += test_keywords();
+    failures += test_identifiers();
+    failures += test_symbols();
+    failures += test_spaces_and_comments();
+    failures += test_integers();
+    failures += test_errors();
+    failures += test_null_byte();
+    failures += test_positions();
+
+    if (failures > 0) {
+        fprintf(stderr, "lexer : %d échec(s)\n", failures);
+        return 1;
+    }
+    printf("lexer : OK\n");
+    return 0;
+}
