@@ -1,8 +1,9 @@
 // Rôle : point d'entrée du compilateur, enchaîne les étapes.
 // Reçoit : le chemin d'un fichier .azr, précédé ou non de --tree.
-// Produit : pour l'instant, vérifie la syntaxe. --tree affiche l'arbre.
+// Produit : pour l'instant, vérifie le programme. --tree affiche l'arbre.
 //           Code de sortie 0 si tout va bien, 1 en cas d'erreur.
 
+#include "checker.h"
 #include "diagnostic.h"
 #include "parser.h"
 
@@ -58,17 +59,22 @@ static bool read_file(const char *path, Source *source) {
     return success;
 }
 
-// Provisoire : les étapes suivantes s'ajouteront après le parser.
+// Provisoire : le générateur s'ajoutera après le vérificateur.
 static bool compile(const char *path, const Source *source, bool show_tree) {
     Program program;
     if (!parser_parse(path, source->text, source->length, &program)) {
         return false;
     }
+
+    bool success = true;
     if (show_tree) {
+        // Sans vérifier : l'arbre sert justement à comprendre une erreur.
         ast_print_program(&program, stdout);
+    } else {
+        success = checker_check(path, &program);
     }
     ast_free_program(&program);
-    return true;
+    return success;
 }
 
 int main(int argc, char **argv) {

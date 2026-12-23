@@ -1,0 +1,18 @@
+function main()
+  local score = 1
+  print(scroe)
+  pritn(score)
+  score = zzzzzz
+  zzzzzz()
+  scor = 2
+  print(scor)
+  if true then
+    local inner = 1
+    print(inner)
+  end
+  print(inner)
+end
+
+function f(a: itn, b: float): boool
+  return a == b
+end

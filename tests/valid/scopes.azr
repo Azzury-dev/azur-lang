@@ -1,0 +1,27 @@
+function main()
+  local x = 1
+  if x == 1 then
+    -- Bloc intérieur : même nom et autre type autorisés.
+    local x = x == 1
+    if x then
+      print(1)
+    end
+  else
+    local y = 2
+    print(y)
+  end
+  while x < 3 do
+    local y = true
+    if y then
+      x = x + 1
+    end
+  end
+  local y = x
+  print(y)
+end
+
+-- Deux fonctions peuvent utiliser les mêmes noms de variables.
+function other(x: bool): bool
+  x = not x
+  return x
+end

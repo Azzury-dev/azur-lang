@@ -34,10 +34,10 @@ Statement *ast_new_statement(StatementKind kind, Token token) {
     return statement;
 }
 
-Parameter *ast_new_parameter(Token name, Token type) {
+Parameter *ast_new_parameter(Token name, Token type_name) {
     Parameter *parameter = allocate_node(sizeof(Parameter));
     parameter->name = name;
-    parameter->type = type;
+    parameter->type_name = type_name;
     return parameter;
 }
 
@@ -95,18 +95,30 @@ void ast_free_program(Program *program) {
 
 // --- Affichage ---
 
+const char *ast_type_name(Type type) {
+    switch (type) {
+    case TYPE_INT:
+        return "int";
+    case TYPE_BOOL:
+        return "bool";
+    case TYPE_NOTHING:
+    case TYPE_UNKNOWN:
+        break;
+    }
+    // Ces deux-là ne s'écrivent pas en Azur : aucun message ne les cite.
+    return "?";
+}
+
 static void print_token(Token token, FILE *output) {
     fwrite(token.start, 1, token.length, output);
 }
-
-static void print_expression(const Expression *expression, FILE *output);
 
 static void print_call(const Expression *call, FILE *output) {
     print_token(call->token, output);
     fputc('(', output);
     for (const Expression *argument = call->arguments; argument != NULL;
          argument = argument->next) {
-        print_expression(argument, output);
+        ast_print_expression(argument, output);
         if (argument->next != NULL) {
             fputs(", ", output);
         }
@@ -114,7 +126,7 @@ static void print_call(const Expression *call, FILE *output) {
     fputc(')', output);
 }
 
-static void print_expression(const Expression *expression, FILE *output) {
+void ast_print_expression(const Expression *expression, FILE *output) {
     switch (expression->kind) {
     case EXPRESSION_INTEGER:
         // La valeur comprise, et non le texte : 007 s'affiche 7.
@@ -130,16 +142,16 @@ static void print_expression(const Expression *expression, FILE *output) {
         if (expression->token.kind == TOKEN_NOT) {
             fputc(' ', output);
         }
-        print_expression(expression->right, output);
+        ast_print_expression(expression->right, output);
         fputc(')', output);
         break;
     case EXPRESSION_BINARY:
         fputc('(', output);
-        print_expression(expression->left, output);
+        ast_print_expression(expression->left, output);
         fputc(' ', output);
         print_token(expression->token, output);
         fputc(' ', output);
-        print_expression(expression->right, output);
+        ast_print_expression(expression->right, output);
         fputc(')', output);
         break;
     case EXPRESSION_CALL:
@@ -162,7 +174,7 @@ static void print_statement_line(const Statement *statement, FILE *output) {
         print_token(statement->token, output);
         if (statement->has_type) {
             fputs(": ", output);
-            print_token(statement->type, output);
+            print_token(statement->type_name, output);
         }
         fputs(" = ", output);
         break;
@@ -184,7 +196,7 @@ static void print_statement_line(const Statement *statement, FILE *output) {
     }
 
     if (statement->value != NULL) {
-        print_expression(statement->value, output);
+        ast_print_expression(statement->value, output);
     }
     fputc('\n', output);
 }
@@ -211,7 +223,7 @@ static void print_function_line(const Function *function, FILE *output) {
          parameter = parameter->next) {
         print_token(parameter->name, output);
         fputs(": ", output);
-        print_token(parameter->type, output);
+        print_token(parameter->type_name, output);
         if (parameter->next != NULL) {
             fputs(", ", output);
         }
@@ -220,7 +232,7 @@ static void print_function_line(const Function *function, FILE *output) {
 
     if (function->has_return_type) {
         fputs(": ", output);
-        print_token(function->return_type, output);
+        print_token(function->return_type_name, output);
     }
     fputc('\n', output);
 }

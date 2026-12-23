@@ -1,0 +1,3 @@
+function main(n: int): int
+  return n
+end

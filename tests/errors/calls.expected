@@ -1,0 +1,8 @@
+tests/errors/calls.azr:2:3: erreur E0114 : mauvais nombre d'arguments pour 'add' : 2 attendu(s), 1 reçu(s)
+tests/errors/calls.azr:3:3: erreur E0114 : mauvais nombre d'arguments pour 'add' : 2 attendu(s), 3 reçu(s)
+tests/errors/calls.azr:4:3: erreur E0114 : mauvais nombre d'arguments pour 'print' : 1 attendu(s), 0 reçu(s)
+tests/errors/calls.azr:5:20: erreur E0112 : mauvais type pour un argument de 'add' : int attendu, bool reçu
+tests/errors/calls.azr:6:7: erreur E0115 : cette fonction ne renvoie rien, son résultat est inutilisable : 'nothing'
+tests/errors/calls.azr:7:9: erreur E0115 : cette fonction ne renvoie rien, son résultat est inutilisable : 'nothing'
+tests/errors/calls.azr:8:13: erreur E0114 : mauvais nombre d'arguments pour 'add' : 2 attendu(s), 0 reçu(s)
+tests/errors/calls.azr:9:7: erreur E0111 : mauvais type pour la variable 'y' : int attendu, bool reçu

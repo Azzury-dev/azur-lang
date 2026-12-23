@@ -1,0 +1,23 @@
+function main()
+  local a = true
+  local b: bool = not a == false
+  local n: int = -(3 // 2) * 4
+  if a and n < 3 or b ~= a then
+    print(n)
+  end
+end
+
+-- Tous les chemins renvoient une valeur.
+function sign(n: int): int
+  if n < 0 then
+    return -1
+  elseif n == 0 then
+    return 0
+  else
+    if n > 100 then
+      return 2
+    else
+      return 1
+    end
+  end
+end

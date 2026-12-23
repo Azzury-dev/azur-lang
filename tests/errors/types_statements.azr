@@ -1,0 +1,16 @@
+function main()
+  local n: int = true
+  local b: bool = 1
+  n = false
+  b = n
+  if n then
+  elseif 1 then
+  end
+  while n + 1 do
+  end
+  print(b)
+end
+
+function truth(): bool
+  return 1
+end

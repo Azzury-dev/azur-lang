@@ -6,6 +6,7 @@
 // - Une liste (instructions, arguments...) est chaînée par le champ next.
 // - Un champ inutile pour un genre de nœud reste à NULL.
 // - Les jetons pointent dans le source, qui doit rester en mémoire.
+// - Les champs marqués [checker] sont remplis par le vérificateur.
 
 #ifndef AZUR_AST_H
 #define AZUR_AST_H
@@ -14,6 +15,23 @@
 
 #include <stdbool.h>
 #include <stdio.h>
+
+typedef enum {
+    TYPE_UNKNOWN, // Pas encore vérifié, ou fautif et déjà signalé.
+    TYPE_NOTHING, // Résultat d'une fonction sans type de retour.
+    TYPE_INT,
+    TYPE_BOOL,
+} Type;
+
+// Une variable déclarée par un local ou un paramètre. Elle est rangée dans le
+// nœud qui la déclare, et toutes ses utilisations pointent vers elle.
+typedef struct Variable Variable;
+struct Variable {
+    Token name;
+    Type type;
+    int block_depth;    // Sert seulement pendant la vérification.
+    Variable *previous; // Sert seulement pendant la vérification.
+};
 
 // Profondeur maximale acceptée par le parser. Toutes les étapes parcourent
 // l'arbre avec des fonctions récursives : sans limite, un programme énorme
@@ -37,12 +55,14 @@ struct Expression {
     Expression *right;
     Expression *arguments;
     Expression *next; // Argument suivant du même appel.
+    Type type;          // [checker]
+    Variable *variable; // [checker] Pour EXPRESSION_VARIABLE.
     int height;       // Niveaux sous ce nœud, pour respecter AST_MAX_DEPTH.
 };
 
 typedef enum {
-    STATEMENT_LOCAL,  // token : le nom ; has_type, type, value
-    STATEMENT_ASSIGN, // token : le nom ; value
+    STATEMENT_LOCAL,  // token : le nom ; has_type, type_name, value, variable
+    STATEMENT_ASSIGN, // token : le nom ; value, target
     STATEMENT_CALL,   // token : le nom ; value est l'appel
     STATEMENT_IF,     // token : if ou elseif ; value (condition), body, else_body
     STATEMENT_WHILE,  // token : while ; value (condition), body
@@ -56,18 +76,21 @@ struct Statement {
     StatementKind kind;
     Token token;
     bool has_type;
-    Token type;
+    Token type_name;
     Expression *value;
     Statement *body;
     Statement *else_body;
     Statement *next;
+    Variable variable; // [checker] Celle que déclare un local (ou un oubli de local).
+    Variable *target;  // [checker] Celle que modifie une affectation.
 };
 
 typedef struct Parameter Parameter;
 struct Parameter {
     Token name;
-    Token type;
+    Token type_name;
     Parameter *next;
+    Variable variable; // [checker]
 };
 
 typedef struct Function Function;
@@ -75,9 +98,10 @@ struct Function {
     Token name;
     Parameter *parameters;
     bool has_return_type;
-    Token return_type;
+    Token return_type_name;
     Statement *body;
     Function *next;
+    Type return_type; // [checker] TYPE_NOTHING sans type de retour.
 };
 
 typedef struct {
@@ -88,7 +112,7 @@ typedef struct {
 // compilateur s'arrête avec un message.
 Expression *ast_new_expression(ExpressionKind kind, Token token);
 Statement *ast_new_statement(StatementKind kind, Token token);
-Parameter *ast_new_parameter(Token name, Token type);
+Parameter *ast_new_parameter(Token name, Token type_name);
 Function *ast_new_function(Token name);
 
 // Accepte un arbre incomplet, comme celui d'un programme fautif.
@@ -97,5 +121,9 @@ void ast_free_program(Program *program);
 // Affiche un arbre complet. Chaque opération est entre parenthèses, pour
 // rendre les priorités visibles : 1 + 2 * 3 donne (1 + (2 * 3)).
 void ast_print_program(const Program *program, FILE *output);
+void ast_print_expression(const Expression *expression, FILE *output);
+
+// Nom d'un type tel qu'on l'écrit en Azur.
+const char *ast_type_name(Type type);
 
 #endif

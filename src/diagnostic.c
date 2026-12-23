@@ -4,6 +4,8 @@
 
 #include "diagnostic.h"
 
+#include "ast.h"
+
 #include <stdio.h>
 
 typedef struct {
@@ -12,7 +14,7 @@ typedef struct {
 } DiagnosticText;
 
 // Un code publié ne change plus de sens : des outils peuvent s'y fier.
-// E000x : lexer. E001x : parser. E09xx : ligne de commande et système.
+// E000x : lexer. E001x : parser. E01xx : vérificateur. E09xx : ligne de commande et système.
 static const DiagnosticText diagnostic_texts[] = {
     [DIAG_UNEXPECTED_CHARACTER] = {"E0001", "caractère inattendu"},
     [DIAG_INTEGER_TOO_LARGE] = {"E0002", "entier trop grand (maximum 9223372036854775807)"},
@@ -29,6 +31,26 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_MISSING_END] = {"E0017", "'end' attendu pour fermer"},
     [DIAG_EXPECTED_FUNCTION] = {"E0018", "fonction attendue"},
     [DIAG_TOO_DEEP] = {"E0019", "code trop imbriqué ou expression trop longue, à découper"},
+    [DIAG_UNKNOWN_VARIABLE] = {"E0101", "variable inconnue"},
+    [DIAG_UNKNOWN_FUNCTION] = {"E0102", "fonction inconnue"},
+    [DIAG_UNKNOWN_TYPE] = {"E0103", "type inconnu"},
+    [DIAG_DUPLICATE_VARIABLE] = {"E0104", "variable déjà déclarée dans ce bloc"},
+    [DIAG_DUPLICATE_FUNCTION] = {"E0105", "fonction déjà définie"},
+    [DIAG_REDEFINED_BUILTIN] = {"E0106", "fonction fournie par Azur, impossible à redéfinir"},
+    [DIAG_MISSING_MAIN] = {"E0107", "fonction obligatoire absente"},
+    [DIAG_WRONG_MAIN] = {"E0108", "cette fonction ne doit avoir ni paramètre ni type de retour"},
+    // Suivis du sujet et des deux types : voir diagnostic_report_type.
+    [DIAG_WRONG_OPERAND] = {"E0109", "mauvais type pour l'opérateur"},
+    [DIAG_WRONG_CONDITION] = {"E0110", "mauvais type pour la condition de"},
+    [DIAG_WRONG_VALUE] = {"E0111", "mauvais type pour la variable"},
+    [DIAG_WRONG_ARGUMENT] = {"E0112", "mauvais type pour un argument de"},
+    [DIAG_WRONG_RETURN] = {"E0113", "mauvais type pour la valeur renvoyée par"},
+    [DIAG_ARGUMENT_COUNT] = {"E0114", "mauvais nombre d'arguments pour"},
+    [DIAG_NO_RESULT] = {"E0115", "cette fonction ne renvoie rien, son résultat est inutilisable"},
+    [DIAG_UNEXPECTED_RETURN_VALUE] = {"E0116", "valeur renvoyée par une fonction sans type de retour"},
+    [DIAG_MISSING_RETURN_VALUE] = {"E0117", "'return' sans valeur dans une fonction qui doit en renvoyer une"},
+    [DIAG_MISSING_RETURN] = {"E0118", "'return' manquant sur au moins un chemin de la fonction"},
+    [DIAG_MISPLACED_NOT] = {"E0119", "'not' s'applique seulement à"},
     [DIAG_USAGE] = {"E0901", "utilisation : azur [--tree] fichier.azr"},
     [DIAG_CANNOT_READ_FILE] = {"E0902", "lecture du fichier impossible"},
     [DIAG_OUT_OF_MEMORY] = {"E0903", "mémoire insuffisante"},
@@ -39,8 +61,8 @@ static void print_header(SourcePosition position, const char *code) {
             position.file, position.line, position.column, code);
 }
 
-static void print_detail(const char *detail, size_t length) {
-    unsigned char first = (unsigned char)detail[0];
+static void print_quoted(SourceText text) {
+    unsigned char first = (unsigned char)text.start[0];
 
     // Un caractère de contrôle serait invisible ou abîmerait le terminal.
     if (first < 0x20 || first == 0x7F) {
@@ -48,34 +70,34 @@ static void print_detail(const char *detail, size_t length) {
         return;
     }
     fputc('\'', stderr);
-    fwrite(detail, 1, length, stderr);
+    fwrite(text.start, 1, text.length, stderr);
     fputc('\'', stderr);
 }
 
 // Fin commune aux messages du parser.
-static void print_found(const char *found, size_t length) {
+static void print_found(SourceText found) {
     fputs(" avant ", stderr);
-    if (length == 0) {
+    if (found.length == 0) {
         fputs("la fin du fichier", stderr);
     } else {
-        print_detail(found, length);
+        print_quoted(found);
     }
     fputc('\n', stderr);
 }
 
 void diagnostic_report_source(SourcePosition position, DiagnosticKind kind,
-                              const char *detail, size_t detail_length) {
+                              SourceText detail) {
     DiagnosticText text = diagnostic_texts[kind];
 
     print_header(position, text.code);
     fprintf(stderr, "%s : ", text.message);
-    print_detail(detail, detail_length);
+    print_quoted(detail);
     fputc('\n', stderr);
 }
 
 void diagnostic_report_syntax(SourcePosition position, DiagnosticKind kind,
                               const char *expected,
-                              const char *found, size_t found_length) {
+                              SourceText found) {
     DiagnosticText text = diagnostic_texts[kind];
 
     print_header(position, text.code);
@@ -83,17 +105,17 @@ void diagnostic_report_syntax(SourcePosition position, DiagnosticKind kind,
         fprintf(stderr, "'%s' ", expected);
     }
     fputs(text.message, stderr);
-    print_found(found, found_length);
+    print_found(found);
 }
 
 void diagnostic_report_missing_end(SourcePosition position,
                                    const char *opener, int opener_line,
-                                   const char *found, size_t found_length) {
+                                   SourceText found) {
     DiagnosticText text = diagnostic_texts[DIAG_MISSING_END];
 
     print_header(position, text.code);
     fprintf(stderr, "%s '%s' (ligne %d)", text.message, opener, opener_line);
-    print_found(found, found_length);
+    print_found(found);
 }
 
 void diagnostic_report_too_deep(SourcePosition position, int maximum) {
@@ -101,6 +123,74 @@ void diagnostic_report_too_deep(SourcePosition position, int maximum) {
 
     print_header(position, text.code);
     fprintf(stderr, "%s (maximum %d niveaux)\n", text.message, maximum);
+}
+
+void diagnostic_report_unknown(SourcePosition position, DiagnosticKind kind,
+                               SourceText name, SourceText suggestion) {
+    DiagnosticText text = diagnostic_texts[kind];
+
+    print_header(position, text.code);
+    fprintf(stderr, "%s : ", text.message);
+    print_quoted(name);
+    if (suggestion.length > 0) {
+        fputs(", essaie ", stderr);
+        print_quoted(suggestion);
+    }
+    fputc('\n', stderr);
+}
+
+void diagnostic_report_duplicate(SourcePosition position, DiagnosticKind kind,
+                                 SourceText name, int first_line) {
+    DiagnosticText text = diagnostic_texts[kind];
+
+    print_header(position, text.code);
+    fprintf(stderr, "%s : ", text.message);
+    print_quoted(name);
+    fprintf(stderr, " (ligne %d)\n", first_line);
+}
+
+void diagnostic_report_type(SourcePosition position, DiagnosticKind kind,
+                            SourceText subject,
+                            const char *expected, const char *actual) {
+    DiagnosticText text = diagnostic_texts[kind];
+
+    print_header(position, text.code);
+    fprintf(stderr, "%s ", text.message);
+    print_quoted(subject);
+    fprintf(stderr, " : %s attendu, %s reçu\n", expected, actual);
+}
+
+void diagnostic_report_argument_count(SourcePosition position, SourceText function,
+                                      int expected, int actual) {
+    DiagnosticText text = diagnostic_texts[DIAG_ARGUMENT_COUNT];
+
+    print_header(position, text.code);
+    fprintf(stderr, "%s ", text.message);
+    print_quoted(function);
+    fprintf(stderr, " : %d attendu(s), %d reçu(s)\n", expected, actual);
+}
+
+static void print_comparison(const Expression *left, const char *comparison,
+                             const Expression *right) {
+    ast_print_expression(left, stderr);
+    fprintf(stderr, " %s ", comparison);
+    ast_print_expression(right, stderr);
+}
+
+void diagnostic_report_misplaced_not(SourcePosition position,
+                                     const Expression *left,
+                                     const char *comparison, const char *opposite,
+                                     const Expression *right) {
+    DiagnosticText text = diagnostic_texts[DIAG_MISPLACED_NOT];
+
+    print_header(position, text.code);
+    fprintf(stderr, "%s '", text.message);
+    ast_print_expression(left, stderr);
+    fputs("' : écris plutôt not (", stderr);
+    print_comparison(left, comparison, right);
+    fputs(") ou ", stderr);
+    print_comparison(left, opposite, right);
+    fputc('\n', stderr);
 }
 
 void diagnostic_report_tool(DiagnosticKind kind, const char *detail) {

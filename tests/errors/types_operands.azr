@@ -1,0 +1,17 @@
+function main()
+  local n = 1
+  local b = true
+  local r1 = n + b
+  local r2 = b * b
+  local r3 = -b
+  local r4 = not n
+  local r5 = n and b
+  local r6 = b < n
+  local r7 = n == b
+  local r8 = b ~= n
+  -- Un résultat fautif ne provoque pas d'autre erreur.
+  print(r1 + r2 + r3)
+  if r4 or r5 then
+    r1 = false
+  end
+end

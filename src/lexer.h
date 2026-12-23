@@ -80,6 +80,9 @@ Lexer lexer_create(const char *source, size_t length);
 // de signaler plusieurs erreurs en une seule compilation.
 Token lexer_next(Lexer *lexer);
 
+// Texte du jeton dans le source, pour les messages d'erreur.
+SourceText token_text(Token token);
+
 // Nom d'un genre de jeton, pour l'affichage et les tests.
 const char *token_kind_name(TokenKind kind);
 

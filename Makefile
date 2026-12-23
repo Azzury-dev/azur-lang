@@ -15,7 +15,8 @@ VALGRIND = valgrind --quiet --leak-check=full --show-leak-kinds=all \
 SANITIZERS = -fsanitize=address,undefined -fno-sanitize-recover=all
 
 # Un nouveau fichier de src/ s'ajoute ici (sauf main.c, absent des tests C).
-SOURCES = src/lexer.c src/ast.c src/parser.c src/diagnostic.c
+SOURCES = src/lexer.c src/ast.c src/parser.c src/checker.c \
+          src/diagnostic.c
 OBJECTS = $(SOURCES:src/%.c=build/%.o)
 
 all: build/azur

@@ -28,7 +28,7 @@ static Token next_valid_token(Parser *parser) {
 
     while (token.kind == TOKEN_ERROR) {
         SourcePosition position = {parser->file, token.line, token.column};
-        diagnostic_report_source(position, token.error, token.start, token.length);
+        diagnostic_report_source(position, token.error, token_text(token));
         parser->had_error = true;
         token = lexer_next(&parser->lexer);
     }
@@ -86,7 +86,7 @@ static void report_syntax_error(Parser *parser, DiagnosticKind kind,
     // Après une première erreur, les suivantes n'en sont souvent que l'effet.
     if (!parser->had_error) {
         diagnostic_report_syntax(error_position(parser, kind), kind, expected,
-                                 parser->current.start, parser->current.length);
+                                 token_text(parser->current));
     }
     stop_parsing(parser);
 }
@@ -105,7 +105,7 @@ static void expect_end(Parser *parser, Token opener) {
     if (!parser->had_error) {
         diagnostic_report_missing_end(error_position(parser, DIAG_MISSING_END),
                                       token_kind_name(opener.kind), opener.line,
-                                      parser->current.start, parser->current.length);
+                                      token_text(parser->current));
     }
     stop_parsing(parser);
 }
@@ -305,7 +305,7 @@ static Statement *parse_local(Parser *parser) {
 
     if (match(parser, TOKEN_COLON)) {
         statement->has_type = true;
-        statement->type = expect_identifier(parser, DIAG_EXPECTED_TYPE);
+        statement->type_name = expect_identifier(parser, DIAG_EXPECTED_TYPE);
     }
     expect(parser, TOKEN_ASSIGN);
     statement->value = parse_expression(parser);
@@ -448,8 +448,8 @@ static Parameter *parse_parameters(Parser *parser) {
     do {
         Token name = expect_identifier(parser, DIAG_EXPECTED_NAME);
         expect(parser, TOKEN_COLON);
-        Token type = expect_identifier(parser, DIAG_EXPECTED_TYPE);
-        *slot = ast_new_parameter(name, type);
+        Token type_name = expect_identifier(parser, DIAG_EXPECTED_TYPE);
+        *slot = ast_new_parameter(name, type_name);
         slot = &(*slot)->next;
     } while (match(parser, TOKEN_COMMA));
 
@@ -466,7 +466,7 @@ static Function *parse_function(Parser *parser) {
 
     if (match(parser, TOKEN_COLON)) {
         function->has_return_type = true;
-        function->return_type = expect_identifier(parser, DIAG_EXPECTED_TYPE);
+        function->return_type_name = expect_identifier(parser, DIAG_EXPECTED_TYPE);
     }
     function->body = parse_block(parser);
     expect_end(parser, opener);

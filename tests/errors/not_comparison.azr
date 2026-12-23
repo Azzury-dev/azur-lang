@@ -1,0 +1,13 @@
+function main()
+  local a = 1
+  local b = 2
+  local flag = true
+  if not a == b then
+  end
+  if not a < b + 1 then
+  end
+  if not a ~= true then
+  end
+  if not (a == b) and not flag == flag then
+  end
+end

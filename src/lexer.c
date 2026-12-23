@@ -67,6 +67,10 @@ const char *token_kind_name(TokenKind kind) {
     return token_names[kind];
 }
 
+SourceText token_text(Token token) {
+    return (SourceText){token.start, token.length};
+}
+
 // --- Caractères ---
 // On n'utilise pas ctype.h : son résultat dépend de la langue du système.
 

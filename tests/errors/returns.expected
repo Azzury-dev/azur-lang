@@ -1,0 +1,6 @@
+tests/errors/returns.azr:2:3: erreur E0116 : valeur renvoyée par une fonction sans type de retour : 'main'
+tests/errors/returns.azr:6:3: erreur E0117 : 'return' sans valeur dans une fonction qui doit en renvoyer une : 'no_value'
+tests/errors/returns.azr:9:10: erreur E0118 : 'return' manquant sur au moins un chemin de la fonction : 'no_else'
+tests/errors/returns.azr:15:10: erreur E0118 : 'return' manquant sur au moins un chemin de la fonction : 'one_branch'
+tests/errors/returns.azr:25:10: erreur E0118 : 'return' manquant sur au moins un chemin de la fonction : 'only_while'
+tests/errors/returns.azr:31:10: erreur E0118 : 'return' manquant sur au moins un chemin de la fonction : 'empty'

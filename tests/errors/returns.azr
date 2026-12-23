@@ -1,0 +1,32 @@
+function main()
+  return 1
+end
+
+function no_value(): int
+  return
+end
+
+function no_else(n: int): int
+  if n > 0 then
+    return 1
+  end
+end
+
+function one_branch(n: int): int
+  if n > 0 then
+    return 1
+  elseif n == 0 then
+    print(n)
+  else
+    return 2
+  end
+end
+
+function only_while(n: int): int
+  while true do
+    return n
+  end
+end
+
+function empty(): bool
+end

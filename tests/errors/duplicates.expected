@@ -1,0 +1,6 @@
+tests/errors/duplicates.azr:14:10: erreur E0105 : fonction déjà définie : 'twice' (ligne 10)
+tests/errors/duplicates.azr:17:10: erreur E0106 : fonction fournie par Azur, impossible à redéfinir : 'print'
+tests/errors/duplicates.azr:3:9: erreur E0104 : variable déjà déclarée dans ce bloc : 'x' (ligne 2)
+tests/errors/duplicates.azr:6:11: erreur E0104 : variable déjà déclarée dans ce bloc : 'x' (ligne 5)
+tests/errors/duplicates.azr:10:24: erreur E0104 : variable déjà déclarée dans ce bloc : 'a' (ligne 10)
+tests/errors/duplicates.azr:11:9: erreur E0104 : variable déjà déclarée dans ce bloc : 'a' (ligne 10)

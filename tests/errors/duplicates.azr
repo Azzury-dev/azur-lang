@@ -1,0 +1,18 @@
+function main()
+  local x = 1
+  local x = true
+  if x then
+    local x = 2
+    local x = 3
+  end
+end
+
+function twice(a: int, a: int)
+  local a = 1
+end
+
+function twice()
+end
+
+function print(n: int)
+end

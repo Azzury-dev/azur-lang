@@ -1,0 +1,17 @@
+function main()
+  add(1)
+  add(1, 2, 3)
+  print()
+  local x = add(1, true)
+  x = nothing()
+  print(nothing())
+  local y = add()
+  y = true
+end
+
+function add(a: int, b: int): int
+  return a + b
+end
+
+function nothing()
+end
