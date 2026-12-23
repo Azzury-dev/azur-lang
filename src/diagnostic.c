@@ -28,6 +28,7 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_RETURN_NOT_LAST] = {"E0016", "fin de bloc attendue après 'return'"},
     [DIAG_MISSING_END] = {"E0017", "'end' attendu pour fermer"},
     [DIAG_EXPECTED_FUNCTION] = {"E0018", "fonction attendue"},
+    [DIAG_TOO_DEEP] = {"E0019", "code trop imbriqué ou expression trop longue, à découper"},
     [DIAG_USAGE] = {"E0901", "utilisation : azur [--tree] fichier.azr"},
     [DIAG_CANNOT_READ_FILE] = {"E0902", "lecture du fichier impossible"},
     [DIAG_OUT_OF_MEMORY] = {"E0903", "mémoire insuffisante"},
@@ -93,6 +94,13 @@ void diagnostic_report_missing_end(SourcePosition position,
     print_header(position, text.code);
     fprintf(stderr, "%s '%s' (ligne %d)", text.message, opener, opener_line);
     print_found(found, found_length);
+}
+
+void diagnostic_report_too_deep(SourcePosition position, int maximum) {
+    DiagnosticText text = diagnostic_texts[DIAG_TOO_DEEP];
+
+    print_header(position, text.code);
+    fprintf(stderr, "%s (maximum %d niveaux)\n", text.message, maximum);
 }
 
 void diagnostic_report_tool(DiagnosticKind kind, const char *detail) {

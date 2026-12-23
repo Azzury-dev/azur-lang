@@ -15,6 +15,11 @@
 #include <stdbool.h>
 #include <stdio.h>
 
+// Profondeur maximale acceptée par le parser. Toutes les étapes parcourent
+// l'arbre avec des fonctions récursives : sans limite, un programme énorme
+// épuiserait la pile et ferait planter le compilateur.
+#define AST_MAX_DEPTH 1000
+
 typedef enum {
     EXPRESSION_INTEGER,  // token : l'entier, sa valeur est token.int_value
     EXPRESSION_BOOLEAN,  // token : true ou false
@@ -32,6 +37,7 @@ struct Expression {
     Expression *right;
     Expression *arguments;
     Expression *next; // Argument suivant du même appel.
+    int height;       // Niveaux sous ce nœud, pour respecter AST_MAX_DEPTH.
 };
 
 typedef enum {

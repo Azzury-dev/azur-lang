@@ -279,6 +279,7 @@ Chaque version doit compiler de vrais programmes avant de passer à la suivante.
 - **Variables** : `local` demande toujours une valeur. Le type est facultatif : `local x: int = 5`.
 - **`return`** : toujours en dernier dans son bloc, avec ou sans valeur.
 - **Instructions** : seul un appel de fonction peut servir d’instruction, pas une expression comme `x + 1`.
+- **Profondeur** : au plus 1000 niveaux de parenthèses, de blocs, de `elseif` ou d’opérations enchaînées comme `1 + 1 + 1`. Au-delà, erreur de compilation.
 - **Division entière** : `//` arrondit vers le bas, comme en Lua. `-7 // 2` donne `-4`.
 - **Division par zéro** : le programme s’arrête avec une erreur claire.
 - **Dépassement d’un `int`** : le programme s’arrête toujours avec une erreur. Le cas de `--release` sera décidé après la v0.

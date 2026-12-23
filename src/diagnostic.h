@@ -22,6 +22,7 @@ typedef enum {
     DIAG_RETURN_NOT_LAST,
     DIAG_MISSING_END,
     DIAG_EXPECTED_FUNCTION,
+    DIAG_TOO_DEEP,
     DIAG_USAGE,
     DIAG_CANNOT_READ_FILE,
     DIAG_OUT_OF_MEMORY,
@@ -51,6 +52,9 @@ void diagnostic_report_syntax(SourcePosition position, DiagnosticKind kind,
 void diagnostic_report_missing_end(SourcePosition position,
                                    const char *opener, int opener_line,
                                    const char *found, size_t found_length);
+
+// Programme trop imbriqué pour le compilateur.
+void diagnostic_report_too_deep(SourcePosition position, int maximum);
 
 // Erreur sans position dans le code. detail peut être NULL.
 void diagnostic_report_tool(DiagnosticKind kind, const char *detail);

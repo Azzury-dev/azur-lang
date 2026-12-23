@@ -17,6 +17,7 @@ typedef struct {
     Token previous; // Dernier jeton consommé.
     Token current;  // Prochain jeton à consommer.
     bool had_error;
+    int depth; // Nombre de blocs et d'expressions en cours de lecture.
 } Parser;
 
 // --- Jetons ---
@@ -119,6 +120,51 @@ static Token expect_identifier(Parser *parser, DiagnosticKind error) {
     return token;
 }
 
+// --- Profondeur ---
+// Deux mesures sont nécessaires. depth limite la récursion du parser :
+// parenthèses, blocs imbriqués. height limite la hauteur de l'arbre, car
+// 1 + 1 + 1 + ... se lit avec une simple boucle mais donne un arbre profond.
+
+static void report_too_deep(Parser *parser, Token token) {
+    if (!parser->had_error) {
+        SourcePosition position = {parser->file, token.line, token.column};
+        diagnostic_report_too_deep(position, AST_MAX_DEPTH);
+    }
+    stop_parsing(parser);
+}
+
+// À appeler avant toute lecture récursive, avec leave_level après. En cas
+// d'excès, le jeton courant devient la fin du fichier, ce qui arrête tout.
+static void enter_level(Parser *parser) {
+    parser->depth++;
+    if (parser->depth > AST_MAX_DEPTH) {
+        report_too_deep(parser, parser->current);
+    }
+}
+
+static void leave_level(Parser *parser) {
+    parser->depth--;
+}
+
+static int max_height(int height, const Expression *child) {
+    return child != NULL && child->height > height ? child->height : height;
+}
+
+// À appeler quand les enfants d'une expression sont en place.
+static void update_height(Parser *parser, Expression *expression) {
+    int height = max_height(0, expression->left);
+    height = max_height(height, expression->right);
+    for (const Expression *argument = expression->arguments; argument != NULL;
+         argument = argument->next) {
+        height = max_height(height, argument);
+    }
+
+    expression->height = height + 1;
+    if (expression->height > AST_MAX_DEPTH) {
+        report_too_deep(parser, expression->token);
+    }
+}
+
 // --- Expressions ---
 
 static Expression *parse_expression(Parser *parser);
@@ -167,6 +213,7 @@ static Expression *parse_call(Parser *parser, Token name) {
         last->next = parse_expression(parser);
         last = last->next;
     }
+    update_height(parser, call);
     expect(parser, TOKEN_RIGHT_PAREN);
     return call;
 }
@@ -205,14 +252,20 @@ static Expression *parse_primary(Parser *parser) {
 
 // unaire = ("not" | "-") unaire | primaire
 static Expression *parse_unary(Parser *parser) {
-    Token operator = parser->current;
+    Expression *expression;
 
+    // Toute expression imbriquée passe par ici : un seul contrôle suffit.
+    enter_level(parser);
+    Token operator = parser->current;
     if (match(parser, TOKEN_NOT) || match(parser, TOKEN_MINUS)) {
-        Expression *unary = ast_new_expression(EXPRESSION_UNARY, operator);
-        unary->right = parse_unary(parser);
-        return unary;
+        expression = ast_new_expression(EXPRESSION_UNARY, operator);
+        expression->right = parse_unary(parser);
+        update_height(parser, expression);
+    } else {
+        expression = parse_primary(parser);
     }
-    return parse_primary(parser);
+    leave_level(parser);
+    return expression;
 }
 
 // Lit une suite d'opérations dont la priorité est au moins minimum.
@@ -230,6 +283,7 @@ static Expression *parse_binary(Parser *parser, int minimum) {
         Expression *binary = ast_new_expression(EXPRESSION_BINARY, operator);
         binary->left = left;
         binary->right = parse_binary(parser, binary_precedence(operator.kind) + 1);
+        update_height(parser, binary);
         left = binary;
     }
     return left;
@@ -270,7 +324,9 @@ static Statement *parse_if(Parser *parser, Token opener) {
     statement->body = parse_block(parser);
 
     if (check(parser, TOKEN_ELSEIF)) {
+        enter_level(parser);
         statement->else_body = parse_if(parser, opener);
+        leave_level(parser);
         return statement;
     }
     if (match(parser, TOKEN_ELSE)) {
@@ -365,7 +421,10 @@ static Statement *parse_block(Parser *parser) {
     Statement **slot = &first;
 
     while (!is_at_block_end(parser)) {
+        // Tout bloc imbriqué passe par ici : un seul contrôle suffit.
+        enter_level(parser);
         Statement *statement = parse_statement(parser);
+        leave_level(parser);
         if (statement == NULL) {
             break;
         }

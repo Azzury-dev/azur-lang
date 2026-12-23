@@ -40,8 +40,9 @@ opération est entre parenthèses : `1 + 2 * 3` s'affiche `(1 + (2 * 3))`. Un
 - À la première erreur de syntaxe, le jeton courant devient la fin du fichier :
   toutes les fonctions en cours se terminent seules. Une seule erreur de syntaxe
   est donc signalée par compilation.
-- Limite connue : le parser est récursif. Des dizaines de milliers de
-  parenthèses ou d'opérations dans une seule expression épuiseraient la pile.
+- L'arbre a au plus `AST_MAX_DEPTH` niveaux (`ast.h`). Au-delà, l'erreur E0019
+  évite que les fonctions récursives épuisent la pile. `enter_level` compte les
+  parenthèses et les blocs, `update_height` les longues chaînes `1 + 1 + ...`.
 
 ## Les erreurs
 
@@ -70,6 +71,7 @@ son code et son message dans `diagnostic_texts` (`diagnostic.c`).
 - `tests/run_programs.sh` : teste le compilateur entier sur deux dossiers.
   - `tests/errors/NOM.azr` : programme fautif, message attendu dans `NOM.expected`.
   - `tests/trees/NOM.azr` : programme correct, arbre attendu dans `NOM.expected`.
+- `tests/run_depth.sh` : fabrique des programmes très profonds et vérifie E0019.
 
 ## Comment ajouter un mot-clé
 

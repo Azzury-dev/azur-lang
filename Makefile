@@ -39,10 +39,12 @@ build:
 test: build/azur build/test_lexer
 	build/test_lexer
 	tests/run_programs.sh build/azur
+	tests/run_depth.sh build/azur
 
 valgrind: build/azur build/test_lexer
 	$(VALGRIND) build/test_lexer
 	tests/run_programs.sh $(VALGRIND) build/azur
+	tests/run_depth.sh $(VALGRIND) build/azur
 
 # Compilé à part : les fichiers .o normaux ne contiennent pas ces vérifications.
 asan: | build
@@ -50,6 +52,7 @@ asan: | build
 	$(CC) $(CFLAGS) $(SANITIZERS) -Isrc tests/test_lexer.c $(SOURCES) -o build/test_lexer_asan
 	build/test_lexer_asan
 	tests/run_programs.sh build/azur_asan
+	tests/run_depth.sh build/azur_asan
 
 clean:
 	rm -rf build
