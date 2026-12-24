@@ -286,7 +286,7 @@ static bool fetch_from_folder(const Source *source, const char *folder, char **f
                               const char **reason) {
     *found = strdup("");
     *reason = is_folder(source->address) ? "links and special files are refused"
-                                         : "there is no such folder";
+                                         : "not a folder, or a link";
     return is_folder(source->address) && copy_tree(source->address, folder);
 }
 

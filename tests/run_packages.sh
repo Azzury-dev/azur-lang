@@ -398,6 +398,14 @@ else
     unchanged "stopped"
 fi
 
+# Two commands at the same time: the second one waits.
+mkdir pkg/.new-old
+"$compiler" add bob/colors@1.0.0 >/dev/null &
+"$compiler" add bob/itself@1.1.0 >/dev/null || fail "two commands"
+wait $!
+expect "two commands" "$(grep -cE '^(colors|itself) =' azur.toml)" 2
+[ ! -e pkg/.new-old ] || fail "an old temporary folder stays"
+
 # --- Update, more cases ---
 
 "$compiler" add ../tools >/dev/null

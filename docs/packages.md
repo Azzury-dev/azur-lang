@@ -120,7 +120,9 @@ library with `extern "curl"`, its `azur.toml` must say it, before `[dependencies
 - Nothing of a package runs during the installation: neither script nor git hook.
 - azur only writes in `pkg/`, `azur.toml` and `azur.lock`. Links are never followed.
 - Files that do not match `azur.lock` are refused, during the installation and the compilation.
-- An installation that fails, or that you stop, leaves the project as it was.
+- An installation that fails, or that you stop, leaves the project as it was. If azur is killed
+  (`kill -9`) at the worst time, delete `pkg/`, then `azur install`.
+- Two commands started at the same time wait for each other.
 - A package cannot import files outside of its folder.
 
 But a package is a program: once compiled into yours, it can do everything that yours can.

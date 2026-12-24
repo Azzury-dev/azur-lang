@@ -27,6 +27,14 @@ char *create_unique_folder(const char *prefix);
 bool make_folder(const char *path);
 bool is_folder(const char *path); // A link does not count.
 
+// Deletes everything in folder whose name starts with prefix.
+bool remove_all(const char *folder, const char *prefix);
+
+// Waits until no other azur works in this folder. Returns what to give to unlock_folder, or
+// -1 on failure.
+int lock_folder(const char *path);
+void unlock_folder(int lock);
+
 // Deletes a file, or a folder with everything it contains, even read-only. Links are not
 // followed. Succeeds if there is nothing there.
 bool remove_tree(const char *path);

@@ -19,6 +19,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -96,6 +97,8 @@ static sigset_t stop_signals(void) {
     sigaddset(&signals, SIGINT);
     sigaddset(&signals, SIGTERM);
     sigaddset(&signals, SIGHUP);
+    sigaddset(&signals, SIGQUIT);
+    sigaddset(&signals, SIGPIPE);
     return signals;
 }
 
@@ -207,6 +210,31 @@ static bool remove_at(int parent, const char *name) {
 
 bool remove_tree(const char *path) {
     return remove_at(AT_FDCWD, path);
+}
+
+static bool remove_if_matching(const char *path, const char *name, void *context) {
+    const char *prefix = context;
+    return strncmp(name, prefix, strlen(prefix)) != 0 || remove_tree(path);
+}
+
+bool remove_all(const char *folder, const char *prefix) {
+    return for_each_in(folder, remove_if_matching, (void *)prefix);
+}
+
+// Linux releases the lock by itself if azur is killed.
+int lock_folder(const char *path) {
+    int lock = open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (lock >= 0 && flock(lock, LOCK_EX) != 0) {
+        close(lock);
+        return -1;
+    }
+    return lock;
+}
+
+void unlock_folder(int lock) {
+    if (lock >= 0) {
+        close(lock);
+    }
 }
 
 static bool copy_element(const char *path, const char *name, void *context) {

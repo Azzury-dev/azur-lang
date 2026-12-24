@@ -71,6 +71,7 @@ struct Move {
 typedef struct {
     Project project;
     LockedPackage *locked;
+    int folder_lock; // Two azur at the same time would lose the changes of one of them.
     char *temporary; // NULL as long as it is not needed.
     int count;       // Number of packages obtained.
     Package *packages;
@@ -412,9 +413,9 @@ static bool resolve(Resolution *resolution) {
 
 // --- Installing ---
 
-// Renames, and notes it in the list of what can be undone.
-static bool move(Resolution *resolution, char *from, char *to) {
-    if (rename(from, to) != 0) {
+// Notes what was renamed, if it succeeded. Takes from and to.
+static bool note_move(Resolution *resolution, bool success, char *from, char *to) {
+    if (!success) {
         diagnostic_report_tool(DIAG_CANNOT_WRITE_FILE, to);
         free(from);
         free(to);
@@ -424,6 +425,17 @@ static bool move(Resolution *resolution, char *from, char *to) {
     *move = (Move){from, to, resolution->moves};
     resolution->moves = move;
     return true;
+}
+
+static bool move(Resolution *resolution, char *from, char *to) {
+    return note_move(resolution, rename(from, to) == 0, from, to);
+}
+
+// Gives a second name to a file, which the new one then replaces at once: even if the computer
+// stops here, the file exists. To undo it is to rename, as for move.
+static bool set_aside(Resolution *resolution, const char *name) {
+    char *old = format_text("%s/old-%s", resolution->temporary, name);
+    return note_move(resolution, link(name, old) == 0, strdup(name), old);
 }
 
 static void forget_moves(Resolution *resolution, bool must_undo) {
@@ -514,8 +526,7 @@ static bool move_file(Resolution *resolution, const char *name, char *text) {
         free(prepared);
         return false;
     }
-    if (is_old && !move(resolution, strdup(name),
-                        format_text("%s/old-%s", resolution->temporary, name))) {
+    if (is_old && !set_aside(resolution, name)) {
         free(prepared);
         return false;
     }
@@ -588,11 +599,20 @@ static bool install(Resolution *resolution) {
 // The caller must call finish in every case.
 static bool start(Resolution *resolution) {
     memset(resolution, 0, sizeof(*resolution));
+    resolution->folder_lock = -1;
     if (access(PROJECT_FILE, F_OK) != 0) {
         diagnostic_report_tool(DIAG_NO_PROJECT, NULL);
         return false;
     }
+    resolution->folder_lock = lock_folder(".");
+    if (resolution->folder_lock < 0) {
+        diagnostic_report_tool(DIAG_CANNOT_WRITE_FILE, ".");
+        return false;
+    }
     set_signals_delayed(true); // Until the temporary folder is deleted.
+    if (is_folder(PACKAGES_FOLDER)) {
+        remove_all(PACKAGES_FOLDER, ".new-"); // Left by an azur that was killed.
+    }
     return project_read(".", ".", &resolution->project) && lock_read(".", &resolution->locked);
 }
 
@@ -610,6 +630,7 @@ static bool finish(Resolution *resolution, bool success) {
     project_free(&resolution->project);
     lock_free(resolution->locked);
     free(resolution->temporary);
+    unlock_folder(resolution->folder_lock);
     set_signals_delayed(false);
     return success;
 }
