@@ -1,0 +1,149 @@
+# Azur pour une IA qui connaît Lua
+
+Azur est un Lua typé, compilé en binaire natif. Tout ce qui n'est pas cité ici marche
+comme en Lua : `elseif`, `return` sans valeur, `==` entre textes, tables partagées par
+référence, `and` et `or` qui s'arrêtent dès que possible. Vérifie avec `azur check main.azr --json`, lance avec
+`azur run main.azr`.
+
+## Un programme complet
+
+```lua
+type Joueur = { nom: string, pv: int, arme: string? }
+
+local MAXIMUM = 100 -- Visible dans tout le fichier.
+
+function Joueur.soigner(self: Joueur, soin: int)
+  self.pv = self.pv + soin
+  if self.pv > MAXIMUM then
+    self.pv = MAXIMUM
+  end
+end
+
+function chercher(joueurs: {Joueur}, nom: string): Joueur?
+  for i = 1, #joueurs do
+    if joueurs[i].nom == nom then
+      return joueurs[i]
+    end
+  end
+  return nil
+end
+
+function main()
+  local joueurs: {Joueur} = {}
+  joueurs[#joueurs + 1] = { nom = "Bob", pv = 50 } -- arme manque : elle vaut nil.
+  local bob = chercher(joueurs, "Bob")
+  if bob ~= nil then
+    bob:soigner(20)
+    print(bob.nom .. " : " .. string(bob.pv))
+  end
+end
+```
+
+## Règles
+
+- Le programme commence par `function main()`, sans paramètre ni résultat. Rien ne
+  s'exécute en dehors des fonctions. L'ordre des fonctions est libre.
+- Chaque paramètre et chaque résultat a un type écrit. Une fonction renvoie au plus une
+  valeur : pour en renvoyer plusieurs, déclare un `type`.
+- `local x = 5` déduit le type, qui ne change plus. `local` est obligatoire.
+- Textes entre guillemets doubles seulement. Commentaires : `--` sur une ligne.
+- Types : `int`, `float`, `bool`, `string`, `T?` (T ou nil), `{T}` (tableau, `{{T}}` pour une
+  grille), et les tables déclarées par `type Nom = { champ: type }`, hors des fonctions.
+- Un `local` hors des fonctions peut contenir une table, mais son calcul ne peut pas appeler
+  une fonction du même fichier.
+
+## Ce qui change par rapport à Lua
+
+- **Nombres** : `int` et `float` ne se mélangent jamais. `1` est un `int`, `1.0` un
+  `float`. Convertis avec `float(n)` et `int(x)` (coupe vers zéro).
+  `/` donne un `float`. `//` et `%` demandent des `int` et arrondissent vers le bas :
+  `-7 // 2` vaut `-4`. Pas de `^`. `string(2.0)` donne `"2.0"`, sans format possible : pour
+  2 décimales, calcule en centièmes avec `int(x * 100.0 + 0.5)`.
+- **Textes** : `..` ne colle que des `string` : écris `"n = " .. string(n)`. Pas de `<`
+  entre textes : pour l'ordre alphabétique, compare les `s:byte(i)`.
+- **Conditions** : `if`, `while`, `and`, `or`, `not` demandent des `bool`. Écris
+  `if x ~= nil then`, pas `if x then`. `a and b or c` ne sert pas de choix : utilise `if`.
+- **`print`** : un seul argument, `int`, `float`, `bool` ou `string`.
+- **`T?`** : teste `nil` avant usage, dans une variable. Après `if x == nil then return end`,
+  `x` est aussi un `T`. Il n'y a pas de `x or 0`. Pour un champ, copie d'abord :
+
+```lua
+type Noeud = { valeur: int, suivant: Noeud? }
+
+function somme(debut: Noeud?): int
+  local total = 0
+  local ici = debut
+  while ici ~= nil do
+    total = total + ici.valeur
+    ici = ici.suivant
+  end
+  return total
+end
+
+function main()
+  local n: Noeud = { valeur = 1, suivant = { valeur = 2 } }
+  local suivant = n.suivant -- Copie, puis test.
+  if suivant ~= nil then
+    print(suivant.valeur)
+  end
+  print(somme(n))
+end
+```
+
+- **Tables** : `local p = { x = 1 }` est refusé, écris `local p: Point = { x = 1 }`. Le type
+  vient aussi d'un paramètre, d'un champ ou du résultat de la fonction. `{ 1, 2, 3 }` se
+  comprend seul.
+- **Tableaux** : de `1` à `#t`. Lire ailleurs arrête le programme : pas de `nil`. Un tableau
+  vide demande un type : `local t: {int} = {}`. On ajoute seulement à la
+  case `#t + 1` : `t[#t + 1] = v`, et on retire seulement la dernière : `t[#t] = nil`. Il n'y a
+  ni `table.insert`, ni `table.sort`, ni dictionnaire, ni `pairs`.
+- **Boucles** : `for i = 1, n do` et `for i = n, 1, -1 do`, avec des `int`. `while`. `break`
+  et `return` sont toujours en dernier dans leur bloc. Pas de `repeat`, ni de `goto`.
+- **Pas de** fonctions anonymes, de fermetures, de `+=`, ni de plusieurs `local` sur une ligne.
+- Un dépassement d'`int`, une division entière par zéro ou un indice hors limites arrête le
+  programme.
+
+## Fonctions fournies
+
+| Appel | Résultat |
+| --- | --- |
+| `string(x)`, `int(x)`, `float(n)` | Conversions. `int` prend un `float`, `float` un `int` |
+| `#s`, `#t` | Nombre d'octets, nombre de cases |
+| `s:sub(i, j)` | Comme en Lua, jamais d'erreur hors limites. `s:sub(i, i)` : une lettre |
+| `s:find(texte)` | Position ou `nil` (`int?`). Pas de motifs |
+| `s:split(" ")` | `{string}`. Deux séparateurs de suite donnent un texte vide `""` |
+| `textes:join(",")` | Colle un `{string}`, plus rapide que `..` dans une boucle |
+| `s:byte(i)` | Valeur de l'octet, `int?` : `nil` hors limites |
+| `s:to_int()`, `s:to_float()` | `int?`, `float?`, ou `nil`. `"9"` devient `9` ou `9.0`, `"1.5"` n'est pas un `int` |
+| `read_line()` | Ligne suivante sans son retour à la ligne, `string?`, `nil` à la fin |
+| `program_args()` | Arguments du programme, `{string}` |
+
+```lua
+function trier(t: {int})
+  for i = 2, #t do
+    local valeur = t[i]
+    local j = i - 1
+    while j >= 1 and t[j] > valeur do
+      t[j + 1] = t[j]
+      j = j - 1
+    end
+    t[j + 1] = valeur
+  end
+end
+
+function main()
+  local nombres: {int} = {}
+  local ligne = read_line()
+  while ligne ~= nil do
+    local n = ligne:to_int()
+    if n ~= nil then
+      nombres[#nombres + 1] = n
+    end
+    ligne = read_line()
+  end
+  trier(nombres)
+  for i = 1, #nombres do
+    print(nombres[i])
+  end
+end
+```
