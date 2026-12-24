@@ -1,0 +1,5 @@
+tests/errors/function_names.azr:2:9: erreur E0120 : ce nom est déjà celui d'une fonction : 'print'
+tests/errors/function_names.azr:3:9: erreur E0120 : ce nom est déjà celui d'une fonction : 'later'
+tests/errors/function_names.azr:6:11: erreur E0120 : ce nom est déjà celui d'une fonction : 'main'
+tests/errors/function_names.azr:10:16: erreur E0120 : ce nom est déjà celui d'une fonction : 'main'
+tests/errors/function_names.azr:10:27: erreur E0120 : ce nom est déjà celui d'une fonction : 'print'

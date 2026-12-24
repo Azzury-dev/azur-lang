@@ -1,0 +1,11 @@
+function main()
+  local print = 1
+  local later = true
+  print(print)
+  if later then
+    local main = 2
+  end
+end
+
+function later(main: int, print: bool)
+end

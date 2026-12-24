@@ -97,7 +97,17 @@ static void consider_name(Suggestion *suggestion, Token candidate) {
     }
 }
 
-// --- Variables ---
+// --- Recherche ---
+
+static Function *find_function(const Checker *checker, Token name) {
+    for (Function *function = checker->functions; function != NULL;
+         function = function->next) {
+        if (same_name(function->name, name)) {
+            return function;
+        }
+    }
+    return NULL;
+}
 
 static Variable *find_variable(const Checker *checker, Token name) {
     for (Variable *variable = checker->variables; variable != NULL;
@@ -108,6 +118,8 @@ static Variable *find_variable(const Checker *checker, Token name) {
     }
     return NULL;
 }
+
+// --- Variables ---
 
 static void report_unknown_variable(Checker *checker, Token name) {
     Suggestion suggestion = start_suggestion(name);
@@ -136,6 +148,15 @@ static void declare_variable(Checker *checker, Variable *variable, Token name,
     variable->block_depth = checker->block_depth;
     variable->previous = checker->variables;
     checker->variables = variable;
+}
+
+// À appeler pour chaque local et chaque paramètre : un nom désigne soit une
+// variable, soit une fonction, jamais les deux.
+static void check_variable_name(Checker *checker, Token name) {
+    if (find_function(checker, name) != NULL) {
+        diagnostic_report_source(error_at(checker, name), DIAG_NAME_OF_FUNCTION,
+                                 token_text(name));
+    }
 }
 
 static void enter_block(Checker *checker) {
@@ -193,16 +214,6 @@ static bool expect_type(Checker *checker, const Expression *value, Type expected
 // --- Appels ---
 
 static Type check_value(Checker *checker, Expression *expression);
-
-static Function *find_function(const Checker *checker, Token name) {
-    for (Function *function = checker->functions; function != NULL;
-         function = function->next) {
-        if (same_name(function->name, name)) {
-            return function;
-        }
-    }
-    return NULL;
-}
 
 static void report_unknown_function(Checker *checker, Token name) {
     Suggestion suggestion = start_suggestion(name);
@@ -410,6 +421,7 @@ static void check_local(Checker *checker, Statement *statement) {
         expect_type(checker, statement->value, type, DIAG_WRONG_VALUE,
                     statement->token);
     }
+    check_variable_name(checker, statement->token);
     declare_variable(checker, &statement->variable, statement->token, type);
 }
 
@@ -555,6 +567,7 @@ static void check_body(Checker *checker, Function *function) {
     enter_block(checker);
     for (Parameter *parameter = function->parameters; parameter != NULL;
          parameter = parameter->next) {
+        check_variable_name(checker, parameter->name);
         declare_variable(checker, &parameter->variable, parameter->name,
                          parameter->variable.type);
     }

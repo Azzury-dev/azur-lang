@@ -51,6 +51,7 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_MISSING_RETURN_VALUE] = {"E0117", "'return' sans valeur dans une fonction qui doit en renvoyer une"},
     [DIAG_MISSING_RETURN] = {"E0118", "'return' manquant sur au moins un chemin de la fonction"},
     [DIAG_MISPLACED_NOT] = {"E0119", "'not' s'applique seulement à"},
+    [DIAG_NAME_OF_FUNCTION] = {"E0120", "ce nom est déjà celui d'une fonction"},
     [DIAG_USAGE] = {"E0901", "utilisation : azur [--tree] fichier.azr"},
     [DIAG_CANNOT_READ_FILE] = {"E0902", "lecture du fichier impossible"},
     [DIAG_OUT_OF_MEMORY] = {"E0903", "mémoire insuffisante"},

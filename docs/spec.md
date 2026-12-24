@@ -282,7 +282,7 @@ Chaque version doit compiler de vrais programmes avant de passer à la suivante.
 - **Portée** : une variable est visible jusqu’à la fin de son bloc. La redéclarer dans le même bloc est une erreur, dans un bloc intérieur c’est permis. Les paramètres font partie du même bloc que le corps de la fonction.
 - **Types** : le type d’une variable ne change jamais. `+ - * //` et `< <= > >=` demandent deux `int`. `==` et `~=` demandent deux valeurs du même type. Les conditions de `if` et `while` sont des `bool`.
 - **`not a == b` avec des `int`** : erreur qui propose `not (a == b)` ou `a ~= b`. Même chose avec les autres comparaisons.
-- **Fonctions** : on peut appeler une fonction avant sa définition. Deux fonctions ne peuvent pas avoir le même nom, et `print` ne peut pas être redéfinie. Les noms de fonctions et de variables sont séparés : une variable peut porter le nom d’une fonction.
+- **Fonctions** : on peut appeler une fonction avant sa définition. Deux fonctions ne peuvent pas avoir le même nom, et `print` ne peut pas être redéfinie. Une variable ou un paramètre ne peut pas porter le nom d’une fonction du fichier, ni `print`.
 - **`main`** : obligatoire, sans paramètre ni type de retour.
 - **Fonction sans type de retour** : elle ne renvoie rien. Utiliser son résultat est une erreur, `return` seul y est permis.
 - **Fonction avec un type de retour** : chaque chemin doit finir par un `return` avec une valeur. Un `while` ne compte jamais comme un chemin sûr, même `while true`.
