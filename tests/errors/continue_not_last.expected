@@ -1,0 +1,1 @@
+tests/errors/continue_not_last.azr:3:13: error E0036: expected the end of the block after 'continue' before 'print'

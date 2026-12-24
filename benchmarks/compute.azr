@@ -8,7 +8,7 @@ function sequence_length(start: int): int
     else
       n = 3 * n + 1
     end
-    steps = steps + 1
+    steps += 1
   end
   return steps
 end
@@ -44,7 +44,7 @@ function main()
   for i = 0, 599 do
     for j = 0, 599 do
       if stays_inside(float(i) / 200.0 - 2.0, float(j) / 200.0 - 1.5) then
-        inside = inside + 1
+        inside += 1
       end
     end
   end

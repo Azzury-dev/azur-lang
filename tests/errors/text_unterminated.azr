@@ -1,0 +1,8 @@
+function main()
+  print(`a
+  print(`b {"x}`)
+ print(`{ -- }`)
+print(`{`a`}`)
+print(`{1`)
+print(`\q`)
+while true do continue print(1) end

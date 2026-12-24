@@ -5,7 +5,7 @@ type Stock = { articles: {Article} }
 function Stock.add(self: Stock, name: string, price: float, quantity: int)
   local existing = self:search(name)
   if existing ~= nil then
-    existing.quantity = existing.quantity + quantity
+    existing.quantity += quantity
     return
   end
   self.articles[#self.articles + 1] = { name = name, price = price, quantity = quantity }
@@ -23,7 +23,7 @@ end
 function Stock.value(self: Stock): float
   local total = 0.0
   for i = 1, #self.articles do
-    total = total + self.articles[i].price * float(self.articles[i].quantity)
+    total += self.articles[i].price * float(self.articles[i].quantity)
   end
   return total
 end

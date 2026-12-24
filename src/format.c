@@ -1,10 +1,13 @@
 // Role: rewrite a source with a regular layout, for azur fmt.
-// Receives: the text of an .azr file that the parser accepts.
+// Receives: a file read by the parser.
 // Produces: the same program, with the same comments and other spaces.
 //
-// We work on tokens and not on the tree, which keeps neither the comments nor the
-// parentheses. The author's line breaks are kept. Two choices remain to
+// First, x = x + 1 becomes x += 1: this needs the tree. Then the layout works on tokens and
+// not on the tree, which keeps neither the comments nor the parentheses. The author's line breaks are kept. Two choices remain to
 // be made: the indentation of each line, and the space between two tokens of the same line.
+
+// Makes memmem visible.
+#define _GNU_SOURCE
 
 #include "format.h"
 
@@ -62,6 +65,85 @@ static void begin_line(Formatter *formatter, int line_breaks, size_t indent) {
         append(&formatter->output, " ", 1);
     }
     formatter->line_indent = indent;
+}
+
+// --- Shortened assignments ---
+
+// Text of the program with shorter assignments, and where we are in the original.
+typedef struct {
+    FormattedText output;
+    const char *position; // Everything before is already in output.
+} Shortener;
+
+// For x = x + v, the node of x + v. For x = x .. v .. w too, because the order in which
+// pieces are glued does not matter. NULL if the value has another shape.
+static const Expression *find_update(const Statement *assign) {
+    const Expression *value = assign->value;
+    while (value->kind == EXPRESSION_BINARY && value->token.kind == TOKEN_DOT_DOT &&
+           value->left->kind == EXPRESSION_BINARY) {
+        value = value->left;
+    }
+    TokenKind operation = value->token.kind;
+    bool has_short_form = operation == TOKEN_PLUS || operation == TOKEN_MINUS ||
+                          operation == TOKEN_STAR || operation == TOKEN_DOT_DOT;
+    return value->kind == EXPRESSION_BINARY && has_short_form ? value : NULL;
+}
+
+// Is the text from start to end the same place as the one before the = sign? No if it has a
+// call, which would run once instead of twice, or a comment, which would be lost.
+static bool is_same_place(const Statement *assign, const char *start, const char *end) {
+    const char *place = assign->token.start;
+    const char *place_end = assign->operator.start;
+    Lexer first = lexer_create(place, (size_t)(place_end - place));
+    Lexer second = lexer_create(start, (size_t)(end - start));
+    while (true) {
+        Token left = lexer_next(&first);
+        Token right = lexer_next(&second);
+        if (left.kind != right.kind || left.length != right.length ||
+            memcmp(left.start, right.start, left.length) != 0 ||
+            left.kind == TOKEN_LEFT_PAREN) {
+            return false;
+        }
+        if (left.kind == TOKEN_END_OF_FILE) {
+            return memmem(start, (size_t)(end - start), "--", 2) == NULL;
+        }
+    }
+}
+
+static void shorten_assign(Shortener *shortener, const Statement *assign) {
+    const Expression *update = find_update(assign);
+    if (assign->operator.kind != TOKEN_ASSIGN || update == NULL) {
+        return;
+    }
+    const char *after = assign->operator.start + assign->operator.length;
+    if (is_same_place(assign, after, update->token.start)) {
+        append(&shortener->output, shortener->position,
+               (size_t)(assign->operator.start - shortener->position));
+        append(&shortener->output, update->token.start, update->token.length);
+        append(&shortener->output, "=", 1);
+        shortener->position = update->token.start + update->token.length;
+    }
+}
+
+static void shorten_block(Shortener *shortener, const Statement *statement) {
+    for (; statement != NULL; statement = statement->next) {
+        if (statement->kind == STATEMENT_ASSIGN) {
+            shorten_assign(shortener, statement);
+        }
+        shorten_block(shortener, statement->body);
+        shorten_block(shortener, statement->else_body);
+    }
+}
+
+static FormattedText shorten_assignments(const Module *module) {
+    Shortener shortener = {.position = module->source};
+    for (const Function *function = module->functions; function != NULL;
+         function = function->next) {
+        shorten_block(&shortener, function->body);
+    }
+    const char *end = module->source + module->length;
+    append(&shortener.output, shortener.position, (size_t)(end - shortener.position));
+    return shortener.output;
 }
 
 // --- Open blocks ---
@@ -167,6 +249,7 @@ static bool ends_value(TokenKind kind) {
     case TOKEN_INTEGER:
     case TOKEN_FLOAT:
     case TOKEN_STRING:
+    case TOKEN_TEXT:
     case TOKEN_TRUE:
     case TOKEN_FALSE:
     case TOKEN_NIL:
@@ -323,7 +406,7 @@ static bool has_same_characters(const char *source, size_t length,
     }
 }
 
-FormattedText format_source(const char *source, size_t length) {
+static FormattedText lay_out(const char *source, size_t length) {
     Formatter formatter = {0};
     append(&formatter.output, "", 0); // An empty file gives an empty text, not NULL.
     Lexer lexer = lexer_create(source, length);
@@ -349,4 +432,11 @@ FormattedText format_source(const char *source, size_t length) {
         exit(EXIT_FAILURE);
     }
     return formatter.output;
+}
+
+FormattedText format_module(const Module *module) {
+    FormattedText shortened = shorten_assignments(module);
+    FormattedText result = lay_out(shortened.bytes, shortened.length);
+    free(shortened.bytes);
+    return result;
 }

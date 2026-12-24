@@ -225,6 +225,7 @@ void ast_print_expression(const Expression *expression, FILE *output) {
     case EXPRESSION_STRING:
     case EXPRESSION_BOOLEAN:
     case EXPRESSION_NIL:
+    case EXPRESSION_TEXT:
     case EXPRESSION_VARIABLE:
         print_token(expression->token, output);
         break;
@@ -279,6 +280,9 @@ void ast_print_expression(const Expression *expression, FILE *output) {
         fputc('[', output);
         ast_print_expression(expression->right, output);
         fputc(']', output);
+        break;
+    case EXPRESSION_OLD_VALUE:
+        ast_print_expression(expression->place, output);
         break;
     }
 }
@@ -362,7 +366,8 @@ static void print_statement_line(const Statement *statement, FILE *output) {
         print_for_each_line(statement, output);
         return;
     case STATEMENT_BREAK:
-        fputs("break", output);
+    case STATEMENT_CONTINUE:
+        print_token(statement->token, output);
         break;
     case STATEMENT_RETURN:
         fputs(statement->value != NULL ? "return " : "return", output);

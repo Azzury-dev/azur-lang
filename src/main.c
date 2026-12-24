@@ -313,7 +313,7 @@ static bool check(char **arguments, Program *program) {
 
 static bool format(char **arguments, Program *program) {
     const Module *module = ast_main_module(program);
-    FormattedText text = format_source(module->source, module->length);
+    FormattedText text = format_module(module);
     bool is_same = text.length == module->length &&
                    memcmp(text.bytes, module->source, text.length) == 0;
     bool success = true;

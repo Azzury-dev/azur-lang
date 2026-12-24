@@ -1,0 +1,90 @@
+type Player = { name: string, hp: int, tag: string?, boss: Player? }
+local calls = 0
+function next_index(): int
+  calls += 1
+  return calls
+end
+function bump(p: Player): int
+  p.hp += 100
+  return 1
+end
+function find(name: string): string?
+  if name == "a" then
+    return name .. "!"
+  end
+  return nil
+end
+function fail(x: any): int
+  local n = x or 3
+  return n
+end
+function main()
+  local hp = 3
+  hp += 4
+  hp -= 1
+  hp *= 2 + 1
+  print(hp)
+  local f = 1.5
+  f *= 2.0
+  print(f)
+  local s = "a"
+  s ..= "b" .. "c"
+  s ..= `[{hp} {f} {s} {true} {hp > 3}]`
+  print(s)
+  print(`Bob has {hp} HP`)
+  print(`plain \{ \` text {"in" .. "side"}`)
+  print(``)
+  print(`{hp}`)
+  local t = {1, 2, 3}
+  t[next_index()] += 10
+  t[next_index()] += 10
+  print(`{t[1]} {t[2]} {t[3]} {calls}`)
+  local words = {"x", "y"}
+  words[2] ..= "z" .. words[1]
+  print(words[2])
+  local p: Player = { name = "Bob", hp = 1 }
+  p.hp += bump(p)
+  p.name ..= " " .. p.name
+  print(`{p.name} {p.hp}`)
+  local counts: {[string]: int} = {}
+  for i, w in ipairs({"a", "b", "a"}) do
+    counts[w] = (counts[w] or 0) + 1
+  end
+  print(`{counts["a"] or 0} {counts["z"] or -1}`)
+  print(find("a") or "none")
+  print(find("b") or "none")
+  print(find("b") or find("a") or "none")
+  print(p.tag or p.name)
+  local boss = p.boss or p
+  print(boss.name)
+  local data: any = { name = "Al", muted = false, n = 4 }
+  local name = data.name or "?"
+  local nick = data.nick or "?" .. name
+  local muted = data.muted or false
+  data.n += 5
+  data.name ..= "!"
+  print(`{name} {nick} {muted} {data.n} {data.name} {data}`)
+  local empty: {int}? = nil
+  local list = empty or {}
+  print(#list)
+  local ok, r, message = pcall(fail, data.name)
+  print(`{ok} {message or "none"}`)
+  for i = 1, 6 do
+    local w = `w{i}`
+    if i % 2 == 0 then
+      continue
+    end
+    print(w)
+  end
+  local i = 0
+  while i < 5 do
+    i += 1
+    local w = `x{i}`
+    if i < 4 then continue end
+    print(w)
+  end
+  for k, v in pairs(counts) do
+    if v == 2 then continue end
+    print(k)
+  end
+end

@@ -18,7 +18,8 @@ this file. `git log` gives the detail of what is done.
 
 ## In progress
 
-Nothing. The next step is still to be chosen with Robin.
+v0.5. Done: the project in English, `+= -= *= ..=`, strings with values, `x or value`,
+`continue`. Next: functions as values, then the standard library.
 
 ## To do
 

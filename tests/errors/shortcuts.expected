@@ -1,0 +1,15 @@
+tests/errors/shortcuts.azr:3:9: error E0109: wrong type for operator 'or': expected bool, got bool? (test it first with ~= nil, in a variable)
+tests/errors/shortcuts.azr:4:23: error E0111: wrong type for variable 'a': expected string, got int
+tests/errors/shortcuts.azr:5:18: error E0109: wrong type for operator 'or': expected int, got string (a default value, x or value, needs an x of type T? or any)
+tests/errors/shortcuts.azr:6:20: error E0111: wrong type for variable 'e': expected int, got int? (test it first with ~= nil, in a variable)
+tests/errors/shortcuts.azr:7:13: error E0109: wrong type for operator 'or': expected bool, got int (a default value, x or value, needs an x of type T? or any)
+tests/errors/shortcuts.azr:7:18: error E0109: wrong type for operator 'or': expected bool, got int (a default value, x or value, needs an x of type T? or any)
+tests/errors/shortcuts.azr:8:18: error E0109: wrong type for operator 'or': expected int, got nil (a default value, x or value, needs an x of type T? or any)
+tests/errors/shortcuts.azr:9:4: error E0109: wrong type for operator '+': expected int, got int? (test it first with ~= nil, in a variable)
+tests/errors/shortcuts.azr:10:5: error E0109: wrong type for operator '..': expected string, got int
+tests/errors/shortcuts.azr:11:5: error E0127: unknown field: 'b'
+tests/errors/shortcuts.azr:12:3: error E0101: unknown variable: 'z'
+tests/errors/shortcuts.azr:13:3: error E0109: wrong type for operator '+': expected int, got int? (test it first with ~= nil, in a variable)
+tests/errors/shortcuts.azr:14:11: error E0173: wrong type for a value of the text 'p': expected int, float, bool, string or any, got P
+tests/errors/shortcuts.azr:14:15: error E0173: wrong type for a value of the text 'nil': expected int, float, bool, string or any, got nil
+tests/errors/shortcuts.azr:15:3: error E0174: 'continue' outside of a loop: 'continue'

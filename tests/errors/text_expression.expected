@@ -1,0 +1,2 @@
+tests/errors/text_expression.azr:3:15: error E0013: expected an expression before '}'
+tests/errors/text_expression.azr:4:10: error E0007: unknown escape (allowed: \n \t \r \" \\ \` \{): '\q'

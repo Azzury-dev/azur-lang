@@ -19,7 +19,8 @@ typedef struct {
 
 static const Keyword keywords[] = {
     {"and", TOKEN_AND},       {"as", TOKEN_AS},
-    {"break", TOKEN_BREAK},   {"export", TOKEN_EXPORT},
+    {"break", TOKEN_BREAK},   {"continue", TOKEN_CONTINUE},
+    {"export", TOKEN_EXPORT},
     {"import", TOKEN_IMPORT}, {"in", TOKEN_IN},
     {"weak", TOKEN_WEAK},
     {"do", TOKEN_DO},         {"for", TOKEN_FOR},
@@ -43,9 +44,11 @@ static const char *const token_names[TOKEN_KIND_COUNT] = {
     [TOKEN_INTEGER] = "integer",
     [TOKEN_FLOAT] = "float",
     [TOKEN_STRING] = "string",
+    [TOKEN_TEXT] = "text with values",
     [TOKEN_AND] = "and",
     [TOKEN_AS] = "as",
     [TOKEN_BREAK] = "break",
+    [TOKEN_CONTINUE] = "continue",
     [TOKEN_DO] = "do",
     [TOKEN_ELSE] = "else",
     [TOKEN_ELSEIF] = "elseif",
@@ -85,6 +88,10 @@ static const char *const token_names[TOKEN_KIND_COUNT] = {
     [TOKEN_LESS_EQUAL] = "<=",
     [TOKEN_GREATER] = ">",
     [TOKEN_GREATER_EQUAL] = ">=",
+    [TOKEN_PLUS_ASSIGN] = "+=",
+    [TOKEN_MINUS_ASSIGN] = "-=",
+    [TOKEN_STAR_ASSIGN] = "*=",
+    [TOKEN_DOT_DOT_ASSIGN] = "..=",
     [TOKEN_ASSIGN] = "=",
     [TOKEN_LEFT_PAREN] = "(",
     [TOKEN_RIGHT_PAREN] = ")",
@@ -319,7 +326,11 @@ static char escaped_character(char letter) {
         return '\n';
     case 't':
         return '\t';
+    case 'r':
+        return '\r';
     case '"':
+    case '`':
+    case '{':
     case '\\':
         return letter;
     default:
@@ -334,7 +345,7 @@ static bool scan_string_character(Lexer *lexer, DiagnosticKind *error) {
         advance(lexer);
         *error = DIAG_UNKNOWN_ESCAPE;
         if (is_at_end(lexer) || *lexer->current == '\n') {
-            return false; // The string is not closed: scan_string will report it.
+            return false; // The string is not closed: the caller will report it.
         }
     } else {
         *error = DIAG_INVALID_CHARACTER;
@@ -372,6 +383,82 @@ static Token scan_string(Lexer *lexer, Token token) {
                                      : finish_token(lexer, token, TOKEN_STRING);
 }
 
+// Reads up to the next value or the end of the text, and stops on { or `. Returns false if
+// neither is on this line. The first invalid character is stored in error, which stays
+// empty otherwise.
+static bool skip_piece(Lexer *lexer, Token *error) {
+    while (!is_at_end(lexer) && *lexer->current != '\n') {
+        if (*lexer->current == '`' || *lexer->current == '{') {
+            return true;
+        }
+        Token character = begin_token(lexer);
+        DiagnosticKind kind;
+        bool valid = scan_string_character(lexer, &kind);
+        if (!valid && error->start == NULL) {
+            *error = finish_error(lexer, character, kind);
+        }
+    }
+    return false;
+}
+
+// Skips the value of a text, from its { to its }. Returns false if it is not closed on this
+// line. A text inside the value is refused: it would be hard to read.
+static bool skip_value(Lexer *lexer, Token *error) {
+    int depth = 0;
+    do {
+        while (peek(lexer, 0) == ' ' || peek(lexer, 0) == '\t') {
+            advance(lexer);
+        }
+        char c = peek(lexer, 0);
+        bool is_comment = c == '-' && peek(lexer, 1) == '-';
+        if (is_at_end(lexer) || c == '`' || c == '\r' || c == '\n' || is_comment) {
+            return false;
+        }
+        Token token = lexer_next(lexer);
+        if (token.kind == TOKEN_ERROR && error->start == NULL) {
+            *error = token;
+        }
+        depth += token.kind == TOKEN_LEFT_BRACE;
+        depth -= token.kind == TOKEN_RIGHT_BRACE;
+    } while (depth > 0);
+    return true;
+}
+
+// Skips the rest of the line: what it holds would give other unrelated errors.
+static Token finish_open_text(Lexer *lexer, Token token) {
+    while (!is_at_end(lexer) && *lexer->current != '\n') {
+        advance(lexer);
+    }
+    return finish_error(lexer, token, DIAG_UNTERMINATED_TEXT);
+}
+
+// The whole text is a single token: only the parser looks inside.
+static Token scan_text(Lexer *lexer, Token token) {
+    Token first_error = {0};
+    advance(lexer);
+    while (true) {
+        if (!skip_piece(lexer, &first_error)) {
+            return finish_open_text(lexer, token);
+        }
+        if (match(lexer, '`')) {
+            return first_error.start != NULL ? first_error
+                                             : finish_token(lexer, token, TOKEN_TEXT);
+        }
+        if (!skip_value(lexer, &first_error)) {
+            return finish_open_text(lexer, token);
+        }
+    }
+}
+
+Token lexer_next_piece(Lexer *lexer) {
+    Token piece = begin_token(lexer);
+    Token error = {0}; // Already reported by scan_text.
+    advance(lexer);
+    skip_piece(lexer, &error);
+    advance(lexer);
+    return finish_token(lexer, piece, TOKEN_STRING);
+}
+
 size_t decode_string(Token token, char *output) {
     const char *end = token.start + token.length - 1; // The closing quote.
     size_t length = 0;
@@ -396,14 +483,17 @@ static Token scan_unexpected(Lexer *lexer, Token token) {
     return finish_error(lexer, token, DIAG_UNEXPECTED_CHARACTER);
 }
 
+// The symbol already read, followed or not by =.
+static Token scan_with_equal(Lexer *lexer, Token token, TokenKind with_equal,
+                             TokenKind alone) {
+    return finish_token(lexer, token, match(lexer, '=') ? with_equal : alone);
+}
+
 static Token scan_symbol(Lexer *lexer, Token token) {
     char c = *lexer->current;
     advance(lexer);
 
     switch (c) {
-    case '+': return finish_token(lexer, token, TOKEN_PLUS);
-    case '-': return finish_token(lexer, token, TOKEN_MINUS);
-    case '*': return finish_token(lexer, token, TOKEN_STAR);
     case '%': return finish_token(lexer, token, TOKEN_PERCENT);
     case '#': return finish_token(lexer, token, TOKEN_HASH);
     case '(': return finish_token(lexer, token, TOKEN_LEFT_PAREN);
@@ -415,9 +505,15 @@ static Token scan_symbol(Lexer *lexer, Token token) {
     case ']': return finish_token(lexer, token, TOKEN_RIGHT_BRACKET);
     case '{': return finish_token(lexer, token, TOKEN_LEFT_BRACE);
     case '}': return finish_token(lexer, token, TOKEN_RIGHT_BRACE);
+    case '+':
+        return scan_with_equal(lexer, token, TOKEN_PLUS_ASSIGN, TOKEN_PLUS);
+    case '-':
+        return scan_with_equal(lexer, token, TOKEN_MINUS_ASSIGN, TOKEN_MINUS);
+    case '*':
+        return scan_with_equal(lexer, token, TOKEN_STAR_ASSIGN, TOKEN_STAR);
     case '.':
         if (match(lexer, '.')) {
-            return finish_token(lexer, token, TOKEN_DOT_DOT);
+            return scan_with_equal(lexer, token, TOKEN_DOT_DOT_ASSIGN, TOKEN_DOT_DOT);
         }
         return finish_token(lexer, token, TOKEN_DOT);
     case '/':
@@ -426,25 +522,16 @@ static Token scan_symbol(Lexer *lexer, Token token) {
         }
         return finish_token(lexer, token, TOKEN_SLASH);
     case '=':
-        if (match(lexer, '=')) {
-            return finish_token(lexer, token, TOKEN_EQUAL_EQUAL);
-        }
-        return finish_token(lexer, token, TOKEN_ASSIGN);
+        return scan_with_equal(lexer, token, TOKEN_EQUAL_EQUAL, TOKEN_ASSIGN);
     case '~':
         if (match(lexer, '=')) {
             return finish_token(lexer, token, TOKEN_NOT_EQUAL);
         }
         return scan_unexpected(lexer, token);
     case '<':
-        if (match(lexer, '=')) {
-            return finish_token(lexer, token, TOKEN_LESS_EQUAL);
-        }
-        return finish_token(lexer, token, TOKEN_LESS);
+        return scan_with_equal(lexer, token, TOKEN_LESS_EQUAL, TOKEN_LESS);
     case '>':
-        if (match(lexer, '=')) {
-            return finish_token(lexer, token, TOKEN_GREATER_EQUAL);
-        }
-        return finish_token(lexer, token, TOKEN_GREATER);
+        return scan_with_equal(lexer, token, TOKEN_GREATER_EQUAL, TOKEN_GREATER);
     default:
         return scan_unexpected(lexer, token);
     }
@@ -477,6 +564,9 @@ Token lexer_next(Lexer *lexer) {
     }
     if (c == '"') {
         return scan_string(lexer, token);
+    }
+    if (c == '`') {
+        return scan_text(lexer, token);
     }
     return scan_symbol(lexer, token);
 }

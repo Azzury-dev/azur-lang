@@ -6,7 +6,7 @@ extern "c" function getpid(): c_int
 function bar(length: int): string
   local text = ""
   for i = 1, length do
-    text = text .. "#"
+    text ..= "#"
   end
   return text
 end

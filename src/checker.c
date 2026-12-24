@@ -1334,6 +1334,33 @@ static const Type *check_comparison_after_not(Checker *checker, Expression *bina
     return binary_result(checker, binary);
 }
 
+// x or value, where x can be nil: gives value if x is nil. For an any, also if x is false,
+// as in Lua. A bool? is refused by the usual rule: true or false could both be expected.
+static bool has_default(const Expression *binary) {
+    const Type *left = binary->left->type;
+    return binary->token.kind == TOKEN_OR &&
+           (left->kind == TYPE_ANY ||
+            (left->kind == TYPE_OPTIONAL && left->element->kind != TYPE_BOOL));
+}
+
+// The type is that of value. An x of type any must then hold it: this is checked at runtime.
+static const Type *check_default(Checker *checker, Expression *binary) {
+    const Type *left = binary->left->type;
+    const Type *wanted = left->kind == TYPE_ANY ? left : left->element;
+    const Type *type = check_value_as(checker, binary->right, wanted);
+    if (left->kind == TYPE_ANY) {
+        bool is_simple = type->kind != TYPE_NIL && type->kind != TYPE_OPTIONAL &&
+                         type->kind != TYPE_DICTIONARY && fits_in_any(type);
+        if (is_simple) {
+            return type;
+        }
+    } else if (same_type(type, left)) {
+        return left; // Two T?: the result can still be nil.
+    }
+    bool valid = expect_type(checker, binary->right, wanted, DIAG_WRONG_OPERAND, binary->token);
+    return valid ? wanted : &type_unknown;
+}
+
 static const Type *check_binary(Checker *checker, Expression *binary) {
     bool is_comparison = opposite_comparison(binary->token.kind) != TOKEN_ERROR;
     bool starts_with_not = binary->left->kind == EXPRESSION_UNARY &&
@@ -1343,6 +1370,9 @@ static const Type *check_binary(Checker *checker, Expression *binary) {
         return check_comparison_after_not(checker, binary);
     }
     check_value(checker, binary->left);
+    if (has_default(binary)) {
+        return check_default(checker, binary);
+    }
     if (binary->token.kind == TOKEN_AND || binary->token.kind == TOKEN_OR) {
         // The right side is only computed if the left is true (and) or false (or).
         bool *before = save_not_nil(checker);
@@ -1353,6 +1383,19 @@ static const Type *check_binary(Checker *checker, Expression *binary) {
         check_value(checker, binary->right);
     }
     return binary_result(checker, binary);
+}
+
+// Each value of the text is written as print would do.
+static const Type *check_text(Checker *checker, const Expression *text) {
+    for (Expression *piece = text->arguments; piece != NULL; piece = piece->next) {
+        const Type *type = check_value(checker, piece);
+        if (!is_printable(type)) {
+            diagnostic_report_type(error_at(checker, piece->token), DIAG_WRONG_TEXT_VALUE,
+                                   token_text(piece->token),
+                                   "int, float, bool, string or any", type->name);
+        }
+    }
+    return &type_string;
 }
 
 static const Type *check_variable(Checker *checker, Expression *expression) {
@@ -1385,6 +1428,12 @@ static const Type *check_value_as(Checker *checker, Expression *expression,
         break;
     case EXPRESSION_STRING:
         type = &type_string;
+        break;
+    case EXPRESSION_TEXT:
+        type = check_text(checker, expression);
+        break;
+    case EXPRESSION_OLD_VALUE:
+        type = expression->place->type; // Checked just before the value.
         break;
     case EXPRESSION_BOOLEAN:
         type = &type_bool;
@@ -1530,7 +1579,9 @@ static void check_assign_variable(Checker *checker, Statement *statement) {
                    variable != NULL ? variable->type : &type_unknown);
 
     if (variable == NULL) {
-        report_unknown_variable(checker, statement->token);
+        if (statement->operator.kind == TOKEN_ASSIGN) { // Otherwise already reported.
+            report_unknown_variable(checker, statement->token);
+        }
         // Probably a forgotten local: we declare the variable, so as not to
         // report each of its following uses.
         declare_variable(checker, &statement->variable, statement->token,
@@ -1560,18 +1611,19 @@ static bool calls_error(const Statement *statement) {
     return statement->kind == STATEMENT_CALL && statement->value->builtin == BUILTIN_ERROR;
 }
 
-// True if all the paths of the block go through a return or an error, or also a break
-// if break_counts. A loop never counts: its body may not run.
-static bool always_leaves(const Statement *statement, bool break_counts) {
+// True if all the paths of the block go through a return or an error, or also a break or a
+// continue if jumps_count. A loop never counts: its body may not run.
+static bool always_leaves(const Statement *statement, bool jumps_count) {
     for (; statement != NULL; statement = statement->next) {
         if (statement->kind == STATEMENT_RETURN || calls_error(statement) ||
-            (statement->kind == STATEMENT_BREAK && break_counts)) {
+            (jumps_count && (statement->kind == STATEMENT_BREAK ||
+                             statement->kind == STATEMENT_CONTINUE))) {
             return true;
         }
         // Without else, else_body is empty and so exits nothing.
         if (statement->kind == STATEMENT_IF &&
-            always_leaves(statement->body, break_counts) &&
-            always_leaves(statement->else_body, break_counts)) {
+            always_leaves(statement->body, jumps_count) &&
+            always_leaves(statement->else_body, jumps_count)) {
             return true;
         }
     }
@@ -1589,7 +1641,7 @@ static void check_if(Checker *checker, Statement *statement) {
     learn_from(statement->value, false);
     check_block(checker, statement->else_body);
 
-    // A side that ends with return or break does not reach what follows.
+    // A side that ends with return, break or continue does not reach what follows.
     if (always_leaves(statement->body, true)) {
         free(after_body);
     } else if (always_leaves(statement->else_body, true)) {
@@ -1705,6 +1757,13 @@ static void check_break(Checker *checker, const Statement *statement) {
     }
 }
 
+static void check_continue(Checker *checker, const Statement *statement) {
+    if (checker->loop_depth == 0) {
+        diagnostic_report_source(error_at(checker, statement->token),
+                                 DIAG_CONTINUE_OUTSIDE_LOOP, token_text(statement->token));
+    }
+}
+
 static void check_return(Checker *checker, Statement *statement) {
     const Function *function = checker->function;
     SourceText function_name = token_text(function->name);
@@ -1760,6 +1819,9 @@ static void check_statement(Checker *checker, Statement *statement) {
         break;
     case STATEMENT_BREAK:
         check_break(checker, statement);
+        break;
+    case STATEMENT_CONTINUE:
+        check_continue(checker, statement);
         break;
     case STATEMENT_RETURN:
         check_return(checker, statement);

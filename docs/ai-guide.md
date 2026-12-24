@@ -13,7 +13,7 @@ type Player = { name: string, hp: int, weapon: string? }
 local MAXIMUM = 100 -- Visible in the whole file.
 
 function Player.heal(self: Player, amount: int)
-  self.hp = self.hp + amount
+  self.hp += amount
   if self.hp > MAXIMUM then
     self.hp = MAXIMUM
   end
@@ -34,7 +34,7 @@ function main()
   local bob = search(players, "Bob")
   if bob ~= nil then
     bob:heal(20)
-    print(bob.name .. ": " .. string(bob.hp))
+    print(`{bob.name}: {bob.hp} HP`)
   end
 end
 ```
@@ -59,14 +59,14 @@ end
   `/` gives a `float`. `//` and `%` need `int`s and round down:
   `-7 // 2` is `-4`. No `^`. `string(2.0)` gives `"2.0"`, with no possible format: for
   2 decimals, compute in hundredths with `int(x * 100.0 + 0.5)`.
-- **Strings**: `..` only joins `string`s: write `"n = " .. string(n)`. No `<`
+- **Strings**: `` `Bob has {hp} HP` `` writes values in a text. `..` only joins `string`s. No `<`
   between strings: for alphabetical order, compare the `s:byte(i)`.
-  Escapes: `\n \t \" \\` only.
+  Escapes: `\n \t \r \" \\`, and `\{` in a text with values.
 - **Conditions**: `if`, `while`, `and`, `or`, `not` need `bool`s. Write
   `if x ~= nil then`, not `if x then`. `a and b or c` is not a choice: use `if`.
 - **`print`**: a single argument, `int`, `float`, `bool` or `string`.
 - **`T?`**: test `nil` before use, in a variable. After `if x == nil then return end`,
-  `x` is also a `T`. There is no `x or 0`. For a field, copy it first:
+  `x` is also a `T`. For a default value: `x or 0`. For a field, copy it first:
 
 ```lua
 type Node = { value: int, next: Node? }
@@ -75,7 +75,7 @@ function sum(start: Node?): int
   local total = 0
   local current = start
   while current ~= nil do
-    total = total + current.value
+    total += current.value
     current = current.next
   end
   return total
@@ -99,13 +99,13 @@ end
   element `#t + 1`: `t[#t + 1] = v`, and you only remove the last one: `t[#t] = nil`. There is
   neither `table.insert` nor `table.sort`.
 - **Dictionaries**: `local d: {[string]: int} = {}`, keys `string` or `int`. `d[k]` is an
-  `int?`: `local v = d[k]` then `if v ~= nil then`. `d[k] = nil` removes, `#d` counts the keys.
+  `int?`: `local v = d[k]` then `if v ~= nil then`, or `d[k] = (d[k] or 0) + 1`. `d[k] = nil` removes, `#d` counts the keys.
   `d.name` does not exist: write `d["name"]`.
 - **Iteration**: `for k, v in pairs(d) do`, in insertion order, without adding a key during
   it, and `for i, v in ipairs(t) do`.
 - **`any`**: `local j: any = { name = "Bob", tags = { "a" } }`, then `j.name`, `j.tags[1]`. Put a
   value in a typed variable to use it: `local s: string = j.name` stops if the
-  type is wrong. `type(x)` gives `"int"`, `"float"`, `"string"`, `"bool"`, `"table"` or `"nil"`.
+  type is wrong. `local s = j.name or "?"` also gives a `string`. `type(x)` gives `"int"`, `"float"`, `"string"`, `"bool"`, `"table"` or `"nil"`.
 - **Contracts**, optional, between the signature and the body: `requires n > 0`, checked
   on entry, and `ensures result >= 0`, checked on return.
 - **Modules**: `import "folder/player" as player` at the top of the file, path without `.azr` and
@@ -116,9 +116,10 @@ end
   in the child's `type`: the field becomes `nil` when the parent dies.
 - **Math**: declare the C function, for example
   `extern "m" function sqrt(x: float): float`, then call `sqrt(2.0)`.
-- **Loops**: `for i = 1, n do` and `for i = n, 1, -1 do`, with `int`s. `while`. `break`
-  and `return` are always last in their block. No `repeat`, no `goto`.
-- **No** anonymous functions, closures, `+=`, nor `local a, b = 1, 2`.
+- **Loops**: `for i = 1, n do` and `for i = n, 1, -1 do`, with `int`s. `while`. `break`,
+  `continue` and `return` are always last in their block. No `repeat`, no `goto`.
+- **Shortcuts**: `+= -= *= ..=`.
+- **No** anonymous functions, closures, nor `local a, b = 1, 2`.
 - **Errors**: `error("message")` takes a `string`. `pcall` is only written like this:
   `local ok, result, message = pcall(f, x)`, or `local ok, message = pcall(f, x)` if `f` returns
   nothing. After `if ok then`, `result` is not `nil`. After `if not ok then`,
@@ -147,7 +148,7 @@ function sort(t: {int})
     local j = i - 1
     while j >= 1 and t[j] > value do
       t[j + 1] = t[j]
-      j = j - 1
+      j -= 1
     end
     t[j + 1] = value
   end

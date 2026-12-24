@@ -9,7 +9,7 @@ end
 
 function Reader.skip_spaces(self: Reader)
   while self:letter() == " " do
-    self.position = self.position + 1
+    self.position += 1
   end
 end
 
@@ -18,7 +18,7 @@ function Reader.expect(self: Reader, letter: string)
   if self:letter() ~= letter then
     error("'" .. letter .. "' expected at position " .. string(self.position))
   end
-  self.position = self.position + 1
+  self.position += 1
 end
 
 -- Moves forward if the next letter is this one.
@@ -27,7 +27,7 @@ function Reader.accept(self: Reader, letter: string): bool
   if self:letter() ~= letter then
     return false
   end
-  self.position = self.position + 1
+  self.position += 1
   return true
 end
 
@@ -38,9 +38,9 @@ function Reader.read_string(self: Reader): string
     if self:letter() == "" then
       error("string never closed")
     end
-    self.position = self.position + 1
+    self.position += 1
   end
-  self.position = self.position + 1
+  self.position += 1
   return self.text:sub(start, self.position - 2)
 end
 
@@ -49,7 +49,7 @@ function Reader.read_word(self: Reader): any
   local start = self.position
   while self:letter() ~= "" and self:letter() ~= " " and self:letter() ~= ","
       and self:letter() ~= "]" and self:letter() ~= "}" do
-    self.position = self.position + 1
+    self.position += 1
   end
   local word = self.text:sub(start, self.position - 1)
   if word == "true" then
@@ -79,7 +79,7 @@ function Reader.read_list(self: Reader): any
   end
   while true do
     list[rank] = self:read()
-    rank = rank + 1
+    rank += 1
     if not self:accept(",") then
       self:expect("]")
       return list
@@ -149,7 +149,7 @@ end
 function main()
   local player = read_json("{\"name\": \"Bob\", \"hp\": 80, \"bag\": [\"rope\", \"torch\"], \"gold\": 2.5}")
   print("Name: " .. player.name)
-  player.hp = player.hp + 20
+  player.hp += 20
   player.bag[#player.bag + 1] = "key"
   print(write_json(player))
 

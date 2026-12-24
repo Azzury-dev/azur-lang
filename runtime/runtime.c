@@ -164,6 +164,7 @@ void azur_rt_any_check_key(const char *file, int64_t line, int64_t column, const
 bool azur_rt_any_is_string(const Any *any);
 int64_t azur_rt_any_key(const Any *key);
 bool azur_rt_any_equal(const Any *left, const Any *right);
+bool azur_rt_any_is_true(const Any *any);
 String *azur_rt_any_type(const Any *any);
 String *azur_rt_string_from_any(const Any *any);
 void azur_rt_print_any(const Any *any);
@@ -816,6 +817,11 @@ bool azur_rt_any_equal(const Any *left, const Any *right) {
         return left->table == right->table;
     }
     return false;
+}
+
+// For x or value: as in Lua, only nil and false give value.
+bool azur_rt_any_is_true(const Any *any) {
+    return any != NULL && (any->kind != ANY_BOOL || any->bool_value);
 }
 
 String *azur_rt_any_type(const Any *any) {

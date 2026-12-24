@@ -47,14 +47,14 @@ function main()
 
   for i = 1, 10 do
     if i % 2 == 0 then
-      total = total + square(i)
+      total += square(i)
     elseif i == 9 then
       break
     end
   end
 
   while total > 100 do
-    total = total - 10
+    total -= 10
   end
 
   print(total)
@@ -112,7 +112,7 @@ The table remains the only data structure, but its type decides its shape in mem
 type Player = { name: string, hp: int }
 
 function Player.heal(self: Player, amount: int)
-  self.hp = self.hp + amount
+  self.hp += amount
 end
 
 function main()
@@ -142,7 +142,7 @@ A method can be added to any type, including `string` or `{int}`, directly in Az
 function {int}.sum(self: {int}): int
   local total = 0
   for i = 1, #self do
-    total = total + self[i]
+    total += self[i]
   end
   return total
 end
@@ -421,6 +421,16 @@ v0.1 extends some of these rules to `float` and `string`: see the next section.
 - **`{any}` and `{[string]: any}`**: allowed. In a dictionary, a `nil` value removes the key.
 - **`azur fmt`**: replaces the file. It fixes the indentation (2 spaces per block), the spaces between words, and keeps at most one empty line in a row. It keeps the author's comments and line breaks: it neither cuts nor joins any line. Windows line endings become Linux ones. A badly written file is not modified. Imports are not read.
 - **Keywords added**: `in` and `weak`.
+
+### Details of v0.5
+
+- **`+=`, `-=`, `*=`, `..=`**: `x += 1` means `x = x + 1`, for a variable, a field or an element. In `t[f()] += 1`, `f` is called only once. There is no `/=`, `//=` nor `%=`.
+- **Strings with values**: `` `Bob has {hp} HP` ``, as in Luau. A value is any expression of type `int`, `float`, `bool`, `string` or `any`, written as `print` would do. The text fits on one line, and a value cannot contain another text between backquotes. `` \` `` and `\{` give a simple backquote and a simple brace.
+- **`x or value`**: if `x` is a `T?`, gives `value` when `x` is `nil`, otherwise `x` as a `T`. `value` is only computed if needed. If `x` is an `any`, `value` gives the type of the result: `local name = data.name or "?"` is a `string`, and another type in `data.name` raises error E0214. As in Lua, an `any` that contains `false` also gives `value`. A `bool?` is refused on the left: test it.
+- **`continue`**: goes to the next iteration of the nearest loop. Always last in its block, like `break`.
+- **`azur fmt`**: rewrites `x = x + 1` as `x += 1`, unless the place contains a call or the change would lose a comment.
+- **Escape added**: `\r`.
+- **Keyword added**: `continue`.
 
 ### Comparative test at v0.2
 

@@ -18,11 +18,13 @@ typedef enum {
     TOKEN_INTEGER,
     TOKEN_FLOAT,
     TOKEN_STRING, // Quotes included. See decode_string.
+    TOKEN_TEXT,   // `Bob has {hp} HP`, backquotes included. See lexer_next_piece.
 
     // Keywords
     TOKEN_AND,
     TOKEN_AS,
     TOKEN_BREAK,
+    TOKEN_CONTINUE,
     TOKEN_DO,
     TOKEN_ELSE,
     TOKEN_ELSEIF,
@@ -64,6 +66,10 @@ typedef enum {
     TOKEN_LESS_EQUAL,
     TOKEN_GREATER,
     TOKEN_GREATER_EQUAL,
+    TOKEN_PLUS_ASSIGN,
+    TOKEN_MINUS_ASSIGN,
+    TOKEN_STAR_ASSIGN,
+    TOKEN_DOT_DOT_ASSIGN,
     TOKEN_ASSIGN,
 
     // Punctuation
@@ -107,6 +113,11 @@ Lexer lexer_create(const char *source, size_t length);
 // After a TOKEN_ERROR, lexer_next can still be called: this allows
 // reporting several errors in a single compilation.
 Token lexer_next(Lexer *lexer);
+
+// Reads a TOKEN_TEXT piece by piece. lexer is on its opening backquote, or on the }
+// that closes a value. Gives the text up to the next value, as a TOKEN_STRING whose first
+// and last characters are ` { or }. After a piece that ends with {, the value follows.
+Token lexer_next_piece(Lexer *lexer);
 
 // Number of bytes of the UTF-8 character at the start of text, or 0 if it is
 // invalid. text must not be empty.

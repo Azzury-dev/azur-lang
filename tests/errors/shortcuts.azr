@@ -1,0 +1,18 @@
+type P = { a: int }
+function f(b: bool?, n: int?, m: int?, d: {[string]: int}, p: P)
+  print(b or true)
+  local a: string = n or 1
+  local c = n or "x"
+  local e: int = n or m
+  local g = 1 or 2
+  local h = n or nil
+  d["a"] += 1
+  p.a ..= "x"
+  p.b += 1
+  z += 1
+  n += 1
+  print(`{p} {nil} {n}`)
+  continue
+end
+function main()
+end

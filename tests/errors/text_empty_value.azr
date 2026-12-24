@@ -1,0 +1,8 @@
+type P = { a: int }
+function main()
+  local b: bool? = nil
+  local n: int? = 1
+  local p: P = { a = 1 }
+  local d: {[string]: int} = {}
+  print(`{p} {nil} {}`)
+end

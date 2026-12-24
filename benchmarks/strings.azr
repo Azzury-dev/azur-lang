@@ -9,9 +9,9 @@ function main()
   local previous = ""
   for i = 1, 2000000 do
     local text = label(i)
-    bytes = bytes + #text
+    bytes += #text
     if text == label(i - i % 7) then
-      equal = equal + 1
+      equal += 1
     end
     if #text > #previous then
       previous = text
@@ -23,7 +23,7 @@ function main()
 
   local report = ""
   for i = 1, 20000 do
-    report = report .. string(i) .. "\n"
+    report ..= string(i) .. "\n"
   end
   print(#report)
 end

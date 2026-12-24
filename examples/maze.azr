@@ -23,7 +23,7 @@ function shortest(plan: {{int}}, goal: Cell): int?
   plan[1][1] = 2 -- 2 is a slot already seen.
   while head <= #queue do
     local here = queue[head]
-    head = head + 1
+    head += 1
     if here.line == goal.line and here.column == goal.column then
       return here.distance
     end

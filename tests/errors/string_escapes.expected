@@ -1,2 +1,2 @@
-tests/errors/string_escapes.azr:2:11: error E0007: unknown escape (allowed: \n \t \" \\): '\q'
+tests/errors/string_escapes.azr:2:11: error E0007: unknown escape (allowed: \n \t \r \" \\ \` \{): '\q'
 tests/errors/string_escapes.azr:3:9: error E0006: string not closed before the end of the line: '"abc)'

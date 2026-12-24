@@ -1,0 +1,6 @@
+tests/errors/text_unterminated.azr:2:9: error E0009: text not closed before the end of the line, or with another `text` in a value: '`a'
+tests/errors/text_unterminated.azr:3:9: error E0009: text not closed before the end of the line, or with another `text` in a value: '`b {"x}`)'
+tests/errors/text_unterminated.azr:4:8: error E0009: text not closed before the end of the line, or with another `text` in a value: '`{ -- }`)'
+tests/errors/text_unterminated.azr:5:7: error E0009: text not closed before the end of the line, or with another `text` in a value: '`{`a`}`)'
+tests/errors/text_unterminated.azr:6:7: error E0009: text not closed before the end of the line, or with another `text` in a value: '`{1`)'
+tests/errors/text_unterminated.azr:7:8: error E0007: unknown escape (allowed: \n \t \r \" \\ \` \{): '\q'

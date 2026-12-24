@@ -115,6 +115,16 @@ on a small program while reading `codegen.c`.
 - An "internal compiler error" (E0904) is a fault of `codegen.c`, not
   of the Azur program.
 
+## Shortcuts
+
+- `x += 1`: the parser builds the tree of `x = x + 1`. For `t[i] += 1`, the left side is a
+  node `EXPRESSION_OLD_VALUE`: the code generator computes `t` and `i`, reads the element,
+  then stores it, so `i` is computed only once.
+- `` `a {b}` ``: a single token for the lexer. The parser goes back to its start and asks for
+  its pieces (`lexer_next_piece`). It is translated like `..`: all the pieces are glued at once.
+- `x or value`: same node as the ordinary `or`. The type of the left side tells them apart
+  (`has_default` in the checker, `generate_default` in the code generator).
+
 ## Dictionaries
 
 `Dictionary` (`runtime.c`) keeps its keys and values in `entries`, in insertion order. `slots`

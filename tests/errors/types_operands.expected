@@ -3,7 +3,7 @@ tests/errors/types_operands.azr:5:14: error E0109: wrong type for operator '*': 
 tests/errors/types_operands.azr:5:18: error E0109: wrong type for operator '*': expected int, got bool
 tests/errors/types_operands.azr:6:15: error E0109: wrong type for operator '-': expected int, got bool
 tests/errors/types_operands.azr:7:18: error E0109: wrong type for operator 'not': expected bool, got int
-tests/errors/types_operands.azr:8:14: error E0109: wrong type for operator 'and': expected bool, got int (for a default value, use if)
+tests/errors/types_operands.azr:8:14: error E0109: wrong type for operator 'and': expected bool, got int (to choose between two values, use if)
 tests/errors/types_operands.azr:9:14: error E0109: wrong type for operator '<': expected int, got bool
 tests/errors/types_operands.azr:10:19: error E0109: wrong type for operator '==': expected int, got bool
 tests/errors/types_operands.azr:11:19: error E0109: wrong type for operator '~=': expected bool, got int

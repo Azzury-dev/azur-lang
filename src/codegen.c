@@ -42,6 +42,13 @@ struct Held {
     LLVMBasicBlockRef failure; // See failure_block.
 };
 
+// What break and continue must know about the loop they are in.
+typedef struct {
+    LLVMBasicBlockRef end;  // Where a break goes. NULL outside a loop.
+    LLVMBasicBlockRef next; // Where a continue goes.
+    Variable *variables;    // Those that stay visible afterwards.
+} Loop;
+
 typedef struct {
     LLVMContextRef context;
     LLVMModuleRef module; // All the code of the program.
@@ -57,9 +64,9 @@ typedef struct {
     LLVMValueRef function;  // Function being translated.
     Function *source;       // The same one in the tree.
     bool checks_contracts;  // False with --release.
-    LLVMBasicBlockRef loop_end; // Where a break goes. NULL outside a loop.
+    Loop loop;                  // The innermost one.
     Variable *variables;        // Visible variables, the most recent first.
-    Variable *loop_variables;   // Those that stay visible after a break.
+    LLVMValueRef old_value;     // For EXPRESSION_OLD_VALUE: owned, and read only once.
     Held *held;                 // Objects owned by the current computation.
     LLVMBasicBlockRef failure;  // Block of failure_block that returns to the caller.
     bool has_pcall;             // The program contains at least one pcall.
@@ -111,6 +118,7 @@ typedef struct {
     LLVMValueRef any_is_string;
     LLVMValueRef any_key;
     LLVMValueRef any_equal;
+    LLVMValueRef any_is_true;
     LLVMValueRef any_type;
     LLVMValueRef string_from_any;
     LLVMValueRef print_any;
@@ -787,6 +795,18 @@ static LLVMValueRef generate_string(Codegen *codegen, Token token) {
     return constant;
 }
 
+// Continues in end, which we reach from two blocks. Gives first if it is from first_origin,
+// second if it is from second_origin.
+static LLVMValueRef choose(Codegen *codegen, LLVMBasicBlockRef end, LLVMValueRef first,
+                           LLVMBasicBlockRef first_origin, LLVMValueRef second,
+                           LLVMBasicBlockRef second_origin) {
+    continue_in(codegen, end);
+    LLVMValueRef result = LLVMBuildPhi(codegen->builder, LLVMTypeOf(first), "chosen");
+    LLVMAddIncoming(result, (LLVMValueRef[]){first, second},
+                    (LLVMBasicBlockRef[]){first_origin, second_origin}, 2);
+    return result;
+}
+
 // and and or: the right part has its own block, skipped if the left one is enough.
 static LLVMValueRef generate_logic(Codegen *codegen, const Expression *binary) {
     bool is_and = binary->token.kind == TOKEN_AND;
@@ -809,12 +829,8 @@ static LLVMValueRef generate_logic(Codegen *codegen, const Expression *binary) {
 
     // phi picks a value depending on the block we come from. When coming from the
     // left, the result is known: false for and, true for or.
-    continue_in(codegen, end);
-    LLVMValueRef result = LLVMBuildPhi(codegen->builder, codegen->bool_type, "logic");
-    LLVMValueRef values[] = {LLVMConstInt(codegen->bool_type, !is_and, false), right};
-    LLVMBasicBlockRef origins[] = {left_end, right_end};
-    LLVMAddIncoming(result, values, origins, 2);
-    return result;
+    LLVMValueRef known = LLVMConstInt(codegen->bool_type, !is_and, false);
+    return choose(codegen, end, known, left_end, right, right_end);
 }
 
 static _Noreturn void stop_on_unknown_operator(Token token) {
@@ -865,25 +881,55 @@ static LLVMValueRef reserve_stack(Codegen *codegen, LLVMTypeRef type, const char
     return slot;
 }
 
-static bool is_concatenation(const Expression *expression) {
-    return expression->kind == EXPRESSION_BINARY && expression->token.kind == TOKEN_DOT_DOT;
+static LLVMValueRef generate_string_conversion(Codegen *codegen, const Type *type,
+                                               LLVMValueRef value) {
+    LLVMValueRef function = type->kind == TYPE_FLOAT  ? codegen->string_from_float
+                            : type->kind == TYPE_BOOL ? codegen->string_from_bool
+                            : type->kind == TYPE_ANY  ? codegen->string_from_any
+                                                      : codegen->string_from_int;
+    return call_function(codegen, function, &value, 1);
 }
 
-// a .. b .. c reads as (a .. b) .. c. Gluing all the pieces at once avoids creating a
-// useless string at each step.
-static LLVMValueRef generate_concatenation(Codegen *codegen, const Expression *binary) {
-    unsigned count = 2;
-    for (const Expression *left = binary->left; is_concatenation(left); left = left->left) {
-        count++;
+// Pieces of a concatenation, from left to right: those of a .. b .. c or of a text. Returns
+// their number. parts is NULL to only count them.
+static unsigned find_parts(const Expression *expression, const Expression **parts) {
+    bool is_joined = expression->kind == EXPRESSION_BINARY &&
+                     expression->token.kind == TOKEN_DOT_DOT;
+    if (is_joined) {
+        unsigned count = find_parts(expression->left, parts);
+        return count + find_parts(expression->right, parts != NULL ? parts + count : NULL);
     }
-    // From right to left, because that is how the tree is walked.
+    if (expression->kind != EXPRESSION_TEXT) {
+        if (parts != NULL) {
+            parts[0] = expression;
+        }
+        return 1;
+    }
+    unsigned count = 0;
+    for (const Expression *piece = expression->arguments; piece != NULL; piece = piece->next) {
+        count += find_parts(piece, parts != NULL ? parts + count : NULL);
+    }
+    return count;
+}
+
+// A piece as a string. In a text, it can be another simple type.
+static Operand generate_part(Codegen *codegen, const Expression *part, bool used_now) {
+    Operand operand = generate_operand(codegen, part, used_now);
+    const Type *type = ast_value_type(part);
+    if (type->kind == TYPE_STRING) {
+        return operand;
+    }
+    LLVMValueRef string = generate_string_conversion(codegen, type, operand.value);
+    release_operand(codegen, operand);
+    hold(codegen, string);
+    return (Operand){string, true};
+}
+
+// Gluing all the pieces at once avoids creating a useless string at each step.
+static LLVMValueRef generate_concatenation(Codegen *codegen, const Expression *expression) {
+    unsigned count = find_parts(expression, NULL);
     const Expression **parts = allocate(count * sizeof(Expression *));
-    const Expression *rest = binary;
-    for (unsigned i = count - 1; i > 0; i--) {
-        parts[i] = rest->right;
-        rest = rest->left;
-    }
-    parts[0] = rest;
+    find_parts(expression, parts);
 
     LLVMTypeRef type = LLVMArrayType2(codegen->object_type, count);
     LLVMValueRef list = reserve_stack(codegen, type, "parts");
@@ -893,7 +939,7 @@ static LLVMValueRef generate_concatenation(Codegen *codegen, const Expression *b
         for (unsigned j = i + 1; j < count; j++) {
             used_now = used_now && !contains_call(parts[j]);
         }
-        operands[i] = generate_operand(codegen, parts[i], used_now);
+        operands[i] = generate_part(codegen, parts[i], used_now);
     }
     for (unsigned i = 0; i < count; i++) {
         LLVMValueRef index = int_constant(codegen, i);
@@ -987,8 +1033,57 @@ static LLVMValueRef generate_nil_comparison(Codegen *codegen, const Expression *
                : LLVMBuildNot(codegen->builder, is_nil, "exists");
 }
 
+static LLVMValueRef take_from_any(Codegen *codegen, const Type *type, LLVMValueRef any,
+                                  Token token);
+
+// left is owned and exists: gives what x or value must give.
+static LLVMValueRef keep_left(Codegen *codegen, const Expression *binary, LLVMValueRef left) {
+    const Type *type = ast_value_type(binary->left);
+    if (type->kind == TYPE_ANY && binary->type->kind != TYPE_ANY) {
+        hold(codegen, left);
+        LLVMValueRef value = take_from_any(codegen, binary->type, left, binary->left->token);
+        let_go(codegen);
+        release(codegen, left);
+        return value;
+    }
+    bool must_extract = binary->type->kind != TYPE_OPTIONAL && !is_counted(type);
+    return must_extract ? LLVMBuildExtractValue(codegen->builder, left, 1, "value") : left;
+}
+
+// x or value, where x is a T? or an any: value is only computed if x is nil. An any that
+// holds false also gives value, as in Lua.
+static LLVMValueRef generate_default(Codegen *codegen, const Expression *binary) {
+    const Type *type = ast_value_type(binary->left);
+    LLVMValueRef left = generate_owned(codegen, binary->left);
+    LLVMValueRef exists =
+        type->kind == TYPE_ANY ? call_function(codegen, codegen->any_is_true, &left, 1)
+        : is_counted(type)     ? LLVMBuildIsNotNull(codegen->builder, left, "exists")
+                               : LLVMBuildExtractValue(codegen->builder, left, 0, "exists");
+    LLVMBasicBlockRef found = new_block(codegen, "found");
+    LLVMBasicBlockRef missing = new_block(codegen, "missing");
+    LLVMBasicBlockRef end = new_block(codegen, "end_default");
+    LLVMBuildCondBr(codegen->builder, exists, found, missing);
+
+    continue_in(codegen, found);
+    LLVMValueRef first = keep_left(codegen, binary, left);
+    LLVMBasicBlockRef found_end = current_block(codegen);
+    LLVMBuildBr(codegen->builder, end);
+
+    continue_in(codegen, missing);
+    if (type->kind == TYPE_ANY) {
+        release(codegen, left); // It can hold false.
+    }
+    LLVMValueRef second = generate_owned(codegen, binary->right);
+    LLVMBasicBlockRef missing_end = current_block(codegen);
+    LLVMBuildBr(codegen->builder, end);
+    return choose(codegen, end, first, found_end, second, missing_end);
+}
+
 static LLVMValueRef generate_binary(Codegen *codegen, const Expression *binary) {
     Token token = binary->token;
+    if (token.kind == TOKEN_OR && ast_value_type(binary->left)->kind != TYPE_BOOL) {
+        return generate_default(codegen, binary);
+    }
     if (token.kind == TOKEN_AND || token.kind == TOKEN_OR) {
         return generate_logic(codegen, binary);
     }
@@ -1043,22 +1138,27 @@ static LLVMValueRef is_outside(const Codegen *codegen, LLVMValueRef array,
     return LLVMBuildICmp(codegen->builder, LLVMIntUGE, offset, length, "outside");
 }
 
-static LLVMValueRef generate_index(Codegen *codegen, const Expression *access, bool lend) {
-    const Type *array_type = access->left->type;
-    Operand array =
-        generate_operand(codegen, access->left, !contains_call(access->right));
-    LLVMValueRef index = generate_expression(codegen, access->right);
-
-    LLVMValueRef outside = is_outside(codegen, array.value, index);
-    LLVMValueRef details[] = {index, load_array_field(codegen, array.value, ARRAY_LENGTH)};
+// Value of access, whose array and index are already computed.
+static LLVMValueRef load_element(Codegen *codegen, const Expression *access,
+                                 LLVMValueRef array, LLVMValueRef index, bool lend) {
+    LLVMValueRef outside = is_outside(codegen, array, index);
+    LLVMValueRef details[] = {index, load_array_field(codegen, array, ARRAY_LENGTH)};
     fail_with_details_if(codegen, outside, codegen->outside_error, access->token, details, 2);
 
     LLVMValueRef value = LLVMBuildLoad2(
         codegen->builder, llvm_type(codegen, access->type),
-        element_address(codegen, array_type, array.value, index), "value");
+        element_address(codegen, access->left->type, array, index), "value");
     if (is_counted(access->type) && !lend) {
         retain(codegen, value);
     }
+    return value;
+}
+
+static LLVMValueRef generate_index(Codegen *codegen, const Expression *access, bool lend) {
+    Operand array =
+        generate_operand(codegen, access->left, !contains_call(access->right));
+    LLVMValueRef index = generate_expression(codegen, access->right);
+    LLVMValueRef value = load_element(codegen, access, array.value, index, lend);
     release_operand(codegen, array);
     return value;
 }
@@ -1180,18 +1280,6 @@ static LLVMValueRef make_optional(const Codegen *codegen, LLVMValueRef empty,
     return LLVMBuildInsertValue(codegen->builder, optional, value, 1, "optional");
 }
 
-// Continues in end, which we reach from two blocks. Gives first if it is from first_origin,
-// second if it is from second_origin.
-static LLVMValueRef choose(Codegen *codegen, LLVMBasicBlockRef end, LLVMValueRef first,
-                           LLVMBasicBlockRef first_origin, LLVMValueRef second,
-                           LLVMBasicBlockRef second_origin) {
-    continue_in(codegen, end);
-    LLVMValueRef result = LLVMBuildPhi(codegen->builder, LLVMTypeOf(first), "chosen");
-    LLVMAddIncoming(result, (LLVMValueRef[]){first, second},
-                    (LLVMBasicBlockRef[]){first_origin, second_origin}, 2);
-    return result;
-}
-
 // Reads the value of type element stored at address, or gives nil if address is null.
 // optional is the type of the result: element followed by ?, or any.
 static LLVMValueRef load_optional(Codegen *codegen, const Type *optional,
@@ -1215,15 +1303,21 @@ static LLVMValueRef load_optional(Codegen *codegen, const Type *optional,
     return choose(codegen, end, empty, start, value, found);
 }
 
+// Value of access, whose dictionary and key are already computed.
+static LLVMValueRef load_entry(Codegen *codegen, const Expression *access,
+                               LLVMValueRef dictionary, Key key, bool lend) {
+    LLVMValueRef arguments[] = {dictionary, key.bits, key.is_string};
+    LLVMValueRef address = call_function(codegen, codegen->dictionary_find, arguments, 3);
+    return load_optional(codegen, access->type, ast_value_type(access->left)->element,
+                         address, lend);
+}
+
 // d[key], or x.name if x is an any: the value, or nil.
 static LLVMValueRef generate_lookup(Codegen *codegen, const Expression *access, bool lend) {
-    const Type *type = ast_value_type(access->left);
     Operand dictionary =
         generate_operand(codegen, access->left, !contains_call(access->right));
     Key key = generate_access_key(codegen, access, true);
-    LLVMValueRef arguments[] = {dictionary.value, key.bits, key.is_string};
-    LLVMValueRef address = call_function(codegen, codegen->dictionary_find, arguments, 3);
-    LLVMValueRef value = load_optional(codegen, access->type, type->element, address, lend);
+    LLVMValueRef value = load_entry(codegen, access, dictionary.value, key, lend);
     release_operand(codegen, key.operand);
     release_operand(codegen, dictionary);
     return value;
@@ -1344,14 +1438,6 @@ static void generate_error(Codegen *codegen, const Expression *call) {
 
     continue_in(codegen, new_block(codegen, "after_error"));
     release_operand(codegen, message);
-}
-
-static LLVMValueRef generate_string_conversion(Codegen *codegen, const Type *type,
-                                               LLVMValueRef value) {
-    LLVMValueRef function = type->kind == TYPE_FLOAT  ? codegen->string_from_float
-                            : type->kind == TYPE_BOOL ? codegen->string_from_bool
-                                                : codegen->string_from_int;
-    return call_function(codegen, function, &value, 1);
 }
 
 // Gives an any to a function of runtime.c.
@@ -1501,12 +1587,11 @@ static LLVMValueRef generate_call(Codegen *codegen, const Expression *call) {
     return result;
 }
 
-// If lend is true, the field is borrowed: access must be a path (is_path).
-static LLVMValueRef generate_field(Codegen *codegen, const Expression *access,
-                                   bool lend) {
-    Operand owner = generate_operand(codegen, access->left, true);
+// Value of access, whose struct is already computed.
+static LLVMValueRef load_field(Codegen *codegen, const Expression *access,
+                               LLVMValueRef object, bool lend) {
     LLVMValueRef address =
-        field_address(codegen, access->left->type->structure, owner.value, access->field);
+        field_address(codegen, access->left->type->structure, object, access->field);
     LLVMValueRef value = LLVMBuildLoad2(codegen->builder, llvm_type(codegen, access->type),
                                         address, "value");
     if (access->field->is_weak) {
@@ -1515,6 +1600,14 @@ static LLVMValueRef generate_field(Codegen *codegen, const Expression *access,
     if (is_counted(access->type) && !lend) {
         retain(codegen, value);
     }
+    return value;
+}
+
+// If lend is true, the field is borrowed: access must be a path (is_path).
+static LLVMValueRef generate_field(Codegen *codegen, const Expression *access,
+                                   bool lend) {
+    Operand owner = generate_operand(codegen, access->left, true);
+    LLVMValueRef value = load_field(codegen, access, owner.value, lend);
     release_operand(codegen, owner);
     return value;
 }
@@ -1720,6 +1813,10 @@ static LLVMValueRef generate_unconverted(Codegen *codegen, const Expression *exp
         return LLVMConstReal(codegen->float_type, expression->token.float_value);
     case EXPRESSION_STRING:
         return generate_string(codegen, expression->token);
+    case EXPRESSION_TEXT:
+        return generate_concatenation(codegen, expression);
+    case EXPRESSION_OLD_VALUE:
+        return codegen->old_value;
     case EXPRESSION_BOOLEAN:
         return LLVMConstInt(codegen->bool_type,
                             expression->token.kind == TOKEN_TRUE, false);
@@ -1796,36 +1893,33 @@ static void generate_if(Codegen *codegen, Statement *statement) {
     continue_in(codegen, end);
 }
 
-// What a break must know about the loop it is in.
-typedef struct {
-    LLVMBasicBlockRef end;
-    Variable *variables;
-} Loop;
-
 // Start of the body of a loop. Returns the outer loop, to give back to leave_loop.
-static Loop enter_loop(Codegen *codegen, LLVMBasicBlockRef end) {
-    Loop outer = {codegen->loop_end, codegen->loop_variables};
-    codegen->loop_end = end;
-    codegen->loop_variables = codegen->variables;
+static Loop enter_loop(Codegen *codegen, LLVMBasicBlockRef next, LLVMBasicBlockRef end) {
+    Loop outer = codegen->loop;
+    codegen->loop = (Loop){.end = end, .next = next, .variables = codegen->variables};
     return outer;
 }
 
-// End of the body: releases the variables created since enter_loop, then jumps to next.
-static void leave_loop(Codegen *codegen, Loop outer, LLVMBasicBlockRef next) {
+// For break, continue and the end of the body: releases the variables of the body, then
+// jumps to target.
+static void leave_body(Codegen *codegen, LLVMBasicBlockRef target) {
+    release_variables(codegen, codegen->loop.variables);
+    LLVMBuildBr(codegen->builder, target);
+}
+
+static void leave_loop(Codegen *codegen, Loop outer) {
     if (!block_is_finished(codegen)) {
-        release_variables(codegen, codegen->loop_variables);
-        LLVMBuildBr(codegen->builder, next);
+        leave_body(codegen, codegen->loop.next);
     }
-    codegen->variables = codegen->loop_variables;
-    codegen->loop_end = outer.end;
-    codegen->loop_variables = outer.variables;
+    codegen->variables = codegen->loop.variables;
+    codegen->loop = outer;
 }
 
 static void generate_loop_body(Codegen *codegen, Statement *body,
                                LLVMBasicBlockRef next, LLVMBasicBlockRef end) {
-    Loop outer = enter_loop(codegen, end);
+    Loop outer = enter_loop(codegen, next, end);
     generate_block(codegen, body);
-    leave_loop(codegen, outer, next);
+    leave_loop(codegen, outer);
 }
 
 static void generate_while(Codegen *codegen, Statement *statement) {
@@ -1859,14 +1953,14 @@ static LLVMValueRef load_loop_value(Codegen *codegen, const Variable *variable,
 static void generate_each_body(Codegen *codegen, Statement *statement, LLVMValueRef first,
                                LLVMValueRef second, LLVMBasicBlockRef next,
                                LLVMBasicBlockRef end) {
-    Loop outer = enter_loop(codegen, end);
+    Loop outer = enter_loop(codegen, next, end);
     create_variable(codegen, &statement->variable, first);
     if (statement->element.name.length > 0) {
         create_variable(codegen, &statement->element,
                         load_loop_value(codegen, &statement->element, second));
     }
     generate_block(codegen, statement->body);
-    leave_loop(codegen, outer, next);
+    leave_loop(codegen, outer);
 }
 
 // for i, value in ipairs(t). The length is read again at each iteration: the body can add or
@@ -2077,14 +2171,19 @@ static void generate_return(Codegen *codegen, const Statement *statement) {
     LLVMBuildRet(codegen->builder, value);
 }
 
-static void generate_break(Codegen *codegen) {
-    release_variables(codegen, codegen->loop_variables);
-    LLVMBuildBr(codegen->builder, codegen->loop_end);
+// True for +=, which starts by reading the place it modifies. x += v on a variable is not
+// concerned: the parser turns it into x = x + v.
+static bool reads_old_value(const Statement *assign) {
+    return assign->operator.kind != TOKEN_ASSIGN;
 }
 
-static void generate_assign_field(Codegen *codegen, const Expression *place,
-                                  const Expression *new_value) {
+static void generate_assign_field(Codegen *codegen, const Statement *assign) {
+    const Expression *place = assign->place;
+    const Expression *new_value = assign->value;
     Operand owner = generate_operand(codegen, place->left, !contains_call(new_value));
+    if (reads_old_value(assign)) {
+        codegen->old_value = load_field(codegen, place, owner.value, false);
+    }
     LLVMValueRef value = generate_owned(codegen, new_value);
     replace_value(codegen, place->type,
                   field_address(codegen, place->left->type->structure, owner.value,
@@ -2113,8 +2212,9 @@ static void set_element(Codegen *codegen, const Expression *place, LLVMValueRef 
                   value);
 }
 
-static void generate_assign_index(Codegen *codegen, const Expression *place,
-                                  const Expression *new_value) {
+static void generate_assign_index(Codegen *codegen, const Statement *assign) {
+    const Expression *place = assign->place;
+    const Expression *new_value = assign->value;
     bool used_now = !contains_call(place->right) && !contains_call(new_value);
     Operand array = generate_operand(codegen, place->left, used_now);
     LLVMValueRef index = generate_expression(codegen, place->right);
@@ -2123,6 +2223,9 @@ static void generate_assign_index(Codegen *codegen, const Expression *place,
         call_with_position(codegen, codegen->array_remove, place->token, others, 2);
         leave_if_failed(codegen);
     } else {
+        if (reads_old_value(assign)) {
+            codegen->old_value = load_element(codegen, place, array.value, index, false);
+        }
         LLVMValueRef value = generate_owned(codegen, new_value);
         bool must_hold = is_counted(place->type); // Adding an element can fail.
         if (must_hold) {
@@ -2137,8 +2240,9 @@ static void generate_assign_index(Codegen *codegen, const Expression *place,
 }
 
 // d[key] = value, or d[key] = nil to remove the key. Same for x.name if x is an any.
-static void generate_assign_entry(Codegen *codegen, const Expression *place,
-                                  const Expression *new_value) {
+static void generate_assign_entry(Codegen *codegen, const Statement *assign) {
+    const Expression *place = assign->place;
+    const Expression *new_value = assign->value;
     const Type *type = ast_value_type(place->left);
     bool calls = contains_call(new_value);
     Operand dictionary =
@@ -2148,6 +2252,9 @@ static void generate_assign_entry(Codegen *codegen, const Expression *place,
         LLVMValueRef arguments[] = {dictionary.value, key.bits, key.is_string};
         call_function(codegen, codegen->dictionary_remove, arguments, 3);
     } else {
+        if (reads_old_value(assign)) {
+            codegen->old_value = load_entry(codegen, place, dictionary.value, key, false);
+        }
         set_entry(codegen, type, dictionary.value, key,
                   generate_owned(codegen, new_value));
     }
@@ -2161,11 +2268,11 @@ static void generate_assign(Codegen *codegen, const Statement *statement) {
         replace_value(codegen, place->variable->type, place->variable->storage,
                       generate_owned(codegen, statement->value));
     } else if (ast_value_type(place->left)->kind == TYPE_DICTIONARY) {
-        generate_assign_entry(codegen, place, statement->value);
+        generate_assign_entry(codegen, statement);
     } else if (place->kind == EXPRESSION_FIELD) {
-        generate_assign_field(codegen, place, statement->value);
+        generate_assign_field(codegen, statement);
     } else {
-        generate_assign_index(codegen, place, statement->value);
+        generate_assign_index(codegen, statement);
     }
 }
 
@@ -2238,7 +2345,10 @@ static void generate_statement(Codegen *codegen, Statement *statement) {
         generate_for_each(codegen, statement);
         break;
     case STATEMENT_BREAK:
-        generate_break(codegen);
+        leave_body(codegen, codegen->loop.end);
+        break;
+    case STATEMENT_CONTINUE:
+        leave_body(codegen, codegen->loop.next);
         break;
     case STATEMENT_RETURN:
         generate_return(codegen, statement);
@@ -2538,6 +2648,8 @@ static void declare_any_functions(Codegen *codegen) {
         declare_runtime_function(codegen, "azur_rt_any_is_string", boolean, &object, 1);
     codegen->any_equal =
         declare_runtime_function(codegen, "azur_rt_any_equal", boolean, two_objects, 2);
+    codegen->any_is_true =
+        declare_runtime_function(codegen, "azur_rt_any_is_true", boolean, &object, 1);
     codegen->any_type =
         declare_runtime_function(codegen, "azur_rt_any_type", object, &object, 1);
     codegen->string_from_any =

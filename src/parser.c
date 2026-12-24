@@ -21,6 +21,7 @@ typedef struct {
     int depth; // Number of blocks and expressions being read.
     TypeList *types; // Receives all the types created.
     Module *module;  // File being read.
+    const Lexer *after_text; // While reading a value of a text: where the text ends.
 } Parser;
 
 // --- Tokens ---
@@ -75,6 +76,11 @@ static SourcePosition error_position(const Parser *parser, DiagnosticKind kind) 
 // Reads the rest of the file without analyzing it, to still report the
 // lexer errors found in it.
 static void stop_parsing(Parser *parser) {
+    if (parser->after_text != NULL) { // The end of a text is not made of tokens.
+        parser->lexer = *parser->after_text;
+        parser->after_text = NULL;
+        parser->current = next_valid_token(parser);
+    }
     while (!check(parser, TOKEN_END_OF_FILE)) {
         parser->current = next_valid_token(parser);
     }
@@ -465,7 +471,56 @@ static Expression *parse_name(Parser *parser) {
     return parse_accesses(parser, start);
 }
 
-// primary = INTEGER | FLOAT | STRING | "true" | "false" | "nil" | table | name
+// The value of a text, after its {. Leaves the lexer just after the }.
+static Expression *parse_text_value(Parser *parser) {
+    advance(parser);
+    if (check(parser, TOKEN_RIGHT_BRACE)) {
+        report_syntax_error(parser, DIAG_EMPTY_VALUE);
+    }
+    Expression *value = parse_expression(parser);
+    if (!check(parser, TOKEN_RIGHT_BRACE)) {
+        expect(parser, TOKEN_RIGHT_BRACE); // Reports the error.
+    }
+    return value;
+}
+
+// text = "`" {characters | "{" expression "}"} "`"
+// The lexer gives the text as a single token: we go back to its start to read its pieces.
+static Expression *parse_text(Parser *parser) {
+    Token token = parser->current;
+    Lexer after = parser->lexer;
+    Expression *text = ast_new_expression(EXPRESSION_TEXT, token);
+    Expression **slot = &text->arguments; // Same principle as in parse_block.
+
+    parser->lexer.current = token.start;
+    parser->lexer.line = token.line;
+    parser->lexer.column = token.column;
+    parser->after_text = &after;
+    while (true) {
+        Token piece = lexer_next_piece(&parser->lexer);
+        if (piece.length > 2) { // More than its two delimiters.
+            *slot = ast_new_expression(EXPRESSION_STRING, piece);
+            slot = &(*slot)->next;
+        }
+        if (piece.start[piece.length - 1] == '`') {
+            break;
+        }
+        *slot = parse_text_value(parser);
+        if (check(parser, TOKEN_END_OF_FILE)) {
+            return text; // After an error.
+        }
+        slot = &(*slot)->next;
+        parser->lexer.current = parser->current.start; // Back on the }.
+        parser->lexer.column = parser->current.column;
+    }
+    parser->after_text = NULL;
+    parser->lexer = after;
+    advance(parser);
+    update_height(parser, text);
+    return text;
+}
+
+// primary = INTEGER | FLOAT | STRING | text | "true" | "false" | "nil" | table | name
 //         | "(" expression ")" with its accesses
 // Returns NULL on error.
 static Expression *parse_primary(Parser *parser) {
@@ -481,6 +536,8 @@ static Expression *parse_primary(Parser *parser) {
     case TOKEN_STRING:
         advance(parser);
         return ast_new_expression(EXPRESSION_STRING, token);
+    case TOKEN_TEXT:
+        return parse_text(parser);
     case TOKEN_TRUE:
     case TOKEN_FALSE:
         advance(parser);
@@ -737,19 +794,61 @@ static Statement *parse_return(Parser *parser) {
     return statement;
 }
 
-// break = "break"
+// break = "break", and continue = "continue"
 // Always last in its block, like return: what would follow would
 // never be executed.
-static Statement *parse_break(Parser *parser) {
-    Statement *statement = ast_new_statement(STATEMENT_BREAK, parser->current);
+static Statement *parse_jump(Parser *parser, StatementKind kind, DiagnosticKind error) {
+    Statement *statement = ast_new_statement(kind, parser->current);
     advance(parser);
     if (!is_at_block_end(parser)) {
-        report_syntax_error(parser, DIAG_BREAK_NOT_LAST);
+        report_syntax_error(parser, error);
     }
     return statement;
 }
 
-// assignment = NAME {access} "=" expression
+static bool is_concatenation(const Expression *expression) {
+    return expression != NULL && expression->kind == EXPRESSION_BINARY &&
+           expression->token.kind == TOKEN_DOT_DOT;
+}
+
+// The operation hidden in +=, or TOKEN_ERROR if kind is another token.
+static TokenKind updating_operation(TokenKind kind) {
+    switch (kind) {
+    case TOKEN_PLUS_ASSIGN:    return TOKEN_PLUS;
+    case TOKEN_MINUS_ASSIGN:   return TOKEN_MINUS;
+    case TOKEN_STAR_ASSIGN:    return TOKEN_STAR;
+    case TOKEN_DOT_DOT_ASSIGN: return TOKEN_DOT_DOT;
+    default:                   return TOKEN_ERROR;
+    }
+}
+
+// Rest of x += v, whose operator is already consumed: gives x + v. For t[i] += v, t and i
+// must be computed only once: a node stands for the old value of t[i].
+static Expression *parse_update(Parser *parser, const Expression *place) {
+    Token operator = parser->previous;
+    operator.kind = updating_operation(operator.kind);
+    operator.length--; // Without the =.
+    bool is_variable = place->kind == EXPRESSION_VARIABLE;
+    Expression *old = ast_new_expression(
+        is_variable ? EXPRESSION_VARIABLE : EXPRESSION_OLD_VALUE, place->token);
+    old->place = place;
+
+    // s ..= a .. b gives (s .. a) .. b, the same tree as s = s .. a .. b.
+    Expression *value = parse_expression(parser);
+    Expression **first = &value;
+    while (operator.kind == TOKEN_DOT_DOT && is_concatenation(*first)) {
+        (*first)->height++;
+        first = &(*first)->left;
+    }
+    Expression *update = ast_new_expression(EXPRESSION_BINARY, operator);
+    update->left = old;
+    update->right = *first;
+    update_height(parser, update);
+    *first = update;
+    return value;
+}
+
+// assignment = NAME {access} ("=" | "+=" | "-=" | "*=" | "..=") expression
 // A call can also serve as a statement.
 static Statement *parse_assign_or_call(Parser *parser) {
     Token name = parser->current;
@@ -763,8 +862,12 @@ static Statement *parse_assign_or_call(Parser *parser) {
 
     Statement *assign = ast_new_statement(STATEMENT_ASSIGN, name);
     assign->place = place;
+    assign->operator = parser->current;
     if (match(parser, TOKEN_ASSIGN)) {
         assign->value = parse_expression(parser);
+    } else if (updating_operation(assign->operator.kind) != TOKEN_ERROR) {
+        advance(parser);
+        assign->value = parse_update(parser, place);
     } else {
         report_syntax_error(parser, DIAG_EXPECTED_ASSIGN_OR_CALL);
     }
@@ -785,7 +888,9 @@ static Statement *parse_statement(Parser *parser) {
     case TOKEN_FOR:
         return parse_for(parser);
     case TOKEN_BREAK:
-        return parse_break(parser);
+        return parse_jump(parser, STATEMENT_BREAK, DIAG_BREAK_NOT_LAST);
+    case TOKEN_CONTINUE:
+        return parse_jump(parser, STATEMENT_CONTINUE, DIAG_CONTINUE_NOT_LAST);
     case TOKEN_RETURN:
         return parse_return(parser);
     case TOKEN_IDENTIFIER:

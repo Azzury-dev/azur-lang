@@ -11,7 +11,7 @@ end
 function Player.buy(self: Player, number: int)
   local price = number % 90 + 10
   if self.money >= price then
-    self.money = self.money - price
+    self.money -= price
     self.bag[#self.bag + 1] = { name = "item " .. string(number), price = price, wear = 0.0 }
   end
 end
@@ -71,15 +71,15 @@ function main()
     elseif action == 4 then
       player:give()
     elseif player:search("item " .. string(random:draw(500))) ~= nil then
-      found = found + 1
+      found += 1
     end
   end
 
   local money = 0
   local items = 0
   for i = 1, #players do
-    money = money + players[i].money
-    items = items + #players[i].bag
+    money += players[i].money
+    items += #players[i].bag
   end
   print(found)
   print(money)

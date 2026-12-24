@@ -62,6 +62,7 @@ typedef enum {
     EXPRESSION_INTEGER,  // token: the integer, its value is token.int_value
     EXPRESSION_FLOAT,    // token: the number, its value is token.float_value
     EXPRESSION_STRING,   // token: the string, quotes included
+    EXPRESSION_TEXT,     // token: the text with values; arguments (its pieces, in order)
     EXPRESSION_BOOLEAN,  // token: true or false
     EXPRESSION_NIL,      // token: nil
     EXPRESSION_VARIABLE, // token: the name
@@ -72,6 +73,7 @@ typedef enum {
     EXPRESSION_TABLE,    // token: {; arguments (the values)
     EXPRESSION_FIELD,    // token: the field name; left (the table)
     EXPRESSION_INDEX,    // token: [; left (array or dictionary), right (index or key)
+    EXPRESSION_OLD_VALUE, // In t[i] += 1, the value of t[i] before the change; place
 } ExpressionKind;
 
 typedef struct Function Function;
@@ -95,19 +97,21 @@ struct Expression {
     const Function *function; // [checker] The one this node calls, unless builtin.
     const Field *field; // [checker] For EXPRESSION_FIELD.
     const Field *entry_field; // [checker] The one that entry_name designates.
+    const Expression *place; // For EXPRESSION_OLD_VALUE. It belongs to the statement.
     int height;       // Levels under this node, to respect AST_MAX_DEPTH.
 };
 
 typedef enum {
     STATEMENT_LOCAL,  // token: the name; type, value, variable
     STATEMENT_PCALL,  // token: pcall; value (the protected call), variable and pcall_...
-    STATEMENT_ASSIGN, // token: the first name; place, value
+    STATEMENT_ASSIGN, // token: the first name; place, operator, value
     STATEMENT_CALL,   // token: the name; value is the call
     STATEMENT_IF,     // token: if or elseif; value (condition), body, else_body
     STATEMENT_WHILE,  // token: while; value (condition), body
     STATEMENT_FOR,    // token: the counter; value (start), limit, step, body
     STATEMENT_FOR_EACH, // token: pairs or ipairs; value (the table), body, variable, element
     STATEMENT_BREAK,  // token: break
+    STATEMENT_CONTINUE, // token: continue
     STATEMENT_RETURN, // token: return; value, or NULL without a value
 } StatementKind;
 
@@ -119,6 +123,8 @@ struct Statement {
     Token token;
     Type *type; // NULL if the type is not written.
     Expression *place; // What is modified: a variable, a field or a slot.
+    // = or, for x += v, +=. The value is then x + v, already built by the parser.
+    Token operator;
     Expression *value;
     Expression *limit;
     Expression *step; // NULL if the step is not written: it is 1.

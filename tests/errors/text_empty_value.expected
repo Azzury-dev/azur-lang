@@ -1,0 +1,1 @@
+tests/errors/text_empty_value.azr:7:21: error E0035: expected a value between { and }, or \{ for a simple brace, before '}'

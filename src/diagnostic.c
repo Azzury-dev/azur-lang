@@ -32,8 +32,9 @@ static const DiagnosticText diagnostic_texts[] = {
     // E0004 was used during v0: do not reuse it.
     [DIAG_FLOAT_TOO_LARGE] = {"E0005", "number too large for a float"},
     [DIAG_UNTERMINATED_STRING] = {"E0006", "string not closed before the end of the line"},
-    [DIAG_UNKNOWN_ESCAPE] = {"E0007", "unknown escape (allowed: \\n \\t \\\" \\\\)"},
+    [DIAG_UNKNOWN_ESCAPE] = {"E0007", "unknown escape (allowed: \\n \\t \\r \\\" \\\\ \\` \\{)"},
     [DIAG_INVALID_CHARACTER] = {"E0008", "invalid character in a string (UTF-8 expected)"},
+    [DIAG_UNTERMINATED_TEXT] = {"E0009", "text not closed before the end of the line, or with another `text` in a value"},
     // Those of the parser are followed by "before ...": see finish_syntax_report.
     [DIAG_EXPECTED_SYMBOL] = {"E0010", ""}, // See diagnostic_report_missing_symbol.
     [DIAG_EXPECTED_NAME] = {"E0011", "expected a name"},
@@ -60,6 +61,8 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_IMPORT_NOT_FIRST] = {"E0032", "imports go at the top of the file: expected a declaration"},
     [DIAG_WRONG_EXPORT] = {"E0033", "export applies to function, type or extern: expected a declaration"},
     [DIAG_EXPECTED_PATH] = {"E0034", "expected a path in quotes, like import \"player\" as player,"},
+    [DIAG_EMPTY_VALUE] = {"E0035", "expected a value between { and }, or \\{ for a simple brace,"},
+    [DIAG_CONTINUE_NOT_LAST] = {"E0036", "expected the end of the block after 'continue'"},
     [DIAG_UNKNOWN_VARIABLE] = {"E0101", "unknown variable"},
     [DIAG_UNKNOWN_FUNCTION] = {"E0102", "unknown function"},
     [DIAG_UNKNOWN_TYPE] = {"E0103", "unknown type"},
@@ -133,6 +136,8 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_UNKNOWN_ANY] = {"E0170", "what type is this any? Store it first in a typed variable, like local n: int = x"},
     [DIAG_OPTIONAL_ANY] = {"E0171", "an any can already be nil, write any without ?"},
     [DIAG_DICTIONARY_FIELD] = {"E0172", "a dictionary is read with brackets, write d[\"name\"] and not d.name"},
+    [DIAG_WRONG_TEXT_VALUE] = {"E0173", "wrong type for a value of the text"},
+    [DIAG_CONTINUE_OUTSIDE_LOOP] = {"E0174", "'continue' outside of a loop"},
     [DIAG_USAGE] = {"E0901", "usage: azur COMMAND file.azr\n"
                    "  build   creates the executable (--release at the end: optimized, no contracts)\n"
                    "  run     compiles then runs (the rest is given to the program)\n"
@@ -432,9 +437,10 @@ void diagnostic_report_type(SourcePosition position, DiagnosticKind kind,
     } else if (strcmp(expected, "any") == 0) {
         fputs(" (an any holds an int, float, bool, string, nil or a table {...} written in place)",
               report.stream);
-    } else if (kind == DIAG_WRONG_OPERAND &&
-               (subject.start[0] == 'o' || subject.start[0] == 'a')) { // or, and
-        fputs(" (for a default value, use if)", report.stream);
+    } else if (kind == DIAG_WRONG_OPERAND && subject.start[0] == 'o') { // or
+        fputs(" (a default value, x or value, needs an x of type T? or any)", report.stream);
+    } else if (kind == DIAG_WRONG_OPERAND && subject.start[0] == 'a') { // and
+        fputs(" (to choose between two values, use if)", report.stream);
     } else if (kind == DIAG_WRONG_ARGUMENT && strcmp(actual, "string") == 0 &&
                (strcmp(expected, "int") == 0 || strcmp(expected, "float") == 0)) {
         fputs(" (to convert: s:to_int() or s:to_float())", report.stream);

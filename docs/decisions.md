@@ -106,3 +106,32 @@ or says the opposite.
 | Line breaks and `azur fmt` | It keeps the author's | Breaking lines needs many rules, and changes the layout chosen for a table. |
 | `azur fmt` works on | Tokens, not the tree | The tree has neither comments nor parentheses. |
 | Safety of `azur fmt` | It rereads its result, and stops if a token or a comment changed | A layout bug must never damage a source. |
+
+## v0.5
+
+### Where the extra lines come from
+
+The solutions of the AI test (1,373 lines of Azur, about 2.5 times the lines of Python) were
+sorted by kind of line:
+
+| Kind of line | Share | Answer |
+| --- | --- | --- |
+| `end` | 25% | Kept: it is the shape of Lua. A short `if` fits on one line. |
+| `local x = 0` or an empty table, then a loop that fills it | 5% | Standard library |
+| `nil` tests | 6% | `x or value` |
+| `x = x + 1` | 4% | `+=` |
+| `t[#t + 1] = v` | 3% | Kept: a single way to add. |
+| Functions rewritten in each program: sort, trim, order of strings, search in an array | About a third of the rest | Standard library, with functions as values for `sort` |
+
+So the priorities are the library and `x or value`, before the shortcuts.
+
+| Subject | Decision | Reason |
+| --- | --- | --- |
+| `x or value` | Added, on a `T?` and an `any` | Not requested. `counts[k] = (counts[k] or 0) + 1` replaces five lines, and AIs wrote it on their own. Same meaning in Luau. |
+| `bool? or value` | Refused | In Lua, `false or true` gives `true`: a trap for whoever only thinks of `nil`. |
+| `data.name or "?"` | Has the type of the right side | An `any` read from JSON becomes a typed variable in one line. |
+| `continue` | Added | Not requested. Exists in Luau, and avoids nesting the whole body of a loop in an `if`. |
+| Strings with values | Backquotes, as in Luau | The transpiler will have nothing to do. No text inside a value: hard to read. |
+| `/=`, `//=`, `%=` | Not added | Not requested, and rare in the solutions. |
+| `t[f()] += 1` | Calls `f` once | As in Luau. |
+| `x = x + 1` in `azur fmt` | Becomes `x += 1`, except with a call in the place | One way to write. With a call, the meaning would change. |

@@ -1,9 +1,11 @@
 // Role: rewrite a source with a regular layout, for azur fmt.
-// Receives: the text of an .azr file that the parser accepts.
+// Receives: a file read by the parser.
 // Produces: the same program, with the same comments and other spaces.
 
 #ifndef AZUR_FORMAT_H
 #define AZUR_FORMAT_H
+
+#include "ast.h"
 
 #include <stddef.h>
 
@@ -13,8 +15,8 @@ typedef struct {
     size_t capacity;
 } FormattedText;
 
-// Changes only spaces and blank lines. Stops with an internal error
-// rather than returning a text that would mean something else.
-FormattedText format_source(const char *source, size_t length);
+// Changes only spaces, blank lines and x = x + 1, which becomes x += 1. Stops with an
+// internal error rather than returning a text that would mean something else.
+FormattedText format_module(const Module *module);
 
 #endif
