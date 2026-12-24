@@ -1,0 +1,19 @@
+tests/errors/floats.azr:23:10: erreur E0106 : fonction fournie par Azur, impossible à redéfinir : 'int'
+tests/errors/floats.azr:4:18: erreur E0109 : mauvais type pour l'opérateur '+' : float attendu, int reçu
+tests/errors/floats.azr:5:18: erreur E0109 : mauvais type pour l'opérateur '*' : int attendu, float reçu
+tests/errors/floats.azr:6:14: erreur E0109 : mauvais type pour l'opérateur '//' : int attendu, float reçu
+tests/errors/floats.azr:6:19: erreur E0109 : mauvais type pour l'opérateur '//' : int attendu, float reçu
+tests/errors/floats.azr:7:14: erreur E0109 : mauvais type pour l'opérateur '%' : int attendu, float reçu
+tests/errors/floats.azr:7:18: erreur E0109 : mauvais type pour l'opérateur '%' : int attendu, float reçu
+tests/errors/floats.azr:8:18: erreur E0109 : mauvais type pour l'opérateur '/' : int attendu, float reçu
+tests/errors/floats.azr:9:18: erreur E0109 : mauvais type pour l'opérateur '<' : float attendu, int reçu
+tests/errors/floats.azr:10:19: erreur E0109 : mauvais type pour l'opérateur '==' : float attendu, int reçu
+tests/errors/floats.azr:11:21: erreur E0111 : mauvais type pour la variable 'r8' : float attendu, int reçu
+tests/errors/floats.azr:12:18: erreur E0112 : mauvais type pour un argument de 'int' : float attendu, int reçu
+tests/errors/floats.azr:13:21: erreur E0112 : mauvais type pour un argument de 'float' : int attendu, float reçu
+tests/errors/floats.azr:14:21: erreur E0112 : mauvais type pour un argument de 'float' : int attendu, bool reçu
+tests/errors/floats.azr:15:15: erreur E0114 : mauvais nombre d'arguments pour 'int' : 1 attendu(s), 0 reçu(s)
+tests/errors/floats.azr:16:6: erreur E0119 : 'not' s'applique seulement à 'x' : écris plutôt not (x == 1.5) ou x ~= 1.5
+tests/errors/floats.azr:18:6: erreur E0119 : 'not' s'applique seulement à 'x' : écris plutôt not (x < 1.5)
+tests/errors/floats.azr:20:3: erreur E0114 : mauvais nombre d'arguments pour 'print' : 1 attendu(s), 0 reçu(s)
+tests/errors/floats.azr:26:16: erreur E0120 : ce nom est déjà celui d'une fonction : 'float'

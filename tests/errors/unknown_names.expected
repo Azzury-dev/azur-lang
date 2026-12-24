@@ -1,5 +1,5 @@
 tests/errors/unknown_names.azr:16:15: erreur E0103 : type inconnu : 'itn'
-tests/errors/unknown_names.azr:16:23: erreur E0103 : type inconnu : 'float'
+tests/errors/unknown_names.azr:16:23: erreur E0103 : type inconnu : 'flaot', essaie 'float'
 tests/errors/unknown_names.azr:16:31: erreur E0103 : type inconnu : 'boool', essaie 'bool'
 tests/errors/unknown_names.azr:3:9: erreur E0101 : variable inconnue : 'scroe', essaie 'score'
 tests/errors/unknown_names.azr:4:3: erreur E0102 : fonction inconnue : 'pritn', essaie 'print'

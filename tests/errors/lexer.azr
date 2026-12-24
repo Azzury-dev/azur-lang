@@ -5,4 +5,6 @@ function main()
   local c = 12abc
   local d = 9223372036854775808
   local e = 7 / 2
+  local f = 1e999
+  local g = 1.
 end

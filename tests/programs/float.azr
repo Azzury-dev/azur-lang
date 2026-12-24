@@ -1,0 +1,50 @@
+function average(a: float, b: float): float
+  return (a + b) / 2.0
+end
+
+function main()
+  print(3.0)
+  print(3.14)
+  print(0.1 + 0.2)
+  print(-0.5)
+  print(-0.0)
+  print(1e20)
+  print(1.5e-7)
+  print(100000.0)
+  print(9007199254740993.0)
+  print(1.7976931348623157e308)
+  print(5e-324)
+
+  -- / donne toujours un float.
+  print(7 / 2)
+  print(6 / 2)
+  print(-7 / 2)
+  print(1.0 / 4.0)
+  print(average(1.0, 2.0))
+  print(1.0 - 2.5 * 2.0)
+
+  -- Division par zéro : pas d'erreur, comme en Lua.
+  print(1 / 0)
+  print(-1.0 / 0.0)
+  local nan = 0.0 / 0.0
+  print(nan)
+  print(-nan)
+  print(nan == nan)
+  print(nan ~= nan)
+  print(nan < 1.0)
+  print(not (nan < 1.0))
+  print(nan >= 1.0)
+
+  print(1.5 < 2.5)
+  print(2.5 <= 2.5)
+  print(1.5 > 2.5)
+  print(0.0 == -0.0)
+
+  -- Conversions.
+  print(int(3.99))
+  print(int(-3.99))
+  print(int(-9223372036854775808.0))
+  print(float(3))
+  print(float(9223372036854775807))
+  print(int(float(7)) // 2)
+end

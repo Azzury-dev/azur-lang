@@ -298,7 +298,6 @@ Chaque version doit compiler de vrais programmes avant de passer à la suivante.
 - **Dépassement d’un `int`** : le programme s’arrête toujours avec l’erreur E0201. Cela concerne `+ - *`, le moins unaire, et le plus petit `int` divisé par `-1`. Le cas de `--release` sera décidé après la v0.
 - **Logique** : `and`, `or` et `not` n’acceptent que des `bool` et donnent un `bool`. `and` et `or` n’évaluent la partie droite que si nécessaire.
 - **Reste `%`** : il a le signe du diviseur, comme en Lua. `-7 % 2` donne `1`, `7 % -2` donne `-1`. On a toujours `a == a // b * b + a % b`, sauf si `a // b` dépasse : le plus petit `int` `% -1` donne `0`, sans erreur.
-- **Division `/`** : refusée avec une erreur dédiée, car elle donne un `float` (v0.1).
 - **Commentaires** : `--` jusqu’à la fin de la ligne. Il n’y a pas de commentaire sur plusieurs lignes.
 - **Noms** : lettres ASCII, chiffres et `_`, sans commencer par un chiffre.
 - **Entiers écrits dans le code** : en décimal, de `0` à `9223372036854775807`. Le signe moins est un opérateur à part.
@@ -319,6 +318,13 @@ Chaque version doit compiler de vrais programmes avant de passer à la suivante.
 - **Compteur** : il n’existe que dans la boucle et ne peut pas être modifié.
 - **`break`** : quitte la boucle `for` ou `while` la plus proche. Toujours en dernier dans son bloc, et interdit hors d’une boucle.
 - **Mots-clés ajoutés** : `for` et `break`.
+- **`float`** : 64 bits, écrit `3.14`, `1e9` ou `1.5e-3`. Il faut un chiffre de chaque côté du point : ni `1.` ni `.5`. Un nombre trop grand est une erreur de compilation.
+- **Opérations** : `+ - * /`, le moins unaire et les comparaisons acceptent deux `int` ou deux `float`, jamais un mélange. `//` et `%` restent réservés aux `int`.
+- **`/`** : donne toujours un `float`, même avec deux `int` : `6 / 2` donne `3.0`. Diviser par zéro donne `inf`, `-inf` ou `nan`, sans erreur, comme en Lua.
+- **Conversions** : `float(n)` prend un `int`. `int(x)` prend un `float` et coupe vers zéro : `int(-3.9)` donne `-3`. S’il ne tient pas dans un `int`, le programme s’arrête avec l’erreur E0205.
+- **NaN** : toute comparaison avec NaN est fausse, sauf `~=`. `not (a < b)` n’équivaut donc pas à `a >= b` pour des `float`.
+- **`print`** : un seul argument, `int`, `float` ou `bool`. Un `float` est affiché avec assez de chiffres pour être relu sans perte, et toujours avec un point ou un exposant : `3.0`, `1e+20`.
+- **Noms réservés** : `print`, `int` et `float` ne peuvent nommer ni fonction ni variable.
 
 ### Test comparatif à la v0.2
 

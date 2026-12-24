@@ -46,6 +46,7 @@ static bool read_stream(FILE *stream, Source *source) {
             return false;
         }
         if (source->length < capacity) {
+            source->text[source->length] = '\0'; // Exigé par le lexer.
             return true;
         }
 

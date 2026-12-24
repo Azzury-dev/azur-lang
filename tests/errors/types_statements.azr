@@ -8,9 +8,12 @@ function main()
   end
   while n + 1 do
   end
-  print(b)
+  number(b)
 end
 
 function truth(): bool
   return 1
+end
+
+function number(n: int)
 end

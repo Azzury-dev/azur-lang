@@ -16,6 +16,7 @@ typedef enum {
 
     TOKEN_IDENTIFIER,
     TOKEN_INTEGER,
+    TOKEN_FLOAT,
 
     // Mots-clés
     TOKEN_AND,
@@ -40,6 +41,7 @@ typedef enum {
     TOKEN_PLUS,
     TOKEN_MINUS,
     TOKEN_STAR,
+    TOKEN_SLASH,
     TOKEN_SLASH_SLASH,
     TOKEN_PERCENT,
     TOKEN_EQUAL_EQUAL,
@@ -66,6 +68,7 @@ typedef struct {
     int line;             // À partir de 1.
     int column;           // À partir de 1, en caractères et non en octets.
     int64_t int_value;    // Seulement pour TOKEN_INTEGER.
+    double float_value;   // Seulement pour TOKEN_FLOAT.
     DiagnosticKind error; // Seulement pour TOKEN_ERROR.
 } Token;
 
@@ -77,6 +80,7 @@ typedef struct {
     int column;
 } Lexer;
 
+// source doit être suivi d'un '\0', non compté dans length.
 Lexer lexer_create(const char *source, size_t length);
 
 // Après un TOKEN_ERROR, on peut continuer d'appeler lexer_next : cela permet

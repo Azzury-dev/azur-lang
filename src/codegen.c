@@ -26,16 +26,20 @@ typedef struct {
     LLVMModuleRef module; // Tout le code du programme.
     LLVMBuilderRef builder;
     LLVMTypeRef int_type;
+    LLVMTypeRef float_type;
     LLVMTypeRef bool_type;
     LLVMTypeRef nothing_type;
     LLVMValueRef function;  // Fonction en cours de traduction.
     LLVMBasicBlockRef loop_end; // Où va un break. NULL hors d'une boucle.
     LLVMValueRef file_name; // Pour les erreurs à l'exécution.
     // Fonctions de runtime.c.
-    LLVMValueRef print;
+    LLVMValueRef print_int;
+    LLVMValueRef print_float;
+    LLVMValueRef print_bool;
     LLVMValueRef overflow_error;
     LLVMValueRef division_error;
     LLVMValueRef step_error;
+    LLVMValueRef conversion_error;
 } Codegen;
 
 // --- Outils ---
@@ -44,6 +48,8 @@ static LLVMTypeRef llvm_type(const Codegen *codegen, Type type) {
     switch (type) {
     case TYPE_INT:
         return codegen->int_type;
+    case TYPE_FLOAT:
+        return codegen->float_type;
     case TYPE_BOOL:
         return codegen->bool_type;
     case TYPE_NOTHING:
@@ -111,8 +117,7 @@ static LLVMValueRef find_function(const Codegen *codegen, Token name) {
     char *full_name = binary_name(name);
     LLVMValueRef function = LLVMGetNamedFunction(codegen->module, full_name);
     free(full_name);
-    // Le vérificateur a déjà refusé les noms inconnus : il ne reste que print.
-    return function != NULL ? function : codegen->print;
+    return function;
 }
 
 // --- Erreurs à l'exécution ---
@@ -228,6 +233,26 @@ static LLVMValueRef floor_remainder(Codegen *codegen, LLVMValueRef left,
     return LLVMBuildSelect(builder, must_correct, corrected, remainder, "floor");
 }
 
+static LLVMValueRef int_to_float(Codegen *codegen, LLVMValueRef value) {
+    return LLVMBuildSIToFP(codegen->builder, value, codegen->float_type, "float");
+}
+
+// Coupe vers zéro. Une valeur trop grande ou NaN arrête le programme : le résultat
+// du processeur serait n'importe quoi.
+static LLVMValueRef float_to_int(Codegen *codegen, LLVMValueRef value, Token token) {
+    LLVMBuilderRef builder = codegen->builder;
+    // -2^63 est le plus petit int. 2^63 est juste au-dessus du plus grand, qui n'a
+    // pas d'écriture exacte en float.
+    LLVMValueRef lowest = LLVMConstReal(codegen->float_type, -0x1p63);
+    LLVMValueRef above = LLVMConstReal(codegen->float_type, 0x1p63);
+    LLVMValueRef high_enough = LLVMBuildFCmp(builder, LLVMRealOGE, value, lowest, "high_enough");
+    LLVMValueRef low_enough = LLVMBuildFCmp(builder, LLVMRealOLT, value, above, "low_enough");
+    LLVMValueRef fits = LLVMBuildAnd(builder, high_enough, low_enough, "fits");
+    stop_if(codegen, LLVMBuildNot(builder, fits, "too_large"),
+            codegen->conversion_error, token);
+    return LLVMBuildFPToSI(builder, value, codegen->int_type, "int");
+}
+
 static LLVMValueRef compare(Codegen *codegen, LLVMIntPredicate predicate,
                             LLVMValueRef left, LLVMValueRef right) {
     return LLVMBuildICmp(codegen->builder, predicate, left, right, "comparison");
@@ -267,14 +292,46 @@ static LLVMValueRef generate_logic(Codegen *codegen, const Expression *binary) {
     return result;
 }
 
-static LLVMValueRef generate_binary(Codegen *codegen, const Expression *binary) {
-    Token token = binary->token;
-    if (token.kind == TOKEN_AND || token.kind == TOKEN_OR) {
-        return generate_logic(codegen, binary);
-    }
+static _Noreturn void stop_on_unknown_operator(Token token) {
+    // Un opérateur accepté par le vérificateur mais oublié ici.
+    diagnostic_report_tool(DIAG_INTERNAL, token_kind_name(token.kind));
+    exit(EXIT_FAILURE);
+}
 
-    LLVMValueRef left = generate_expression(codegen, binary->left);
-    LLVMValueRef right = generate_expression(codegen, binary->right);
+static LLVMValueRef generate_float_operation(Codegen *codegen, Token token,
+                                             LLVMValueRef left, LLVMValueRef right) {
+    LLVMBuilderRef builder = codegen->builder;
+    switch (token.kind) {
+    case TOKEN_PLUS:
+        return LLVMBuildFAdd(builder, left, right, "sum");
+    case TOKEN_MINUS:
+        return LLVMBuildFSub(builder, left, right, "difference");
+    case TOKEN_STAR:
+        return LLVMBuildFMul(builder, left, right, "product");
+    case TOKEN_SLASH:
+        return LLVMBuildFDiv(builder, left, right, "quotient");
+    // Avec NaN, toutes ces comparaisons sont fausses (O : « ordered »), sauf ~=
+    // qui est vraie (U : « unordered »).
+    case TOKEN_EQUAL_EQUAL:
+        return LLVMBuildFCmp(builder, LLVMRealOEQ, left, right, "comparison");
+    case TOKEN_NOT_EQUAL:
+        return LLVMBuildFCmp(builder, LLVMRealUNE, left, right, "comparison");
+    case TOKEN_LESS:
+        return LLVMBuildFCmp(builder, LLVMRealOLT, left, right, "comparison");
+    case TOKEN_LESS_EQUAL:
+        return LLVMBuildFCmp(builder, LLVMRealOLE, left, right, "comparison");
+    case TOKEN_GREATER:
+        return LLVMBuildFCmp(builder, LLVMRealOGT, left, right, "comparison");
+    case TOKEN_GREATER_EQUAL:
+        return LLVMBuildFCmp(builder, LLVMRealOGE, left, right, "comparison");
+    default:
+        stop_on_unknown_operator(token);
+    }
+}
+
+// Pour des int et des bool.
+static LLVMValueRef generate_int_operation(Codegen *codegen, Token token,
+                                           LLVMValueRef left, LLVMValueRef right) {
     switch (token.kind) {
     case TOKEN_PLUS:
         return checked_operation(codegen, "llvm.sadd.with.overflow", left, right, token);
@@ -282,6 +339,9 @@ static LLVMValueRef generate_binary(Codegen *codegen, const Expression *binary) 
         return checked_operation(codegen, "llvm.ssub.with.overflow", left, right, token);
     case TOKEN_STAR:
         return checked_operation(codegen, "llvm.smul.with.overflow", left, right, token);
+    case TOKEN_SLASH:
+        return LLVMBuildFDiv(codegen->builder, int_to_float(codegen, left),
+                             int_to_float(codegen, right), "quotient");
     case TOKEN_SLASH_SLASH:
         return floor_division(codegen, left, right, token);
     case TOKEN_PERCENT:
@@ -299,10 +359,22 @@ static LLVMValueRef generate_binary(Codegen *codegen, const Expression *binary) 
     case TOKEN_GREATER_EQUAL:
         return compare(codegen, LLVMIntSGE, left, right);
     default:
-        // Un opérateur accepté par le vérificateur mais oublié ici.
-        diagnostic_report_tool(DIAG_INTERNAL, token_kind_name(token.kind));
-        exit(EXIT_FAILURE);
+        stop_on_unknown_operator(token);
     }
+}
+
+static LLVMValueRef generate_binary(Codegen *codegen, const Expression *binary) {
+    Token token = binary->token;
+    if (token.kind == TOKEN_AND || token.kind == TOKEN_OR) {
+        return generate_logic(codegen, binary);
+    }
+
+    LLVMValueRef left = generate_expression(codegen, binary->left);
+    LLVMValueRef right = generate_expression(codegen, binary->right);
+    if (binary->left->type == TYPE_FLOAT) {
+        return generate_float_operation(codegen, token, left, right);
+    }
+    return generate_int_operation(codegen, token, left, right);
 }
 
 static LLVMValueRef generate_unary(Codegen *codegen, const Expression *unary) {
@@ -311,12 +383,41 @@ static LLVMValueRef generate_unary(Codegen *codegen, const Expression *unary) {
     if (unary->token.kind == TOKEN_NOT) {
         return LLVMBuildNot(codegen->builder, value, "not");
     }
+    if (unary->type == TYPE_FLOAT) {
+        return LLVMBuildFNeg(codegen->builder, value, "opposite");
+    }
     // -x est 0 - x, ce qui détecte aussi le dépassement du plus petit int.
     return checked_operation(codegen, "llvm.ssub.with.overflow",
                              int_constant(codegen, 0), value, unary->token);
 }
 
+static LLVMValueRef generate_print(Codegen *codegen, Type type, LLVMValueRef value) {
+    LLVMValueRef function = type == TYPE_FLOAT  ? codegen->print_float
+                            : type == TYPE_BOOL ? codegen->print_bool
+                                                : codegen->print_int;
+    return call_function(codegen, function, &value, 1);
+}
+
+static LLVMValueRef generate_builtin_call(Codegen *codegen, const Expression *call) {
+    LLVMValueRef value = generate_expression(codegen, call->arguments);
+    switch (call->builtin) {
+    case BUILTIN_PRINT:
+        return generate_print(codegen, call->arguments->type, value);
+    case BUILTIN_INT:
+        return float_to_int(codegen, value, call->token);
+    case BUILTIN_FLOAT:
+        return int_to_float(codegen, value);
+    case BUILTIN_NONE:
+        break;
+    }
+    return NULL;
+}
+
 static LLVMValueRef generate_call(Codegen *codegen, const Expression *call) {
+    if (call->builtin != BUILTIN_NONE) {
+        return generate_builtin_call(codegen, call);
+    }
+
     unsigned count = 0;
     for (const Expression *argument = call->arguments; argument != NULL;
          argument = argument->next) {
@@ -342,6 +443,8 @@ static LLVMValueRef generate_expression(Codegen *codegen, const Expression *expr
     switch (expression->kind) {
     case EXPRESSION_INTEGER:
         return int_constant(codegen, expression->token.int_value);
+    case EXPRESSION_FLOAT:
+        return LLVMConstReal(codegen->float_type, expression->token.float_value);
     case EXPRESSION_BOOLEAN:
         return LLVMConstInt(codegen->bool_type,
                             expression->token.kind == TOKEN_TRUE, false);
@@ -607,23 +710,35 @@ static void generate_function(Codegen *codegen, Function *function) {
 
 // --- Module ---
 
+static LLVMValueRef declare_runtime_function(Codegen *codegen, const char *name,
+                                             LLVMTypeRef result, LLVMTypeRef *parameters,
+                                             unsigned count) {
+    LLVMTypeRef type = LLVMFunctionType(result, parameters, count, false);
+    return LLVMAddFunction(codegen->module, name, type);
+}
+
+static LLVMValueRef declare_print(Codegen *codegen, const char *name, LLVMTypeRef type) {
+    return declare_runtime_function(codegen, name, codegen->nothing_type, &type, 1);
+}
+
+// Fonction d'arrêt : elle reçoit le fichier, la ligne et la colonne.
+static LLVMValueRef declare_error(Codegen *codegen, const char *name) {
+    LLVMTypeRef text_type = LLVMPointerTypeInContext(codegen->context, 0);
+    LLVMTypeRef parameters[] = {text_type, codegen->int_type, codegen->int_type};
+    return declare_runtime_function(codegen, name, codegen->nothing_type, parameters, 3);
+}
+
 // Ces déclarations doivent rester identiques à celles de runtime.c.
 static void declare_runtime(Codegen *codegen) {
-    LLVMTypeRef text_type = LLVMPointerTypeInContext(codegen->context, 0);
-    LLVMTypeRef print_parameters[] = {codegen->int_type};
-    LLVMTypeRef error_parameters[] = {text_type, codegen->int_type, codegen->int_type};
-    LLVMTypeRef print_type =
-        LLVMFunctionType(codegen->nothing_type, print_parameters, 1, false);
-    LLVMTypeRef error_type =
-        LLVMFunctionType(codegen->nothing_type, error_parameters, 3, false);
+    codegen->print_int = declare_print(codegen, "azur_rt_print_int", codegen->int_type);
+    codegen->print_float =
+        declare_print(codegen, "azur_rt_print_float", codegen->float_type);
+    codegen->print_bool = declare_print(codegen, "azur_rt_print_bool", codegen->bool_type);
 
-    codegen->print = LLVMAddFunction(codegen->module, "azur_rt_print", print_type);
-    codegen->overflow_error =
-        LLVMAddFunction(codegen->module, "azur_rt_overflow", error_type);
-    codegen->division_error =
-        LLVMAddFunction(codegen->module, "azur_rt_division_by_zero", error_type);
-    codegen->step_error =
-        LLVMAddFunction(codegen->module, "azur_rt_zero_step", error_type);
+    codegen->overflow_error = declare_error(codegen, "azur_rt_overflow");
+    codegen->division_error = declare_error(codegen, "azur_rt_division_by_zero");
+    codegen->step_error = declare_error(codegen, "azur_rt_zero_step");
+    codegen->conversion_error = declare_error(codegen, "azur_rt_conversion");
 }
 
 static void declare_file_name(Codegen *codegen, const char *file) {
@@ -664,6 +779,7 @@ static bool generate_module(Codegen *codegen, const char *file, Program *program
     codegen->module = LLVMModuleCreateWithNameInContext(file, codegen->context);
     codegen->builder = LLVMCreateBuilderInContext(codegen->context);
     codegen->int_type = LLVMInt64TypeInContext(codegen->context);
+    codegen->float_type = LLVMDoubleTypeInContext(codegen->context);
     codegen->bool_type = LLVMInt1TypeInContext(codegen->context);
     codegen->nothing_type = LLVMVoidTypeInContext(codegen->context);
     declare_runtime(codegen);

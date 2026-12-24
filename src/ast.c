@@ -101,6 +101,8 @@ const char *ast_type_name(Type type) {
     switch (type) {
     case TYPE_INT:
         return "int";
+    case TYPE_FLOAT:
+        return "float";
     case TYPE_BOOL:
         return "bool";
     case TYPE_NOTHING:
@@ -134,6 +136,7 @@ void ast_print_expression(const Expression *expression, FILE *output) {
         // La valeur comprise, et non le texte : 007 s'affiche 7.
         fprintf(output, "%" PRId64, expression->token.int_value);
         break;
+    case EXPRESSION_FLOAT:
     case EXPRESSION_BOOLEAN:
     case EXPRESSION_VARIABLE:
         print_token(expression->token, output);

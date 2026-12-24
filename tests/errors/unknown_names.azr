@@ -13,6 +13,6 @@ function main()
   print(inner)
 end
 
-function f(a: itn, b: float): boool
+function f(a: itn, b: flaot): boool
   return a == b
 end

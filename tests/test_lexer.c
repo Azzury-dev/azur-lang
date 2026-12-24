@@ -88,9 +88,9 @@ static int test_identifiers(void) {
 
 static int test_symbols(void) {
     int failures = check_kinds(
-        "+ - * // % == ~= < <= > >= = ( ) , :",
-        (TokenKind[]){TOKEN_PLUS, TOKEN_MINUS, TOKEN_STAR, TOKEN_SLASH_SLASH,
-                      TOKEN_PERCENT, TOKEN_EQUAL_EQUAL, TOKEN_NOT_EQUAL, TOKEN_LESS, TOKEN_LESS_EQUAL,
+        "+ - * / // % == ~= < <= > >= = ( ) , :",
+        (TokenKind[]){TOKEN_PLUS, TOKEN_MINUS, TOKEN_STAR, TOKEN_SLASH,
+                      TOKEN_SLASH_SLASH, TOKEN_PERCENT, TOKEN_EQUAL_EQUAL, TOKEN_NOT_EQUAL, TOKEN_LESS, TOKEN_LESS_EQUAL,
                       TOKEN_GREATER, TOKEN_GREATER_EQUAL, TOKEN_ASSIGN,
                       TOKEN_LEFT_PAREN, TOKEN_RIGHT_PAREN, TOKEN_COMMA, TOKEN_COLON,
                       TOKEN_END_OF_FILE});
@@ -121,12 +121,37 @@ static int test_integers(void) {
     return failures;
 }
 
+static int check_float(const char *source, double expected) {
+    Lexer lexer = lexer_create(source, strlen(source));
+    Token token = lexer_next(&lexer);
+
+    if (token.kind != TOKEN_FLOAT || token.float_value != expected ||
+        token.length != strlen(source)) {
+        return fail(source, "ce float", token_kind_name(token.kind));
+    }
+    return 0;
+}
+
+static int test_floats(void) {
+    int failures = 0;
+    failures += check_float("3.14", 3.14);
+    failures += check_float("0.5", 0.5);
+    failures += check_float("1e9", 1e9);
+    failures += check_float("1E+3", 1000.0);
+    failures += check_float("2.5e-3", 0.0025);
+    return failures;
+}
+
 static int test_errors(void) {
     int failures = 0;
     failures += check_error("9223372036854775808", DIAG_INTEGER_TOO_LARGE, 19);
     failures += check_error("99999999999999999999999", DIAG_INTEGER_TOO_LARGE, 23);
     failures += check_error("12abc", DIAG_MALFORMED_NUMBER, 5);
-    failures += check_error("/ 2", DIAG_FLOAT_DIVISION, 1);
+    failures += check_error("1e999", DIAG_FLOAT_TOO_LARGE, 5);
+    failures += check_error("1.", DIAG_MALFORMED_NUMBER, 2);
+    failures += check_error("1e", DIAG_MALFORMED_NUMBER, 2);
+    failures += check_error("1.5.2", DIAG_MALFORMED_NUMBER, 5);
+    failures += check_error("2.5x", DIAG_MALFORMED_NUMBER, 4);
     failures += check_error("~", DIAG_UNEXPECTED_CHARACTER, 1);
     failures += check_error("@", DIAG_UNEXPECTED_CHARACTER, 1);
     failures += check_error("é", DIAG_UNEXPECTED_CHARACTER, 2);
@@ -174,6 +199,7 @@ int main(void) {
     failures += test_symbols();
     failures += test_spaces_and_comments();
     failures += test_integers();
+    failures += test_floats();
     failures += test_errors();
     failures += test_null_byte();
     failures += test_positions();

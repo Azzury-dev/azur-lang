@@ -19,6 +19,7 @@ function priorities(a: bool, b: bool, c: bool, x: int)
   p(1 - 2 - 3)
   p(8 // 4 * 2)
   p(8 % 5 * 2)
+  p(1.5 / 2 * x)
   p(8 * 5 % 2)
   p(a == b ~= c)
 

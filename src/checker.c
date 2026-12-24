@@ -16,7 +16,7 @@
 
 typedef struct {
     Diagnostics *diagnostics;
-    Function *functions;  // print, puis les fonctions du programme.
+    Function *functions;  // Fonctions du programme.
     Function *function;   // Fonction dont on vérifie le corps.
     Variable *variables;  // Variables visibles, la plus récente en premier.
     int block_depth;
@@ -29,11 +29,6 @@ static SourcePosition error_at(const Checker *checker, Token token) {
 
 static bool same_name(Token a, Token b) {
     return a.length == b.length && memcmp(a.start, b.start, a.length) == 0;
-}
-
-static bool is_named(Token token, const char *name) {
-    return token.length == strlen(name) &&
-           memcmp(token.start, name, token.length) == 0;
 }
 
 // --- Suggestions ---
@@ -96,6 +91,27 @@ static void consider_name(Suggestion *suggestion, Token candidate) {
 
 // --- Recherche ---
 
+typedef struct {
+    Token name;
+    Builtin builtin;
+} BuiltinName;
+
+static const BuiltinName builtin_names[] = {
+    {{.start = "print", .length = 5}, BUILTIN_PRINT},
+    {{.start = "int", .length = 3}, BUILTIN_INT},
+    {{.start = "float", .length = 5}, BUILTIN_FLOAT},
+};
+static const size_t builtin_count = sizeof(builtin_names) / sizeof(builtin_names[0]);
+
+static Builtin find_builtin(Token name) {
+    for (size_t i = 0; i < builtin_count; i++) {
+        if (same_name(builtin_names[i].name, name)) {
+            return builtin_names[i].builtin;
+        }
+    }
+    return BUILTIN_NONE;
+}
+
 static Function *find_function(const Checker *checker, Token name) {
     for (Function *function = checker->functions; function != NULL;
          function = function->next) {
@@ -150,7 +166,7 @@ static void declare_variable(Checker *checker, Variable *variable, Token name,
 // À appeler pour chaque local et chaque paramètre : un nom désigne soit une
 // variable, soit une fonction, jamais les deux.
 static void check_variable_name(Checker *checker, Token name) {
-    if (find_function(checker, name) != NULL) {
+    if (find_function(checker, name) != NULL || find_builtin(name) != BUILTIN_NONE) {
         diagnostic_report_source(error_at(checker, name), DIAG_NAME_OF_FUNCTION,
                                  token_text(name));
     }
@@ -176,6 +192,7 @@ static Type resolve_type(Checker *checker, Token name) {
         Type type;
     } known_types[] = {
         {{.start = "int", .length = 3}, TYPE_INT},
+        {{.start = "float", .length = 5}, TYPE_FLOAT},
         {{.start = "bool", .length = 4}, TYPE_BOOL},
     };
     Suggestion suggestion = start_suggestion(name);
@@ -218,39 +235,72 @@ static void report_unknown_function(Checker *checker, Token name) {
          function = function->next) {
         consider_name(&suggestion, function->name);
     }
+    for (size_t i = 0; i < builtin_count; i++) {
+        consider_name(&suggestion, builtin_names[i].name);
+    }
     diagnostic_report_unknown(error_at(checker, name), DIAG_UNKNOWN_FUNCTION,
                               token_text(name), token_text(suggestion.best));
 }
 
+// Renvoie false si l'appel n'a pas expected arguments. Inutile alors de comparer
+// les types : on ne sait pas quel argument manque.
+static bool expect_argument_count(Checker *checker, const Expression *call,
+                                  int expected) {
+    int count = 0;
+    for (const Expression *argument = call->arguments; argument != NULL;
+         argument = argument->next) {
+        count++;
+    }
+    if (count != expected) {
+        diagnostic_report_argument_count(error_at(checker, call->token),
+                                         token_text(call->token), expected, count);
+        return false;
+    }
+    return true;
+}
+
 static void check_arguments(Checker *checker, const Expression *call,
                             const Function *function) {
-    const Expression *argument = call->arguments;
-    const Parameter *parameter = function->parameters;
-    int argument_count = 0;
     int parameter_count = 0;
-
-    for (; argument != NULL; argument = argument->next) {
-        argument_count++;
-    }
-    for (; parameter != NULL; parameter = parameter->next) {
+    for (const Parameter *parameter = function->parameters; parameter != NULL;
+         parameter = parameter->next) {
         parameter_count++;
     }
-    if (argument_count != parameter_count) {
-        // Inutile de comparer les types : on ne sait pas lequel manque.
-        diagnostic_report_argument_count(error_at(checker, call->token),
-                                         token_text(call->token),
-                                         parameter_count, argument_count);
+    if (!expect_argument_count(checker, call, parameter_count)) {
         return;
     }
 
-    argument = call->arguments;
-    parameter = function->parameters;
+    const Expression *argument = call->arguments;
+    const Parameter *parameter = function->parameters;
     while (argument != NULL) {
         expect_type(checker, argument, parameter->variable.type,
                     DIAG_WRONG_ARGUMENT, call->token);
         argument = argument->next;
         parameter = parameter->next;
     }
+}
+
+// Les fonctions fournies ont toutes un seul argument.
+static Type check_builtin_call(Checker *checker, const Expression *call) {
+    bool valid = expect_argument_count(checker, call, 1);
+    const Expression *argument = call->arguments;
+
+    switch (call->builtin) {
+    case BUILTIN_INT:
+        if (valid) {
+            expect_type(checker, argument, TYPE_FLOAT, DIAG_WRONG_ARGUMENT, call->token);
+        }
+        return TYPE_INT;
+    case BUILTIN_FLOAT:
+        if (valid) {
+            expect_type(checker, argument, TYPE_INT, DIAG_WRONG_ARGUMENT, call->token);
+        }
+        return TYPE_FLOAT;
+    case BUILTIN_PRINT: // Accepte tous les types.
+    case BUILTIN_NONE:
+        break;
+    }
+    return TYPE_NOTHING;
 }
 
 // Peut renvoyer TYPE_NOTHING : c'est permis quand l'appel sert d'instruction.
@@ -260,6 +310,11 @@ static Type check_call(Checker *checker, Expression *call) {
         check_value(checker, argument);
     }
 
+    call->builtin = find_builtin(call->token);
+    if (call->builtin != BUILTIN_NONE) {
+        call->type = check_builtin_call(checker, call);
+        return call->type;
+    }
     const Function *function = find_function(checker, call->token);
     if (function == NULL) {
         report_unknown_function(checker, call->token);
@@ -274,8 +329,14 @@ static Type check_call(Checker *checker, Expression *call) {
 // --- Expressions ---
 // Les fonctions *_result supposent les opérandes déjà analysés.
 
+// Type attendu par une opération sur des nombres : float si type l'est, sinon int.
+static Type number_type(Type type) {
+    return type == TYPE_FLOAT ? TYPE_FLOAT : TYPE_INT;
+}
+
 static Type unary_result(Checker *checker, const Expression *unary) {
-    Type type = unary->token.kind == TOKEN_NOT ? TYPE_BOOL : TYPE_INT;
+    Type type = unary->token.kind == TOKEN_NOT ? TYPE_BOOL
+                                               : number_type(unary->right->type);
     bool valid = expect_type(checker, unary->right, type, DIAG_WRONG_OPERAND,
                              unary->token);
     return valid ? type : TYPE_UNKNOWN;
@@ -293,10 +354,17 @@ static Type expect_operands(Checker *checker, const Expression *binary,
 }
 
 static Type binary_result(Checker *checker, const Expression *binary) {
+    // Le côté gauche décide du type attendu, sauf s'il n'est pas un nombre.
+    bool left_is_number = binary->left->type == TYPE_INT || binary->left->type == TYPE_FLOAT;
+    Type number = number_type(left_is_number ? binary->left->type : binary->right->type);
+
     switch (binary->token.kind) {
     case TOKEN_PLUS:
     case TOKEN_MINUS:
     case TOKEN_STAR:
+        return expect_operands(checker, binary, number, number);
+    case TOKEN_SLASH:
+        return expect_operands(checker, binary, number, TYPE_FLOAT);
     case TOKEN_SLASH_SLASH:
     case TOKEN_PERCENT:
         return expect_operands(checker, binary, TYPE_INT, TYPE_INT);
@@ -304,7 +372,7 @@ static Type binary_result(Checker *checker, const Expression *binary) {
     case TOKEN_LESS_EQUAL:
     case TOKEN_GREATER:
     case TOKEN_GREATER_EQUAL:
-        return expect_operands(checker, binary, TYPE_INT, TYPE_BOOL);
+        return expect_operands(checker, binary, number, TYPE_BOOL);
     case TOKEN_AND:
     case TOKEN_OR:
         return expect_operands(checker, binary, TYPE_BOOL, TYPE_BOOL);
@@ -330,7 +398,7 @@ static TokenKind opposite_comparison(TokenKind kind) {
     }
 }
 
-// not a == b se lit (not a) == b. Avec des int, l'auteur voulait sûrement nier
+// not a == b se lit (not a) == b. Avec des nombres, l'auteur voulait sûrement nier
 // la comparaison : on le lui dit, plutôt que « bool attendu ».
 static Type check_comparison_after_not(Checker *checker, Expression *binary) {
     Expression *negation = binary->left;
@@ -338,11 +406,19 @@ static Type check_comparison_after_not(Checker *checker, Expression *binary) {
     Type left_type = check_value(checker, left);
     Type right_type = check_value(checker, binary->right);
 
-    if (left_type == TYPE_INT && right_type == TYPE_INT) {
-        TokenKind opposite = opposite_comparison(binary->token.kind);
+    bool are_numbers = left_type == TYPE_INT || left_type == TYPE_FLOAT;
+    if (left_type == right_type && are_numbers) {
+        TokenKind comparison = binary->token.kind;
+        const char *opposite = token_kind_name(opposite_comparison(comparison));
+        // Avec NaN, toute comparaison d'ordre est fausse : not (a < b) est vrai mais
+        // a >= b ne l'est pas. Seuls == et ~= restent contraires pour des float.
+        if (left_type == TYPE_FLOAT && comparison != TOKEN_EQUAL_EQUAL &&
+            comparison != TOKEN_NOT_EQUAL) {
+            opposite = NULL;
+        }
         diagnostic_report_misplaced_not(error_at(checker, negation->token), left,
-                                        token_kind_name(binary->token.kind),
-                                        token_kind_name(opposite), binary->right);
+                                        token_kind_name(comparison), opposite,
+                                        binary->right);
         return TYPE_UNKNOWN;
     }
     negation->type = unary_result(checker, negation);
@@ -378,6 +454,9 @@ static Type check_value(Checker *checker, Expression *expression) {
     switch (expression->kind) {
     case EXPRESSION_INTEGER:
         type = TYPE_INT;
+        break;
+    case EXPRESSION_FLOAT:
+        type = TYPE_FLOAT;
         break;
     case EXPRESSION_BOOLEAN:
         type = TYPE_BOOL;
@@ -563,7 +642,7 @@ static bool always_returns(const Statement *statement) {
 static void check_function_name(Checker *checker, const Function *function) {
     const Function *first = find_function(checker, function->name);
 
-    if (is_named(function->name, "print")) {
+    if (find_builtin(function->name) != BUILTIN_NONE) {
         diagnostic_report_source(error_at(checker, function->name),
                                  DIAG_REDEFINED_BUILTIN, token_text(function->name));
     } else if (first != function) {
@@ -626,16 +705,7 @@ static void check_body(Checker *checker, Function *function) {
 }
 
 bool checker_check(Diagnostics *diagnostics, Program *program) {
-    // print est décrite comme une fonction ordinaire, placée devant les autres :
-    // ses appels suivent alors les mêmes règles.
-    Parameter print_parameter = {.variable = {.type = TYPE_INT}};
-    Function print = {
-        .name = {.start = "print", .length = 5},
-        .parameters = &print_parameter,
-        .return_type = TYPE_NOTHING,
-        .next = program->functions,
-    };
-    Checker checker = {.diagnostics = diagnostics, .functions = &print};
+    Checker checker = {.diagnostics = diagnostics, .functions = program->functions};
 
     for (Function *function = program->functions; function != NULL;
          function = function->next) {

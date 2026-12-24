@@ -29,7 +29,8 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_UNEXPECTED_CHARACTER] = {"E0001", "caractère inattendu"},
     [DIAG_INTEGER_TOO_LARGE] = {"E0002", "entier trop grand (maximum 9223372036854775807)"},
     [DIAG_MALFORMED_NUMBER] = {"E0003", "nombre mal écrit"},
-    [DIAG_FLOAT_DIVISION] = {"E0004", "division float pas encore disponible, utilise // pour une division entière"},
+    // E0004 a servi pendant la v0 : ne pas le réutiliser.
+    [DIAG_FLOAT_TOO_LARGE] = {"E0005", "nombre trop grand pour un float"},
     // Ceux du parser sont suivis de « avant ... » : voir finish_syntax_report.
     [DIAG_EXPECTED_SYMBOL] = {"E0010", ""}, // Le message commence par le symbole.
     [DIAG_EXPECTED_NAME] = {"E0011", "nom attendu"},
@@ -324,8 +325,10 @@ void diagnostic_report_misplaced_not(SourcePosition position,
     fflush(report.stream);
     size_t end = report.length;
 
-    fputs(" ou ", report.stream);
-    print_comparison(report.stream, left, opposite, right);
+    if (opposite != NULL) {
+        fputs(" ou ", report.stream);
+        print_comparison(report.stream, left, opposite, right);
+    }
     close_message(&report);
     finish_report(&report, (SourceText){report.buffer + start, end - start});
 }

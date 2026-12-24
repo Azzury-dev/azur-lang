@@ -61,7 +61,8 @@ opération est entre parenthèses : `1 + 2 * 3` s'affiche `(1 + (2 * 3))`. Un
 - Deux passages : les signatures de toutes les fonctions, puis leurs corps. Une
   fonction peut donc être appelée avant sa définition. Les erreurs de signature
   sortent en premier.
-- `print` est décrite comme une fonction ordinaire dans `checker_check`.
+- `print`, `int` et `float` sont dans `builtin_names`, et leurs règles dans
+  `check_builtin_call`. Le générateur les traduit dans `generate_builtin_call`.
 - Ce qui est fautif reçoit `TYPE_UNKNOWN`, que toutes les règles acceptent en
   silence. C'est ce qui évite les erreurs en cascade : une nouvelle règle doit
   passer par `expect_type`, ou ignorer `TYPE_UNKNOWN` elle-même.
@@ -81,6 +82,8 @@ sur un petit programme en lisant `codegen.c`.
   à chaque tour ferait déborder `i` quand la fin est le plus grand `int`.
 - `stop_if` ajoute un contrôle : si la condition est vraie, le programme appelle
   une fonction de `runtime.c` qui affiche l'erreur et s'arrête.
+- `generate_binary` choisit entre `generate_float_operation` et
+  `generate_int_operation` selon le type du côté gauche.
 - Une fonction Azur `f` s'appelle `azur_fn_f` dans l'exécutable, et celles du
   runtime `azur_rt_...`. Aucun nom ne peut donc gêner ceux du C.
 - Une « erreur interne du compilateur » (E0904) est une faute de `codegen.c`, pas
@@ -176,7 +179,8 @@ la fonction `diagnostic_report_...` dont la forme convient.
 7. `checker.c` : ajoute un `case` dans `binary_result`, à côté des opérateurs qui
    ont les mêmes types. Pour un opérateur unaire, complète `unary_result`.
 8. `tests/errors/types_operands.azr` et `.expected` : ajoute un mauvais type.
-9. `codegen.c` : ajoute un `case` dans `generate_binary` (ou `generate_unary`).
+9. `codegen.c` : ajoute un `case` dans `generate_int_operation`,
+   `generate_float_operation` ou `generate_unary`.
    Sans lui, la compilation s'arrête avec E0904.
 10. `tests/programs/` : ajoute un programme qui l'utilise, erreurs comprises.
 
@@ -191,7 +195,7 @@ opérateur, avec `git grep TOKEN_PERCENT` pour retrouver chaque endroit du code.
 | `src/lexer.c` | une ligne dans `token_names`, un `case '%'` dans `scan_symbol` |
 | `src/parser.c` | un `case` dans `binary_precedence`, avec `*` et `//` |
 | `src/checker.c` | un `case` dans `binary_result`, avec les autres calculs sur `int` |
-| `src/codegen.c` | un `case` dans `generate_binary`, qui appelle `floor_remainder` |
+| `src/codegen.c` | un `case` dans `generate_int_operation`, qui appelle `floor_remainder` |
 | `tests/test_lexer.c` | le symbole et son jeton dans `test_symbols` |
 | `tests/trees/priorities` | `1 + x % 2`, `-x % 2`, `8 % 5 * 2`, `8 * 5 % 2` |
 | `tests/errors/types_operands` | `n % b`, avec `b` de type `bool` |

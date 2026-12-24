@@ -5,5 +5,5 @@ tests/errors/types_statements.azr:5:7: erreur E0111 : mauvais type pour la varia
 tests/errors/types_statements.azr:6:6: erreur E0110 : mauvais type pour la condition de 'if' : bool attendu, int reçu
 tests/errors/types_statements.azr:7:10: erreur E0110 : mauvais type pour la condition de 'elseif' : bool attendu, int reçu
 tests/errors/types_statements.azr:9:11: erreur E0110 : mauvais type pour la condition de 'while' : bool attendu, int reçu
-tests/errors/types_statements.azr:11:9: erreur E0112 : mauvais type pour un argument de 'print' : int attendu, bool reçu
+tests/errors/types_statements.azr:11:10: erreur E0112 : mauvais type pour un argument de 'number' : int attendu, bool reçu
 tests/errors/types_statements.azr:15:10: erreur E0113 : mauvais type pour la valeur renvoyée par 'truth' : bool attendu, int reçu

@@ -7,7 +7,9 @@
 
 #include "lexer.h"
 
+#include <math.h>
 #include <stdbool.h>
+#include <stdlib.h>
 #include <string.h>
 
 typedef struct {
@@ -32,6 +34,7 @@ static const char *const token_names[TOKEN_KIND_COUNT] = {
     [TOKEN_ERROR] = "error",
     [TOKEN_IDENTIFIER] = "identifier",
     [TOKEN_INTEGER] = "integer",
+    [TOKEN_FLOAT] = "float",
     [TOKEN_AND] = "and",
     [TOKEN_BREAK] = "break",
     [TOKEN_DO] = "do",
@@ -52,6 +55,7 @@ static const char *const token_names[TOKEN_KIND_COUNT] = {
     [TOKEN_PLUS] = "+",
     [TOKEN_MINUS] = "-",
     [TOKEN_STAR] = "*",
+    [TOKEN_SLASH] = "/",
     [TOKEN_SLASH_SLASH] = "//",
     [TOKEN_PERCENT] = "%",
     [TOKEN_EQUAL_EQUAL] = "==",
@@ -217,34 +221,67 @@ static Token scan_name(Lexer *lexer, Token token) {
     return finish_token(lexer, token, find_name_kind(token.start, length));
 }
 
-static Token scan_integer(Lexer *lexer, Token token) {
-    int64_t value = 0;
-    bool too_large = false;
-
+static void skip_digits(Lexer *lexer) {
     while (is_digit(peek(lexer, 0))) {
-        int digit = *lexer->current - '0';
+        advance(lexer);
+    }
+}
+
+static Token finish_integer(const Lexer *lexer, Token token) {
+    int64_t value = 0;
+
+    for (const char *c = token.start; c < lexer->current; c++) {
+        int digit = *c - '0';
         // On teste avant de calculer : en C, dépasser un entier signé
         // est un comportement indéfini.
         if (value > (INT64_MAX - digit) / 10) {
-            too_large = true;
-        } else {
-            value = value * 10 + digit;
+            return finish_error(lexer, token, DIAG_INTEGER_TOO_LARGE);
         }
+        value = value * 10 + digit;
+    }
+    token.int_value = value;
+    return finish_token(lexer, token, TOKEN_INTEGER);
+}
+
+static Token finish_float(const Lexer *lexer, Token token) {
+    // strtod s'arrête seul après le nombre, dont la forme est déjà vérifiée.
+    token.float_value = strtod(token.start, NULL);
+    if (isinf(token.float_value)) {
+        return finish_error(lexer, token, DIAG_FLOAT_TOO_LARGE);
+    }
+    return finish_token(lexer, token, TOKEN_FLOAT);
+}
+
+// entier : 42 ; float : 3.14, 1e9, 1.5e-3
+static Token scan_number(Lexer *lexer, Token token) {
+    bool is_float = false;
+    skip_digits(lexer);
+
+    if (peek(lexer, 0) == '.' && is_digit(peek(lexer, 1))) {
+        is_float = true;
         advance(lexer);
+        skip_digits(lexer);
+    }
+    if (peek(lexer, 0) == 'e' || peek(lexer, 0) == 'E') {
+        size_t sign = peek(lexer, 1) == '+' || peek(lexer, 1) == '-' ? 1 : 0;
+        if (is_digit(peek(lexer, 1 + sign))) {
+            is_float = true;
+            advance(lexer); // Le e, puis le signe ou le premier chiffre.
+            advance(lexer);
+            skip_digits(lexer);
+        }
     }
 
-    // « 12abc » est une faute de frappe, pas un nombre suivi d'un nom.
-    if (is_name_start(peek(lexer, 0))) {
-        while (is_name_part(peek(lexer, 0))) {
+    // « 12abc », « 1e » ou « 1. » : une faute de frappe, pas un nombre suivi
+    // d'autre chose. « 1..2 » est accepté : .. est un opérateur.
+    bool lonely_point = peek(lexer, 0) == '.' && peek(lexer, 1) != '.';
+    if (is_name_start(peek(lexer, 0)) || lonely_point) {
+        while (is_name_part(peek(lexer, 0)) || peek(lexer, 0) == '.') {
             advance(lexer);
         }
         return finish_error(lexer, token, DIAG_MALFORMED_NUMBER);
     }
-    if (too_large) {
-        return finish_error(lexer, token, DIAG_INTEGER_TOO_LARGE);
-    }
-    token.int_value = value;
-    return finish_token(lexer, token, TOKEN_INTEGER);
+    return is_float ? finish_float(lexer, token) : finish_integer(lexer, token);
 }
 
 static Token scan_unexpected(Lexer *lexer, Token token) {
@@ -272,7 +309,7 @@ static Token scan_symbol(Lexer *lexer, Token token) {
         if (match(lexer, '/')) {
             return finish_token(lexer, token, TOKEN_SLASH_SLASH);
         }
-        return finish_error(lexer, token, DIAG_FLOAT_DIVISION);
+        return finish_token(lexer, token, TOKEN_SLASH);
     case '=':
         if (match(lexer, '=')) {
             return finish_token(lexer, token, TOKEN_EQUAL_EQUAL);
@@ -321,7 +358,7 @@ Token lexer_next(Lexer *lexer) {
         return scan_name(lexer, token);
     }
     if (is_digit(c)) {
-        return scan_integer(lexer, token);
+        return scan_number(lexer, token);
     }
     return scan_symbol(lexer, token);
 }

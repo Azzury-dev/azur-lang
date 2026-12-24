@@ -195,6 +195,7 @@ static int binary_precedence(TokenKind kind) {
     case TOKEN_MINUS:
         return 4;
     case TOKEN_STAR:
+    case TOKEN_SLASH:
     case TOKEN_SLASH_SLASH:
     case TOKEN_PERCENT:
         return 5;
@@ -225,7 +226,7 @@ static Expression *parse_call(Parser *parser, Token name) {
     return call;
 }
 
-// primaire = ENTIER | "true" | "false" | NOM | appel | "(" expression ")"
+// primaire = ENTIER | FLOAT | "true" | "false" | NOM | appel | "(" expression ")"
 // Renvoie NULL en cas d'erreur.
 static Expression *parse_primary(Parser *parser) {
     Token token = parser->current;
@@ -234,6 +235,9 @@ static Expression *parse_primary(Parser *parser) {
     case TOKEN_INTEGER:
         advance(parser);
         return ast_new_expression(EXPRESSION_INTEGER, token);
+    case TOKEN_FLOAT:
+        advance(parser);
+        return ast_new_expression(EXPRESSION_FLOAT, token);
     case TOKEN_TRUE:
     case TOKEN_FALSE:
         advance(parser);

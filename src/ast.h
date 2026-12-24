@@ -21,8 +21,17 @@ typedef enum {
     TYPE_UNKNOWN, // Pas encore vérifié, ou fautif et déjà signalé.
     TYPE_NOTHING, // Résultat d'une fonction sans type de retour.
     TYPE_INT,
+    TYPE_FLOAT,
     TYPE_BOOL,
 } Type;
+
+// Fonctions fournies par Azur.
+typedef enum {
+    BUILTIN_NONE,
+    BUILTIN_PRINT,
+    BUILTIN_INT,   // int(x) : conversion
+    BUILTIN_FLOAT, // float(n) : conversion
+} Builtin;
 
 // Une variable déclarée par un local ou un paramètre. Elle est rangée dans le
 // nœud qui la déclare, et toutes ses utilisations pointent vers elle.
@@ -44,6 +53,7 @@ struct Variable {
 
 typedef enum {
     EXPRESSION_INTEGER,  // token : l'entier, sa valeur est token.int_value
+    EXPRESSION_FLOAT,    // token : le nombre, sa valeur est token.float_value
     EXPRESSION_BOOLEAN,  // token : true ou false
     EXPRESSION_VARIABLE, // token : le nom
     EXPRESSION_UNARY,    // token : l'opérateur ; right
@@ -61,6 +71,7 @@ struct Expression {
     Expression *next; // Argument suivant du même appel.
     Type type;          // [checker]
     Variable *variable; // [checker] Pour EXPRESSION_VARIABLE.
+    Builtin builtin;    // [checker] Pour EXPRESSION_CALL.
     int height;       // Niveaux sous ce nœud, pour respecter AST_MAX_DEPTH.
 };
 

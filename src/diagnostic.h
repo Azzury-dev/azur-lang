@@ -13,7 +13,7 @@ typedef enum {
     DIAG_UNEXPECTED_CHARACTER,
     DIAG_INTEGER_TOO_LARGE,
     DIAG_MALFORMED_NUMBER,
-    DIAG_FLOAT_DIVISION,
+    DIAG_FLOAT_TOO_LARGE,
     DIAG_EXPECTED_SYMBOL,
     DIAG_EXPECTED_NAME,
     DIAG_EXPECTED_TYPE,
@@ -123,7 +123,8 @@ void diagnostic_report_type(SourcePosition position, DiagnosticKind kind,
 void diagnostic_report_argument_count(SourcePosition position, SourceText function,
                                       int expected, int actual);
 
-// not a == b, avec des int. opposite est la comparaison contraire : ~= ici.
+// not a == b, avec des nombres. opposite est la comparaison contraire, ~= ici, ou
+// NULL s'il n'y en a pas.
 void diagnostic_report_misplaced_not(SourcePosition position,
                                      const struct Expression *left,
                                      const char *comparison, const char *opposite,

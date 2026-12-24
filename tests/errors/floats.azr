@@ -1,0 +1,27 @@
+function main()
+  local x = 1.5
+  local n = 2
+  local r1 = x + n
+  local r2 = n * x
+  local r3 = x // 2.0
+  local r4 = x % 2.0
+  local r5 = n / x
+  local r6 = x < n
+  local r7 = x == n
+  local r8: float = 1
+  local r9 = int(n)
+  local r10 = float(x)
+  local r11 = float(true)
+  local r12 = int()
+  if not x == 1.5 then
+  end
+  if not x < 1.5 then
+  end
+  print()
+end
+
+function int(x: float)
+end
+
+function other(float: int)
+end
