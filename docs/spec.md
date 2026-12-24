@@ -334,7 +334,7 @@ La spécification suppose une réponse à chacun de ces points. Ils restent à c
 
 - [ ] Mémoire : comptage de références avec `weak` ?
 - [x] Dépassement d’un `int` : arrêt avec une erreur.
-- [ ] Dépassement d’un `int` en `--release` : même erreur, ou retour au minimum ?
+- [ ] Dépassement d’un `int` en `--release`. Proposition : `--release` garde ces vérifications, et une option séparée `--unchecked` les retire. Voir les mesures dans `docs/benchmarks.md`.
 - [ ] Entiers sur Roblox : un nombre Luau n’est exact que jusqu’à 2^53. Limiter `int` à cette plage dans le transpileur ?
 - [ ] Conversions entre `int` et `float` : toujours explicites ?
 - [ ] Méthodes : `function Joueur.soigner(self: Joueur, …)` comme seule écriture ?
