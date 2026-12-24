@@ -210,9 +210,11 @@ void ast_free_program(Program *program) {
         free_statements(module->globals);
         free(module->file);
         free(module->source);
+        free(module->package_folder);
         free(module);
     }
     types_free(&program->types);
+    free(program->project_folder);
 }
 
 // --- Printing ---

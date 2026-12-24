@@ -142,13 +142,23 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_FUNCTION_VALUE] = {"E0176", "only a function written in Azur is a value, write function(x: T) ... end around"},
     [DIAG_UNKNOWN_PARAMETER_TYPE] = {"E0177", "the type of this parameter cannot be guessed here, write it (name: type)"},
     [DIAG_FUNCTION_ASSIGNED] = {"E0178", "a local function cannot be replaced, declare it with local f = function(...)"},
+    [DIAG_PACKAGE_NOT_INSTALLED] = {"E0179", "package not installed, run azur install, or azur add if it is new"},
+    [DIAG_PACKAGE_MODIFIED] = {"E0180", "the files of this package were modified, delete its folder in pkg/ then run azur install"},
+    [DIAG_IMPORT_OUTSIDE] = {"E0181", "a package can only import its own files, std/ and pkg/"},
+    [DIAG_LIBRARY_NOT_DECLARED] = {"E0182", "this package uses a C library that is not in the c_libraries of its azur.toml"},
     [DIAG_USAGE] = {"E0901", "usage: azur COMMAND file.azr\n"
                    "  build   creates the executable (--release at the end: optimized, no contracts)\n"
                    "  run     compiles then runs (the rest is given to the program)\n"
                    "  check   checks without compiling (--json at the end: errors as JSON)\n"
                    "  fmt     formats the file, without changing the program\n"
                    "  --tree  prints the tree\n"
-                   "  --llvm  prints the LLVM code"},
+                   "  --llvm  prints the LLVM code\n"
+                   "For the packages, in the folder of the project:\n"
+                   "  azur init            creates azur.toml and main.azr\n"
+                   "  azur add ADDRESS     adds a package: user/repo, user/repo@1.2.0, ../folder\n"
+                   "  azur remove NAME     removes a package\n"
+                   "  azur install         installs what azur.toml asks for\n"
+                   "  azur update [NAME]   moves to the latest compatible versions"},
     [DIAG_CANNOT_READ_FILE] = {"E0902", "cannot read the file"},
     [DIAG_OUT_OF_MEMORY] = {"E0903", "out of memory"},
     [DIAG_INTERNAL] = {"E0904", "internal compiler error"},
@@ -156,6 +166,15 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_WRONG_EXTENSION] = {"E0906", "the file name must end with .azr"},
     [DIAG_LINKER_FAILED] = {"E0907", "the linker (cc) is missing or failed, no executable created"},
     [DIAG_CANNOT_RUN] = {"E0908", "cannot start the program"},
+    [DIAG_WRONG_PROJECT] = {"E0909", "wrong project file"},
+    [DIAG_NO_PROJECT] = {"E0910", "no azur.toml in this folder, create it with azur init"},
+    [DIAG_WRONG_ADDRESS] = {"E0911", "wrong package address (possible: user/repo@1.2.0, https://..., git@..., or a folder ../name)"},
+    [DIAG_CANNOT_FETCH] = {"E0912", "cannot get this package"},
+    [DIAG_NO_VERSION] = {"E0913", "this package has no version (a git tag like v1.2.0), write which branch or commit to use, like user/repo@main"},
+    [DIAG_PACKAGE_CONFLICT] = {"E0914", "two versions of the same package that cannot replace each other"},
+    [DIAG_PACKAGE_NAME] = {"E0915", "wrong package name"},
+    [DIAG_PACKAGE_CHANGED] = {"E0916", "this package is not the one azur.lock describes"},
+    [DIAG_UNKNOWN_PACKAGE] = {"E0917", "this package is not in the [dependencies] of azur.toml"},
 };
 
 // --- Lua habits ---

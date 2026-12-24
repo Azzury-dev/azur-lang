@@ -157,3 +157,17 @@ So the priorities are the library and `x or value`, before the shortcuts.
 | `/=`, `//=`, `%=` | Not added | Not requested, and rare in the solutions. |
 | `t[f()] += 1` | Calls `f` once | As in Luau. |
 | `x = x + 1` in `azur fmt` | Becomes `x += 1`, except with a call in the place | One way to write. With a call, the meaning would change. |
+
+## v0.6
+
+| Subject | Decision | Reason |
+| --- | --- | --- |
+| Format of the project file | A small part of TOML | Known, readable, and colored by editors. The reader fits in 200 lines, without a dependency. |
+| Place of the packages | `pkg/` in the project | Visible, easy to delete, and no hidden state in the home folder. |
+| Main file of a package | `NAME.azr` | The errors show a useful name, unlike `init.azr` everywhere. |
+| Choice of versions | The highest one asked for, as in Go | Always the same result, without a solver nor `^` and `~`. |
+| A local folder | Copied | A single rule for all: what is in `azur.lock` is what is compiled. |
+| `http://` | Refused | Anyone on the way could replace the package. |
+| Files modified in `pkg/` | Compilation refused | Otherwise the program would work on a single computer. |
+| C libraries of a package | Declared in its `azur.toml` | Whoever installs it knows what to install, and that it calls C. |
+| Unknown setting in `azur.toml` | Error | It is a typing mistake. A new setting will increase `format`. |

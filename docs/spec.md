@@ -468,6 +468,18 @@ v0.1 extends some of these rules to `float` and `string`: see the next section.
 - **JSON**: `null` becomes `nil`, so the key is absent, and an array that contains `null` keeps a hole: written again, it is an object. A number without point nor exponent is an `int`, or a `float` if it is too large. An empty table is written `[]`. More than 500 tables inside one another are refused.
 - **`random`**: good for a game, not for a secret.
 
+### Details of v0.6
+
+- **Commands**: `azur init`, `add`, `remove`, `install` and `update`, in the folder of the project. How to use them and how to create a package: `docs/packages.md`.
+- **Import**: `import "pkg/colors" as colors` reads `pkg/colors/colors.azr`, in the folder of `azur.toml`: that of the main file, or the first one above it. `import "pkg/colors/names" as names` reads `names.azr` of the same package.
+- **Address**: `user/repo` for GitHub, a git address (`https://`, `ssh://`, `git@`), a folder that starts with `./`, `../` or `/`. `@` and a version follow: three numbers (tag `v1.2.0` or `1.2.0`), a branch or a commit. Without a version, `azur add` takes the latest one.
+- **`azur.toml`**: `format`, `name`, `version`, `azur` (oldest version that works), `c_libraries`, and the section `[dependencies]`. It is a small part of TOML: texts without `\`, lists on one line. An unknown setting is an error.
+- **`format`**: number of the format of `azur.toml` and `azur.lock`. An older azur refuses a more recent format instead of misreading it.
+- **Choice of versions**: the highest one asked for, if all are compatible: same first number, and same second number before 1.0.0. Otherwise, error E0914 says who asks for what. A version that nobody asks for is never chosen, except by `azur update`.
+- **`azur.lock`**: name, address, version, commit and SHA-256 fingerprint of each package. Different files are refused, by `azur install` as by the compilation.
+- **Dependency of a dependency**: visible in `pkg/` like the others. A package from git cannot depend on a folder of the computer.
+- **Safety**: nothing is run during the installation. No file is written outside of `pkg/`, `azur.toml` and `azur.lock`. A package can only import its own files, `std/` and `pkg/`, and must declare its C libraries.
+
 ### Comparative test at v0.2
 
 Five small programs are written in Azur, Python, JavaScript and Rust. Three measurements decide what comes next: speed, code length and the number of attempts by the AI before a correct program. If Azur wins on none, the project stops or changes its goal.

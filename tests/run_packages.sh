@@ -1,0 +1,298 @@
+#!/bin/sh
+# Role: test the packages: azur init, add, remove, install and update.
+# Receives: the compiler to test, for example build/azur.
+# Produces: the failures, and exit code 1 if there are any.
+#
+# Without Internet: git is told that https://github.com/ is a folder of build/.
+
+compiler=$(pwd)/$1
+directory=$(pwd)/build/packages
+rm -rf "$directory"
+mkdir -p "$directory/github/bob" "$directory/home"
+failures=0
+
+# A configuration of its own: that of the computer must not change the result.
+export HOME="$directory/home" GIT_CONFIG_NOSYSTEM=1
+git config --global user.name test
+git config --global user.email test@example.com
+git config --global init.defaultBranch main
+git config --global "url.$directory/github/.insteadOf" https://github.com/
+
+fail() {
+    echo "FAILED $1"
+    failures=$((failures + 1))
+}
+
+# expect NAME ACTUAL EXPECTED
+expect() {
+    [ "$2" = "$3" ] || fail "$1: expected \"$3\", got \"$2\""
+}
+
+# refuse NAME ERROR_CODE COMMAND...: the command must fail with this error.
+refuse() {
+    name=$1 code=$2
+    shift 2
+    if output=$("$@" 2>&1); then
+        fail "$name: accepted"
+    fi
+    case $output in
+    *"error $code"*) ;;
+    *) fail "$name: expected $code, got $output" ;;
+    esac
+}
+
+# publish NAME VERSION DEPENDENCIES: new version of the package github/bob/NAME.
+publish() {
+    repository=$directory/github/bob/$1
+    [ -d "$repository" ] || git init -q "$repository"
+    cat >"$repository/azur.toml" <<END
+format = 1
+name = "$1"
+version = "$2"
+
+[dependencies]
+$3
+END
+    printf 'export function version(): string\n  return "%s %s"\nend\n' "$1" "$2" \
+        >"$repository/$1.azr"
+    git -C "$repository" add -A
+    git -C "$repository" commit -q -m "$2"
+    git -C "$repository" tag "v$2"
+}
+
+# new_project NAME: empty project, which becomes the current folder.
+new_project() {
+    mkdir "$directory/$1"
+    cd "$directory/$1" || exit 1
+    "$compiler" init >/dev/null || fail "init $1"
+}
+
+# show PACKAGE...: prints the versions the program sees.
+show() {
+    for package in "$@"; do
+        echo "import \"pkg/$package\" as $package"
+    done >main.azr
+    echo "function main()" >>main.azr
+    for package in "$@"; do
+        echo "  print($package.version())" >>main.azr
+    done
+    echo "end" >>main.azr
+    "$compiler" run main.azr 2>&1 | tr '\n' ';'
+}
+
+publish colors 1.0.0
+publish colors 1.2.0
+publish colors 2.0.0
+publish shapes 1.0.0 'colors = "bob/colors@1.0.0"'
+publish shapes 1.1.0 'colors = "bob/colors@1.2.0"'
+publish games 0.1.0 'colors = "bob/colors@2.0.0"'
+
+# --- Ordinary use ---
+
+new_project first
+expect "init" "$("$compiler" run main.azr)" "Hello!"
+refuse "init twice" E0909 "$compiler" init
+"$compiler" add bob/colors >/dev/null || fail "add without version"
+expect "latest version" "$(show colors)" "colors 2.0.0;"
+"$compiler" add bob/colors@1.0.0 >/dev/null || fail "add with version"
+expect "chosen version" "$(show colors)" "colors 1.0.0;"
+expect "azur.toml" "$(grep colors azur.toml)" 'colors = "bob/colors@1.0.0"'
+
+# shapes 1.1.0 needs colors 1.2.0: it replaces 1.0.0, which is compatible.
+"$compiler" add "https://github.com/bob/shapes.git@1.1.0" >/dev/null || fail "add shapes"
+expect "highest version" "$(show colors shapes)" "colors 1.2.0;shapes 1.1.0;"
+cp azur.lock ../lock
+"$compiler" remove colors >/dev/null || fail "remove"
+expect "still needed" "$(show colors shapes)" "colors 1.2.0;shapes 1.1.0;"
+"$compiler" remove shapes >/dev/null || fail "remove shapes"
+expect "nothing left" "$(find . -path ./pkg -o -name '*.new*')" ""
+refuse "import of a removed package" E0179 "$compiler" check main.azr
+refuse "remove unknown" E0917 "$compiler" remove colors
+refuse "update unknown" E0917 "$compiler" update colors
+
+# Comments and order stay.
+printf '# My project\nformat = 1\nname = "first" # here\nversion = "1.0.0"\n\n[dependencies]\n\n# last\n' >azur.toml
+cp azur.toml ../before
+"$compiler" add bob/colors@1.0.0 >/dev/null && "$compiler" remove colors >/dev/null
+cmp -s azur.toml ../before || fail "azur.toml: comments changed"
+
+# --- Update ---
+
+new_project second
+"$compiler" add bob/shapes@1.0.0 >/dev/null
+expect "before update" "$(show colors shapes)" "colors 1.0.0;shapes 1.0.0;"
+"$compiler" update >/dev/null || fail "update"
+expect "after update" "$(show colors shapes)" "colors 1.2.0;shapes 1.1.0;"
+expect "update in azur.toml" "$(grep shapes azur.toml)" 'shapes = "bob/shapes@1.1.0"'
+
+# --- Conflict: nothing must change ---
+
+cp -r . ../copy
+refuse "conflict" E0914 "$compiler" add bob/games@0.1.0
+conflict=$("$compiler" add bob/games@0.1.0 2>&1 >/dev/null)
+expect "conflict message" "$conflict" "azur: error E0914: two versions of the same package that cannot replace each other: games asks for https://github.com/bob/colors 2.0.0, but shapes asks for 1.2.0"
+diff -r . ../copy >/dev/null || fail "conflict: the project changed"
+
+# --- Reproducible and offline ---
+
+mkdir ../third
+cp azur.toml azur.lock main.azr ../third
+cd ../third || exit 1
+refuse "before install" E0179 "$compiler" check main.azr
+"$compiler" install >/dev/null || fail "install"
+cmp -s azur.lock ../second/azur.lock || fail "install: azur.lock changed"
+mv ../github ../unreachable
+"$compiler" install >/dev/null || fail "offline install"
+expect "offline" "$("$compiler" run main.azr | tr '\n' ';')" "colors 1.2.0;shapes 1.1.0;"
+rm -rf pkg/colors
+refuse "missing package, offline" E0912 "$compiler" install
+expect "failed install leaves nothing" "$(ls -A pkg)" "shapes"
+mv ../unreachable ../github
+"$compiler" install >/dev/null || fail "repaired install"
+
+# --- Content different from azur.lock ---
+
+echo "-- changed" >>pkg/colors/colors.azr
+refuse "modified package, build" E0180 "$compiler" check main.azr
+refuse "modified package, install" E0916 "$compiler" install
+refuse "modified package, remove" E0916 "$compiler" remove shapes
+grep -q "changed" pkg/colors/colors.azr || fail "the modified package was deleted"
+rm -rf pkg/colors
+sed -i 's/^hash = "sha256:./hash = "sha256:X/' azur.lock
+refuse "wrong fingerprint" E0916 "$compiler" install
+cp ../second/azur.lock azur.lock
+# A tag that moved: azur.lock still gives the old commit.
+git -C ../github/bob/colors tag -f v1.2.0 v2.0.0 >/dev/null
+"$compiler" install >/dev/null || fail "install after a moved tag"
+expect "moved tag" "$("$compiler" run main.azr | tr '\n' ';')" "colors 1.2.0;shapes 1.1.0;"
+mkdir -p ../fourth/pkg/colors
+cd ../fourth || exit 1
+"$compiler" init >/dev/null
+echo "mine" >pkg/colors/notes
+refuse "folder of the author" E0916 "$compiler" add bob/colors@1.0.0
+expect "folder of the author" "$(cat pkg/colors/notes)" "mine"
+
+# --- Branch, commit, local folder ---
+
+new_project fifth
+git -C ../github/bob/colors branch -f next v2.0.0
+"$compiler" add bob/colors@next >/dev/null || fail "add a branch"
+expect "branch" "$(show colors)" "colors 2.0.0;"
+"$compiler" remove colors >/dev/null
+commit=$(git -C ../github/bob/colors rev-parse v1.0.0)
+"$compiler" add "bob/colors@$commit" >/dev/null || fail "add a commit"
+expect "commit" "$(show colors)" "colors 1.0.0;"
+
+mkdir ../tools ../helper
+printf 'format = 1\nname = "tools"\nversion = "1.0.0"\n[dependencies]\nhelper = "../helper"\n' >../tools/azur.toml
+printf 'import "pkg/helper" as helper\nimport "inner" as inner\nexport function version(): string\n  return helper.version() .. inner.text()\nend\n' >../tools/tools.azr
+printf 'export function text(): string return "+inner" end\n' >../tools/inner.azr
+printf 'format = 1\nname = "helper"\nversion = "1.0.0"\n' >../helper/azur.toml
+printf 'export function version(): string return "one" end\n' >../helper/helper.azr
+"$compiler" add ../tools >/dev/null || fail "add a folder"
+expect "local folder" "$(show tools)" "one+inner;"
+sed -i 's/inner"/changed"/' ../tools/inner.azr
+"$compiler" install >/dev/null
+expect "local folder without update" "$(show tools)" "one+inner;"
+"$compiler" update tools >/dev/null || fail "update a folder"
+expect "local folder after update" "$(show tools)" "one+changed;"
+
+# --- Badly written files and addresses ---
+
+for address in "--upload-pack=touch x" "-x" "ext::sh -c touch% x" "http://a.b/c" "file:///etc" \
+    "bob/colors@../x" "bob/colors@-x" "bob" "bob/a/b" "" "bob/colors@1.0.0;touch x" \
+    'bob/col"ors@1.0.0' "ssh://-oProxyCommand=touch/x@1.0.0"; do
+    refuse "address $address" E0911 "$compiler" add "$address"
+done
+refuse "unknown version" E0912 "$compiler" add bob/colors@9.9.9
+refuse "unknown repository" E0912 "$compiler" add bob/nothing@1.0.0
+git init -q ../github/bob/empty
+refuse "no version" E0913 "$compiler" add bob/empty
+cp azur.toml ../good.toml
+while read -r line; do
+    printf 'format = 1\nname = "a"\nversion = "1"\n%s\n' "$line" >azur.toml
+    refuse "azur.toml with $line" E0909 "$compiler" install
+done <<'END'
+unknown = "1"
+name = "b"
+azur = "99.0.0"
+azur = "new"
+[dependencies
+c_libraries = "curl"
+c_libraries = ["curl"
+description = "a\"b"
+x = 'a'
+version "2"
+[dependencies] Bad = "x"
+END
+printf 'name = "a"\n' >azur.toml
+refuse "azur.toml without format" E0909 "$compiler" install
+printf 'format = 2\nwhatever\n' >azur.toml
+refuse "format of a newer azur" E0909 "$compiler" install
+rm azur.toml
+refuse "no azur.toml" E0910 "$compiler" install
+cp ../good.toml azur.toml
+
+# --- Hostile packages ---
+
+# evil NAME: creates a package whose files are then changed by the test.
+evil() {
+    mkdir "$directory/evil_$1"
+    printf 'format = 1\nname = "evil"\nversion = "1.0.0"\n' >"$directory/evil_$1/azur.toml"
+    printf 'export function version(): string return "evil" end\n' \
+        >"$directory/evil_$1/evil.azr"
+}
+evil link
+ln -s /etc/passwd ../evil_link/secret.azr
+refuse "link in a folder" E0912 "$compiler" add ../evil_link
+evil outside
+echo 'export function f() end' >../secret.azr
+sed -i '1i import "../../../secret" as secret' ../evil_outside/evil.azr
+"$compiler" add ../evil_outside >/dev/null
+echo 'import "pkg/evil" as evil function main() end' >main.azr
+refuse "import outside of the package" E0181 "$compiler" check main.azr
+"$compiler" remove evil >/dev/null
+evil library
+sed -i '1i extern "curl" function curl_version(): c_string' ../evil_library/evil.azr
+"$compiler" add ../evil_library >/dev/null
+refuse "hidden C library" E0182 "$compiler" check main.azr
+echo 'c_libraries = ["ssl", "curl"]' >>../evil_library/azur.toml
+expect "declared C library" "$("$compiler" update evil | tail -n 1)" \
+    "evil 1.0.0, which needs these C libraries: curl ssl"
+"$compiler" check main.azr || fail "declared C library"
+"$compiler" remove evil >/dev/null
+for name in "../../evil" "a/b" ".." "Evil" ""; do
+    evil name
+    sed -i "s|^name.*|name = \"$name\"|" ../evil_name/azur.toml
+    refuse "package called $name" E0909 "$compiler" add ../evil_name
+    rm -rf ../evil_name
+done
+for path in "pkg/../secret" "pkg/" "pkg/evil/../../../secret"; do
+    echo "import \"$path\" as secret function main() end" >main.azr
+    refuse "import $path" E0179 "$compiler" check main.azr
+done
+
+# In git: a hook, a link, and a dependency on the computer of the user.
+evil git
+cd ../evil_git || exit 1
+git init -q
+ln -s /etc/passwd link.txt
+mkdir -p .githooks && printf '#!/bin/sh\ntouch %s/hacked\n' "$directory" >.githooks/post-checkout
+chmod +x .githooks/post-checkout
+git add -A && git commit -q -m evil && git tag v1.0.0
+cd ../fifth || exit 1
+"$compiler" add ../evil_git@1.0.0 >/dev/null || fail "add a local git repository"
+[ ! -e ../hacked ] || fail "a hook was run"
+[ ! -L pkg/evil/link.txt ] || fail "a link was created"
+"$compiler" remove evil >/dev/null
+printf '[dependencies]\nhelper = "../helper"\n' >>../evil_git/azur.toml
+git -C ../evil_git commit -q -a -m local && git -C ../evil_git tag v1.1.0
+refuse "local dependency of a git package" E0911 "$compiler" add ../evil_git@1.1.0
+
+expect "no temporary folder" "$(find "$directory" -name '.new*')" ""
+
+if [ "$failures" -gt 0 ]; then
+    echo "packages: $failures failure(s)"
+    exit 1
+fi
+echo "packages: OK"

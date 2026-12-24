@@ -225,6 +225,7 @@ struct Module {
     size_t length;    // Number of bytes of source.
     bool is_library;  // File provided by Azur: the prelude or import "std/...".
     bool is_prelude;  // Visible from all the others without import.
+    char *package_folder; // [modules] If it comes from a package: pkg/NAME, allocated.
     bool is_loading;  // [modules] Not all its imports are loaded.
     Import *imports;
     Structure *structures;
@@ -237,6 +238,7 @@ struct Module {
 typedef struct {
     Module *modules; // The prelude, the imported files, then the main file.
     const char *library; // Folder of prelude.azr and std, with its final /. Not owned.
+    char *project_folder; // [modules] Where azur.toml is, allocated, or NULL.
     bool has_pcall; // [checker] A pcall is written somewhere.
     TypeList types; // All the types written in the program or inferred.
 } Program;

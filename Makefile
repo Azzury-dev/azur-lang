@@ -14,7 +14,8 @@ SANITIZERS = -fsanitize=address,undefined -fno-sanitize-recover=all
 # A new file in src/ is added here (except main.c, which is not in the C tests).
 SOURCES = src/lexer.c src/memory.c src/ast.c src/types.c src/parser.c src/modules.c \
           src/checker.c src/format.c \
-          src/codegen.c src/diagnostic.c
+          src/codegen.c src/diagnostic.c src/files.c src/sha256.c src/version.c \
+          src/project.c src/source.c src/packages.c
 OBJECTS = $(SOURCES:src/%.c=build/%.o)
 
 # The C part of the compiled programs.
@@ -59,6 +60,7 @@ test: build/azur build/test_lexer
 	tests/run_depth.sh build/azur
 	tests/run_build.sh build/azur
 	tests/run_format.sh build/azur
+	tests/run_packages.sh build/azur
 	tests/run_guide.sh build/azur
 	tests/run_leaks.sh build/azur
 
@@ -74,6 +76,7 @@ asan: $(RUNTIME) $(LIBRARY) | build
 	tests/run_depth.sh build/azur_asan
 	tests/run_build.sh build/azur_asan
 	tests/run_format.sh build/azur_asan
+	tests/run_packages.sh build/azur_asan
 
 clean:
 	rm -rf build

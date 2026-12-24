@@ -1,0 +1,328 @@
+// Role: the places where packages come from: a git repository or a local folder.
+// Receives: an address and a version.
+// Produces: the files of the package, in a folder.
+//
+// An address can come from the azur.toml of an unknown package. So it is checked, git is
+// started without a shell, and nothing of what is downloaded is ever run.
+
+// Makes strndup, unsetenv and realpath visible.
+#define _XOPEN_SOURCE 700
+
+#include "source.h"
+
+#include "diagnostic.h"
+#include "files.h"
+#include "memory.h"
+#include "version.h"
+
+#include <ctype.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+// --- Addresses ---
+
+static bool starts_with(const char *text, const char *start) {
+    return strncmp(text, start, strlen(start)) == 0;
+}
+
+// Only characters without a special meaning for git, TOML or a terminal.
+static bool has_safe_characters(const char *text) {
+    for (const char *c = text; *c != '\0'; c++) {
+        if (!isalnum((unsigned char)*c) && strchr("-._/:@~+%", *c) == NULL) {
+            return false;
+        }
+    }
+    return text[0] != '\0' && text[0] != '-';
+}
+
+// A version becomes the name of a git reference.
+static bool is_safe_version(const char *version) {
+    return has_safe_characters(version) && strpbrk(version, ":@~%") == NULL &&
+           strstr(version, "..") == NULL && version[0] != '/';
+}
+
+// The @ before a version, or NULL. That of git@github.com:user/repo is not one: a / or a :
+// follows it.
+static const char *find_version(const char *text) {
+    const char *at = strrchr(text, '@');
+    return at != NULL && at > text && strpbrk(at, ":/") == NULL ? at + 1 : NULL;
+}
+
+static bool is_local(const char *address) {
+    return address[0] == '/' || starts_with(address, "./") || starts_with(address, "../") ||
+           strcmp(address, ".") == 0 || strcmp(address, "..") == 0;
+}
+
+// user/repo: a single /, and no point at the start.
+static bool is_github(const char *address) {
+    const char *slash = strchr(address, '/');
+    return slash != NULL && slash > address && slash[1] != '\0' &&
+           strpbrk(slash + 1, "/:@") == NULL && strpbrk(address, ":@~%") == NULL &&
+           address[0] != '.' && slash[1] != '.';
+}
+
+static bool is_remote(const char *address) {
+    return starts_with(address, "https://") || starts_with(address, "ssh://") ||
+           starts_with(address, "git@");
+}
+
+// base/address without its ./ and with "a/.." removed, so that a folder has a single
+// address.
+static char *local_address(const char *base, const char *address) {
+    char *path = address[0] == '/' || strcmp(base, ".") == 0
+                     ? strdup(address)
+                     : format_text("%s/%s", base, address);
+    char *result = allocate(strlen(path) + 3);
+    if (path[0] == '/') {
+        strcpy(result, "/");
+    }
+    char *rest = NULL;
+    for (char *part = strtok_r(path, "/", &rest); part != NULL;
+         part = strtok_r(NULL, "/", &rest)) {
+        char *last = strrchr(result, '/');
+        char *last_part = last != NULL ? last + 1 : result;
+        bool can_go_back = last_part[0] != '\0' && strcmp(last_part, "..") != 0;
+        if (strcmp(part, ".") == 0) {
+            continue;
+        }
+        if (strcmp(part, "..") == 0 && can_go_back) {
+            *(last != NULL && last > result ? last : last_part) = '\0';
+            continue;
+        }
+        if (result[0] != '\0' && result[strlen(result) - 1] != '/') {
+            strcat(result, "/");
+        }
+        strcat(result, part);
+    }
+    free(path);
+    // Always recognizable as a folder: never a bare name.
+    char *complete = is_local(result) ? strdup(result) : format_text("./%s", result);
+    free(result);
+    return complete;
+}
+
+// The same repository can be written with or without .git, or a final /.
+static void remove_ending(char *address) {
+    size_t length = strlen(address);
+    while (length > 1 && address[length - 1] == '/') {
+        address[--length] = '\0';
+    }
+    if (length > 4 && strcmp(address + length - 4, ".git") == 0) {
+        address[length - 4] = '\0';
+    }
+}
+
+static bool complete_source(const char *base, Source *source) {
+    char *written = source->address;
+    if (is_local(written)) {
+        source->address = local_address(base, written);
+        source->is_folder = source->version[0] == '\0';
+    } else if (is_github(written)) {
+        source->address = format_text("https://github.com/%s", written);
+    } else {
+        source->address = strdup(written);
+        if (!is_remote(written)) {
+            free(written);
+            return false;
+        }
+    }
+    free(written);
+    if (!source->is_folder) {
+        remove_ending(source->address);
+    }
+    return true;
+}
+
+bool source_parse(const char *text, const char *base, Source *source) {
+    memset(source, 0, sizeof(*source));
+    const char *version = find_version(text);
+    size_t length = version != NULL ? (size_t)(version - text) - 1 : strlen(text);
+    source->address = strndup(text, length);
+    source->version = strdup(version != NULL ? version : "");
+    bool success = has_safe_characters(source->address) &&
+                   (version == NULL || is_safe_version(version)) &&
+                   complete_source(base, source);
+    if (!success) {
+        diagnostic_report_tool(DIAG_WRONG_ADDRESS, text);
+    }
+    return success;
+}
+
+void source_free(Source *source) {
+    free(source->address);
+    free(source->version);
+}
+
+// --- git ---
+
+#define MAX_ARGUMENTS 32
+
+// Runs git with these arguments, NULL at the end. See run_command for output.
+static bool run_git(const char *const *arguments, char **output) {
+    // Neither hook, nor link, nor unusual protocol such as ext::, which runs a command.
+    const char *safe[] = {"git", "-c", "core.hooksPath=/dev/null", "-c", "core.symlinks=false",
+                          "-c", "core.fsmonitor=false", "-c", "protocol.allow=never",
+                          "-c", "protocol.https.allow=always",
+                          "-c", "protocol.ssh.allow=always",
+                          "-c", "protocol.file.allow=always"};
+    size_t count = sizeof(safe) / sizeof(safe[0]);
+    char *all[MAX_ARGUMENTS] = {NULL};
+    memcpy(all, safe, sizeof(safe));
+    for (size_t i = 0; arguments[i] != NULL; i++) {
+        all[count++] = (char *)arguments[i];
+    }
+    return run_command(all, output);
+}
+
+// The address to give to git. If the current folder is itself in a repository, git would start a
+// relative path from the top of this repository. The caller must free the result.
+static char *git_address(const Source *source) {
+    char *real = is_local(source->address) ? realpath(source->address, NULL) : NULL;
+    return real != NULL ? real : strdup(source->address);
+}
+
+// If azur is started by a git hook, these variables would designate another repository.
+static void prepare_environment(void) {
+    unsetenv("GIT_DIR");
+    unsetenv("GIT_WORK_TREE");
+    unsetenv("GIT_INDEX_FILE");
+    setenv("GIT_TERMINAL_PROMPT", "0", true); // An error rather than a question.
+}
+
+static bool is_commit(const char *version) {
+    return strlen(version) == 40 && strspn(version, "0123456789abcdef") == 40;
+}
+
+static bool fetch_reference(const char *git_option, const char *address,
+                            const char *reference) {
+    const char *arguments[] = {git_option, "fetch", "--quiet", "--depth=1", "--no-tags", "--",
+                               address, reference, NULL};
+    return run_git(arguments, NULL);
+}
+
+// A version is a commit, a tag with or without v, or a branch.
+static bool fetch_version(const char *git_option, const char *address, const char *version) {
+    if (is_commit(version)) {
+        return fetch_reference(git_option, address, version);
+    }
+    char *references[] = {format_text("refs/tags/v%s", version),
+                          format_text("refs/tags/%s", version),
+                          format_text("refs/heads/%s", version)};
+    const char *arguments[] = {"ls-remote", "--", address, references[0],
+                               references[1], references[2], NULL};
+    char *found = NULL;
+    bool is_reachable = run_git(arguments, &found);
+    bool success = false;
+    for (size_t i = 0; i < sizeof(references) / sizeof(references[0]); i++) {
+        if (is_reachable && !success && strstr(found, references[i]) != NULL) {
+            success = fetch_reference(git_option, address, references[i]);
+        }
+        free(references[i]);
+    }
+    free(found);
+    return success;
+}
+
+// Writes the files of the commit that was just downloaded.
+static bool check_out(const char *git_option, const char *folder, char **found) {
+    const char *parse[] = {git_option, "rev-parse", "--verify", "FETCH_HEAD^{commit}", NULL};
+    if (!run_git(parse, found)) {
+        return false;
+    }
+    (*found)[strcspn(*found, "\n")] = '\0';
+
+    // The configuration of the user could ask to transform files with a program.
+    setenv("GIT_CONFIG_GLOBAL", "/dev/null", true);
+    setenv("GIT_CONFIG_NOSYSTEM", "1", true);
+    char *folder_option = format_text("--work-tree=%s", folder);
+    const char *arguments[] = {git_option, folder_option, "checkout", "--quiet", "--force",
+                               *found, "--", ".", NULL};
+    bool success = run_git(arguments, NULL);
+    unsetenv("GIT_CONFIG_GLOBAL");
+    unsetenv("GIT_CONFIG_NOSYSTEM");
+    free(folder_option);
+    return success;
+}
+
+static bool fetch_from_git(const Source *source, const char *commit, const char *folder,
+                           char **found) {
+    char *repository = format_text("%s.git", folder);
+    char *git_option = format_text("--git-dir=%s", repository);
+    char *address = git_address(source);
+    const char *create[] = {"init", "--quiet", "--bare", "--", repository, NULL};
+    prepare_environment();
+    bool success = run_git(create, NULL) &&
+                   (commit[0] != '\0' ? fetch_reference(git_option, address, commit)
+                                      : fetch_version(git_option, address, source->version)) &&
+                   make_folder(folder) && check_out(git_option, folder, found);
+    remove_tree(repository);
+    free(address);
+    free(git_option);
+    free(repository);
+    return success;
+}
+
+bool source_fetch(const Source *source, const char *commit, const char *folder, char **found) {
+    *found = NULL;
+    bool success;
+    if (source->is_folder) {
+        *found = strdup("");
+        success = is_folder(source->address) && copy_tree(source->address, folder);
+    } else {
+        success = fetch_from_git(source, commit, folder, found);
+    }
+    if (!success) {
+        bool has_version = source->version[0] != '\0';
+        char *detail = format_text("%s%s%s", source->address, has_version ? "@" : "",
+                                   source->version);
+        diagnostic_report_tool(DIAG_CANNOT_FETCH, detail);
+        free(detail);
+        free(*found);
+        *found = NULL;
+    }
+    return success;
+}
+
+// lines comes from git ls-remote: a commit, a tab and refs/tags/v1.2.0 on each line.
+static char *find_latest(char *lines, const char *wanted) {
+    int wanted_numbers[3];
+    bool must_be_compatible = version_parse(wanted, wanted_numbers);
+    int best[3] = {-1, -1, -1};
+    char *rest = NULL;
+    for (char *line = strtok_r(lines, "\n", &rest); line != NULL;
+         line = strtok_r(NULL, "\n", &rest)) {
+        const char *prefix = "refs/tags/";
+        const char *name = strstr(line, prefix);
+        int numbers[3];
+        if (name == NULL) {
+            continue;
+        }
+        name += strlen(prefix);
+        name += name[0] == 'v' ? 1 : 0;
+        if (version_parse(name, numbers) && version_compare(numbers, best) > 0 &&
+            (!must_be_compatible || version_is_compatible(numbers, wanted_numbers))) {
+            memcpy(best, numbers, sizeof(best));
+        }
+    }
+    return best[0] >= 0 ? format_text("%d.%d.%d", best[0], best[1], best[2]) : NULL;
+}
+
+char *source_latest(const Source *source) {
+    char *address = git_address(source);
+    const char *arguments[] = {"ls-remote", "--tags", "--refs", "--", address, NULL};
+    char *lines = NULL;
+    char *latest = NULL;
+    prepare_environment();
+    if (!run_git(arguments, &lines)) {
+        diagnostic_report_tool(DIAG_CANNOT_FETCH, source->address);
+    } else {
+        latest = find_latest(lines, source->version);
+        if (latest == NULL) {
+            diagnostic_report_tool(DIAG_NO_VERSION, source->address);
+        }
+    }
+    free(address);
+    free(lines);
+    return latest;
+}

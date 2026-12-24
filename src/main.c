@@ -1,46 +1,35 @@
 // Role: entry point of the compiler, chains the steps and runs the linker.
 // Receives: a command (build, run, check, fmt, --tree, --llvm) and an .azr file. With run,
-//           the rest of the command line is given to the program.
+//           the rest of the command line is given to the program. Or a command for the
+//           packages (init, add...), which goes to packages.c.
 // Produces: depending on the command, an executable, its execution, text or the
 //           formatted file.
 //           Exit code 0 if all goes well, 1 on error. With run,
 //           it is the program's.
 
-// Makes visible the Linux system functions: fork, execvp, mkdtemp, realpath...
+// Makes visible the Linux system functions: readlink, fexecve, realpath...
 #define _XOPEN_SOURCE 700
 
 #include "checker.h"
 #include "codegen.h"
 #include "diagnostic.h"
+#include "files.h"
 #include "format.h"
 #include "memory.h"
 #include "modules.h"
+#include "packages.h"
 
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
-#include <signal.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
-#include <sys/wait.h>
 #include <unistd.h>
 
 // --- Paths ---
-
-// Joins two strings. The caller must free the result.
-static char *join(const char *first, const char *second) {
-    size_t size = strlen(first) + strlen(second) + 1;
-    char *result = malloc(size);
-    if (result == NULL) {
-        diagnostic_report_tool(DIAG_OUT_OF_MEMORY, NULL);
-        exit(EXIT_FAILURE);
-    }
-    snprintf(result, size, "%s%s", first, second);
-    return result;
-}
 
 // Path of the executable: that of the source without .azr. Returns NULL if the name does not
 // end with .azr, because the executable would then overwrite the source.
@@ -55,7 +44,7 @@ static char *output_path(const char *source_path) {
 
     // ./ in front of a relative path: cc would take a name that starts with - or @
     // for an option.
-    char *path = join(source_path[0] == '/' ? "" : "./", source_path);
+    char *path = format_text("%s%s", source_path[0] == '/' ? "" : "./", source_path);
     path[strlen(path) - strlen(".azr")] = '\0';
     return path;
 }
@@ -71,7 +60,7 @@ static char *path_beside_compiler(const char *name) {
     if (slash != NULL) {
         slash[1] = '\0';
     }
-    return join(compiler, name);
+    return format_text("%s%s", compiler, name);
 }
 
 // --- Temporary files ---
@@ -82,17 +71,6 @@ typedef struct {
     char *program; // Only for azur run.
 } TemporaryFiles;
 
-// Delays Ctrl-C and the other stop requests as long as temporary files
-// exist. The stop happens just after they are deleted.
-static void set_signals_delayed(bool delayed) {
-    sigset_t signals;
-    sigemptyset(&signals);
-    sigaddset(&signals, SIGINT);
-    sigaddset(&signals, SIGTERM);
-    sigaddset(&signals, SIGHUP);
-    sigprocmask(delayed ? SIG_BLOCK : SIG_UNBLOCK, &signals, NULL);
-}
-
 // On success, the caller must call delete_temporary_files.
 static bool create_temporary_files(TemporaryFiles *files) {
     const char *parent = getenv("TMPDIR");
@@ -101,15 +79,16 @@ static bool create_temporary_files(TemporaryFiles *files) {
     }
 
     set_signals_delayed(true);
-    files->directory = join(parent, "/azur-XXXXXX");
-    if (mkdtemp(files->directory) == NULL) {
-        diagnostic_report_tool(DIAG_CANNOT_WRITE_FILE, files->directory);
-        free(files->directory);
+    char *prefix = format_text("%s/azur", parent);
+    files->directory = create_unique_folder(prefix);
+    free(prefix);
+    if (files->directory == NULL) {
+        diagnostic_report_tool(DIAG_CANNOT_WRITE_FILE, parent);
         set_signals_delayed(false);
         return false;
     }
-    files->object = join(files->directory, "/program.o");
-    files->program = join(files->directory, "/program");
+    files->object = format_text("%s/program.o", files->directory);
+    files->program = format_text("%s/program", files->directory);
     return true;
 }
 
@@ -125,28 +104,6 @@ static void delete_temporary_files(TemporaryFiles *files) {
 }
 
 // --- Linker ---
-
-// Runs a command without going through a shell: spaces and special
-// characters in the arguments therefore have no effect. Returns true if it succeeds.
-static bool run_command(char **arguments) {
-    pid_t child = fork();
-    if (child == 0) {
-        set_signals_delayed(false); // Ctrl-C must be able to stop the linker.
-        execvp(arguments[0], arguments);
-        _exit(127); // Only if the command does not exist.
-    }
-    if (child < 0) {
-        return false;
-    }
-
-    int status = 0;
-    while (waitpid(child, &status, 0) < 0) {
-        if (errno != EINTR) {
-            return false;
-        }
-    }
-    return WIFEXITED(status) && WEXITSTATUS(status) == 0;
-}
 
 // The functions of the library "azur" are in runtime.o, already given to the linker.
 static bool needs_option(const Function *function) {
@@ -204,7 +161,7 @@ static bool link_program(const Program *program, char *object, char *output) {
     memcpy(arguments, start, sizeof(start));
     add_libraries(program, arguments + start_count);
 
-    bool success = run_command(arguments);
+    bool success = run_command(arguments, NULL);
     if (!success) {
         diagnostic_report_tool(DIAG_LINKER_FAILED, NULL);
     }
@@ -214,41 +171,6 @@ static bool link_program(const Program *program, char *object, char *output) {
     free(arguments);
     free(library);
     free(runtime);
-    return success;
-}
-
-// --- Replacing a file ---
-
-static bool write_all(int descriptor, const FormattedText *text) {
-    FILE *stream = fdopen(descriptor, "wb");
-    if (stream == NULL) {
-        close(descriptor);
-        return false;
-    }
-    bool success = fwrite(text->bytes, 1, text->length, stream) == text->length;
-    return fclose(stream) == 0 && success; // A full disk may only show up here.
-}
-
-// Writes a neighboring file first, which then takes the place of path: if the writing
-// fails, the author's source is intact. path must not be a link.
-static bool replace_file(const char *path, const FormattedText *text) {
-    struct stat status;
-    if (stat(path, &status) != 0 || access(path, W_OK) != 0) {
-        return false;
-    }
-    char *temporary = join(path, "-XXXXXX");
-    set_signals_delayed(true);
-    int descriptor = mkstemp(temporary);
-    bool success = false;
-    if (descriptor >= 0) {
-        success = fchmod(descriptor, status.st_mode) == 0; // Same permissions as before.
-        success = write_all(descriptor, text) && success && rename(temporary, path) == 0;
-        if (!success) {
-            unlink(temporary);
-        }
-    }
-    set_signals_delayed(false);
-    free(temporary);
     return success;
 }
 
@@ -331,7 +253,7 @@ static bool format(char **arguments, Program *program) {
     if (!is_same) {
         // The real file, if the author gave a link.
         char *path = realpath(arguments[0], NULL);
-        success = path != NULL && replace_file(path, &text);
+        success = path != NULL && replace_file(path, text.bytes, text.length);
         free(path);
     }
     if (!success) {
@@ -387,6 +309,27 @@ static bool compile(const Command *command, Diagnostics *diagnostics, char **arg
     return success;
 }
 
+// azur init, add, remove, install and update. Returns false if name is none of them, or if
+// its arguments are wrong. success receives the result.
+static bool run_package_command(int argc, char **argv, bool *success) {
+    const char *name = argc >= 2 ? argv[1] : "";
+    const char *argument = argc == 3 ? argv[2] : NULL;
+    if (argc == 2 && strcmp(name, "init") == 0) {
+        *success = packages_init();
+    } else if (argc == 3 && strcmp(name, "add") == 0) {
+        *success = packages_add(argument);
+    } else if (argc == 3 && strcmp(name, "remove") == 0) {
+        *success = packages_remove(argument);
+    } else if (argc == 2 && strcmp(name, "install") == 0) {
+        *success = packages_install();
+    } else if ((argc == 2 || argc == 3) && strcmp(name, "update") == 0) {
+        *success = packages_update(argument);
+    } else {
+        return false;
+    }
+    return true;
+}
+
 static bool run_compiler(int argc, char **argv) {
     const Command *command = argc >= 3 ? find_command(argv[1]) : NULL;
     // Last: --json with check, --release with build.
@@ -409,7 +352,10 @@ static bool run_compiler(int argc, char **argv) {
 }
 
 int main(int argc, char **argv) {
-    bool success = run_compiler(argc, argv);
+    bool success;
+    if (!run_package_command(argc, argv, &success)) {
+        success = run_compiler(argc, argv);
+    }
     codegen_shutdown();
     // A full disk, for example, only shows up here: printf keeps the text.
     if (fflush(stdout) != 0 || ferror(stdout)) {

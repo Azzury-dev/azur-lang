@@ -33,7 +33,8 @@ this file. `git log` gives the detail of what is done.
 
 ## In progress
 
-v0.6: packages.
+v0.6. Done: `azur init`, `add`, `remove`, `install`, `update`, `import "pkg/..."`,
+`docs/packages.md`. Next: review, then tag.
 
 ## To do
 

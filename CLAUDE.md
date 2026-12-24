@@ -26,6 +26,10 @@ understand, not the cleverest one.
   - codegen.c: tree → object file.
   - format.c: azur fmt, tidies up a source file.
   - diagnostic.c: every error message.
+  - packages.c: azur init, add, remove, install and update.
+  - project.c: reads and writes azur.toml and azur.lock.
+  - source.c: where packages come from (git, local folder).
+  - files.c, sha256.c, version.c: files and folders, fingerprints, version numbers.
 - runtime/prelude.azr: functions provided by Azur, written in Azur.
 - runtime/std/*.azr: what `import "std/..."` gives: json, file, math, time.
 - runtime/runtime.c: linked into every Azur program (print, runtime errors).

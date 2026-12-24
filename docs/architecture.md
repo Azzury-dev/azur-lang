@@ -195,7 +195,23 @@ holds the address of this object and not that of the struct: `field_content` pre
   `Type.module`.
 - `is_visible` (`checker.c`) decides whether a name written without a module can designate a function.
   `find_imported_function` and `find_imported_structure` look for those written with one.
+- `locate_import` finds the file: beside the importer, in the library for `std/`, or in the
+  package for `pkg/`. `Module.package_folder` then forbids leaving this package.
 - Two functions with the same name in two files do not clash: LLVM renames the second.
+
+## Packages
+
+`packages.c` contains the commands. They all follow the same path: `require` follows the
+dependencies and chooses the versions, in a temporary folder, then `install_all` replaces
+everything at once. An error before `install_all` therefore changes nothing.
+
+- `project.c` reads and writes `azur.toml` and `azur.lock`.
+- `source.c` is the only file that knows where packages come from. To add a central registry:
+  a new form of address in `source_parse`, and its case in `source_fetch` and `source_latest`.
+- `files.c` copies, deletes and hashes folders, and starts other programs without a shell.
+
+When compiling, `packages_check` compares each imported package with `azur.lock`.
+`tests/run_packages.sh` plays all this with git repositories in `build/`, without Internet.
 
 ## Memory
 

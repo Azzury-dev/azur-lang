@@ -110,7 +110,8 @@ end
 - **Modules**: `import "folder/player" as player` at the top of the file, path without `.azr` and
   relative to the file. Then `player.create()` and the type `player.Player`. The module marks
   `export` before `function` or `type`. No variable may be named like a module. No
-  `require`, no returned table.
+  `require`, no returned table. A package installed by `azur add user/repo` is imported with
+  `import "pkg/name" as name`.
 - **Cycles**: two tables that refer to each other are never freed. Write `weak parent: Node?`
   in the child's `type`: the field becomes `nil` when the parent dies.
 - **Math**: `a:max(b)`, `a:min(b)`, `x:abs()`. The rest is in `std/math`, see below. For a C function:
