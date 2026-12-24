@@ -71,6 +71,37 @@ expect "--llvm montre main" \
     "$("$compiler" --llvm "$directory/source/simple.azr" | grep -c 'define void @azur_fn_main')" 1
 expect "fichiers temporaires" "$(ls -A "$TMPDIR")" ""
 
+# extern avec une bibliothèque à nous, hors des dossiers habituels du linker.
+cat >"$directory/essai.c" <<'FIN'
+#include <stdbool.h>
+#include <stdint.h>
+bool inverser(bool valeur) { return !valeur; }
+int64_t compter(bool a, bool b, int64_t n) { return a * 100 + b * 10 + n; }
+double moyenne(double a, double b) { return (a + b) / 2; }
+FIN
+cc -c "$directory/essai.c" -o "$directory/essai.o"
+ar rcs "$directory/libessai.a" "$directory/essai.o"
+cat >"$directory/source/extern.azr" <<'FIN'
+extern "essai" function inverser(valeur: bool): bool
+extern "essai" function compter(a: bool, b: bool, n: int): int
+extern "essai" function moyenne(a: float, b: float): float
+function main()
+  for i = 1, 2 do
+    print(inverser(i % 2 ~= 0))
+    print(compter(i % 2 ~= 0, inverser(i % 2 ~= 0), i))
+  end
+  print(moyenne(1.0, 2.0))
+end
+FIN
+expect "bibliothèque C" "$(LIBRARY_PATH="$directory" "$compiler" run "$directory/source/extern.azr" 2>&1)" \
+    "false
+101
+true
+12
+1.5"
+"$compiler" build "$directory/source/extern.azr" 2>/dev/null
+expect "bibliothèque C absente" $? 1
+
 # Une sortie impossible à écrire est un échec, pas un succès.
 write_program "$directory/source/full.azr" 42
 for arguments in "check $directory/source/full.azr --json" "--tree $directory/source/full.azr"; do

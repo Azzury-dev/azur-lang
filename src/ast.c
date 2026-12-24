@@ -38,6 +38,10 @@ Function *ast_new_function(Token name) {
     return function;
 }
 
+bool ast_is_extern(const Function *function) {
+    return function->library.length > 0;
+}
+
 Structure *ast_new_structure(Token name) {
     Structure *structure = allocate(sizeof(Structure));
     structure->name = name;
@@ -276,6 +280,11 @@ static void print_statements(const Statement *statement, int depth, FILE *output
 }
 
 static void print_function_line(const Function *function, FILE *output) {
+    if (ast_is_extern(function)) {
+        fputs("extern ", output);
+        print_token(function->library, output);
+        fputc(' ', output);
+    }
     fputs("function ", output);
     if (function->receiver != NULL) {
         fprintf(output, "%s.", function->receiver->name);

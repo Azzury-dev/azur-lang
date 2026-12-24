@@ -347,6 +347,11 @@ La v0.1 étend certaines de ces règles à `float` et `string` : voir la section
 - **Méthodes** : `function Joueur.soigner(self: Joueur, soin: int)` ajoute une méthode à un type : struct, tableau ou type de base. Le premier paramètre est toujours `self`, du type écrit avant le point.
 - **Appeler une méthode** : `bob:soigner(20)`, et seulement ainsi. `Joueur.soigner(bob, 20)` n’existe pas. Un nombre, un texte ou une table écrits directement demandent des parenthèses : `({ 1, 2 }):somme()`.
 - **Noms de méthodes** : deux types peuvent avoir chacun leur `somme`. Une méthode ne peut pas porter le nom d’un champ de sa struct.
+- **`extern`** : `extern "m" function sqrt(x: float): float`, au niveau du fichier. Le nom entre guillemets est celui donné au linker : `"m"` pour `libm`. Pour une bibliothèque hors des dossiers du système, il faut la variable d’environnement `LIBRARY_PATH`.
+- **Types possibles avec `extern`** : `c_int`, `c_string`, `int` (64 bits), `float` (`double`) et `bool`. `c_int` et `c_string` ne s’utilisent nulle part ailleurs.
+- **Conversions avec le C** : on donne un `int` pour un `c_int`, et le programme s’arrête avec l’erreur E0209 s’il ne tient pas dans 32 bits. On donne un `string` pour un `c_string`. Un `c_string` renvoyé devient un `string?`, car le C peut renvoyer `NULL`. Il est copié, et l’original n’est jamais libéré.
+- **Pas encore possible avec `extern`** : les fonctions à nombre d’arguments variable comme `printf`, les pointeurs et les structs du C.
+- **Mots-clés ajoutés** : `type`, `nil` et `extern`.
 - **`T?`** : un `T` ou `nil` se range directement dans un `T?`. L’inverse demande un test. `T??` est refusé, et `local x = nil` aussi, car le type est inconnu.
 - **Tester `nil`** : `==` et `~=` comparent un `T?` seulement à `nil`. Le compilateur suit ensuite la variable : dans `if x ~= nil then`, après `if x == nil then return end`, à droite de `x ~= nil and`, après `while x == nil do … end`, ou après `x = 5`. Remettre une valeur `T?` dans `x` annule ce qu’on savait.
 - **Champ `T?`** : le test ne compte que pour une variable. Il faut donc écrire `local cible = p.cible`, puis tester `cible`.

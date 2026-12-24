@@ -66,6 +66,9 @@ opération est entre parenthèses : `1 + 2 * 3` s'affiche `(1 + (2 * 3))`. Un
 - Une méthode est une `Function` dont `receiver` n'est pas `NULL`. Dans un appel
   `bob:soigner(20)`, `bob` est simplement le premier argument : le générateur traite
   donc les méthodes comme les autres fonctions.
+- Une fonction `extern` est une `Function` sans corps, avec `library`. Vue d'Azur, elle
+  prend des `int` et des `string` (`argument_type`). Le générateur convertit dans
+  `call_extern`, et `main.c` ajoute `-lNOM` au linker.
 - `expect_type` accepte un `T` ou `nil` à la place d'un `T?`, et note la conversion dans
   `converted`. Le générateur la fait dans `convert_to_optional`.
 - Le suivi de `nil` tient dans `is_not_nil`, un bool par variable. `learn_from` lit une
@@ -99,6 +102,7 @@ sur un petit programme en lisant `codegen.c`.
   `generate_int_operation` selon le type du côté gauche.
 - Une fonction Azur `f` s'appelle `azur_fn_f` dans l'exécutable, et celles du
   runtime `azur_rt_...`. Aucun nom ne peut donc gêner ceux du C.
+  Seule une fonction `extern` garde son vrai nom.
 - Une « erreur interne du compilateur » (E0904) est une faute de `codegen.c`, pas
   du programme Azur.
 

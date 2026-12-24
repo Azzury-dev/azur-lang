@@ -124,6 +124,7 @@ struct Parameter {
 struct Function {
     Type *receiver; // Pour une méthode, le type avant le point. Sinon NULL.
     Token name;
+    Token library; // Pour une fonction extern, sa bibliothèque. Sinon longueur 0.
     Parameter *parameters;
     Type *return_type; // NULL si la fonction ne renvoie rien.
     Statement *body;
@@ -143,6 +144,7 @@ Expression *ast_new_expression(ExpressionKind kind, Token token);
 Statement *ast_new_statement(StatementKind kind, Token token);
 Parameter *ast_new_parameter(Token name, Type *type);
 Function *ast_new_function(Token name);
+bool ast_is_extern(const Function *function);
 Structure *ast_new_structure(Token name);
 Field *ast_new_field(Token name, Type *type);
 

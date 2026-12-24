@@ -43,10 +43,11 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_EXPECTED_ASSIGN_OR_CALL] = {"E0015", "'=' ou '(' attendu"},
     [DIAG_RETURN_NOT_LAST] = {"E0016", "fin de bloc attendue après 'return'"},
     [DIAG_MISSING_END] = {"E0017", "'end' attendu pour fermer"},
-    [DIAG_EXPECTED_DECLARATION] = {"E0018", "'function' ou 'type' attendu"},
+    [DIAG_EXPECTED_DECLARATION] = {"E0018", "'function', 'type' ou 'extern' attendu"},
     [DIAG_TOO_DEEP] = {"E0019", "code trop imbriqué ou expression trop longue, à découper"},
     [DIAG_BREAK_NOT_LAST] = {"E0020", "fin de bloc attendue après 'break'"},
     [DIAG_CALL_WITH_DOT] = {"E0021", "une méthode s'appelle avec ':' et non '.' : ':' attendu"},
+    [DIAG_EXPECTED_LIBRARY] = {"E0022", "nom de bibliothèque entre guillemets attendu"},
     [DIAG_UNKNOWN_VARIABLE] = {"E0101", "variable inconnue"},
     [DIAG_UNKNOWN_FUNCTION] = {"E0102", "fonction inconnue"},
     [DIAG_UNKNOWN_TYPE] = {"E0103", "type inconnu"},
@@ -92,6 +93,9 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_METHOD_IS_FIELD] = {"E0142", "ce type a déjà un champ de ce nom"},
     [DIAG_UNKNOWN_METHOD] = {"E0143", "méthode inconnue pour ce type"},
     [DIAG_WRONG_RECEIVER] = {"E0144", "mauvais type pour appeler la méthode"},
+    [DIAG_C_TYPE_OUTSIDE] = {"E0145", "type réservé aux fonctions extern"},
+    [DIAG_NOT_A_C_TYPE] = {"E0146", "type impossible dans une fonction extern (possibles : c_int c_string int float bool)"},
+    [DIAG_WRONG_LIBRARY] = {"E0147", "nom de bibliothèque impossible (lettres, chiffres, _ - . +)"},
     [DIAG_USAGE] = {"E0901", "utilisation : azur COMMANDE fichier.azr\n"
                    "  build   crée l'exécutable\n"
                    "  run     compile puis lance\n"

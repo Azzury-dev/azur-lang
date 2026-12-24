@@ -20,6 +20,8 @@ typedef enum {
     TYPE_FLOAT,
     TYPE_BOOL,
     TYPE_STRING,
+    TYPE_C_INT,    // int du C, 32 bits. Seulement dans une fonction extern.
+    TYPE_C_STRING, // char * du C. Seulement dans une fonction extern.
     TYPE_NIL,      // La valeur nil, avant qu'on sache quel T? elle devient.
     TYPE_OPTIONAL, // T? : element, ou nil.
     TYPE_ARRAY,    // {T} : tableau d'elements.
@@ -66,6 +68,7 @@ extern const Type type_float;
 extern const Type type_bool;
 extern const Type type_string;
 extern const Type type_nil;
+extern const Type type_optional_string;
 
 // Type désigné par un nom, à résoudre par le vérificateur.
 Type *types_new_named(TypeList *list, Token name);

@@ -49,6 +49,7 @@ void azur_rt_release(Object *object);
 void azur_rt_drop(Object *object, Object **dead);
 Object *azur_rt_new_object(int64_t size, Destroy *destroy);
 String *azur_rt_string_from_int(int64_t value);
+String *azur_rt_string_from_c(const char *text);
 String *azur_rt_string_from_float(double value);
 String *azur_rt_string_from_bool(bool value);
 int64_t azur_rt_string_length(const String *string);
@@ -65,6 +66,7 @@ _Noreturn void azur_rt_zero_step(const char *file, int64_t line, int64_t column)
 _Noreturn void azur_rt_conversion(const char *file, int64_t line, int64_t column);
 _Noreturn void azur_rt_outside(const char *file, int64_t line, int64_t column,
                                int64_t index, int64_t length);
+_Noreturn void azur_rt_c_int(const char *file, int64_t line, int64_t column);
 Array *azur_rt_new_array(int64_t length, int64_t element_size, bool has_objects);
 void azur_rt_array_append(const char *file, int64_t line, int64_t column, Array *array,
                           int64_t index, int64_t element_size);
@@ -85,6 +87,7 @@ void azur_fn_main(void);
 #define OUTSIDE_MESSAGE "E0207 : indice %" PRId64 " hors limites (longueur %" PRId64 ")"
 #define REMOVE_MESSAGE                                                              \
     "E0208 : seule la dernière case peut recevoir nil (indice %" PRId64 ", longueur %" PRId64 ")"
+#define C_INT_MESSAGE "E0209 : cet int ne tient pas dans un c_int (32 bits)"
 #define OUTPUT_MESSAGE "azur: erreur E0203 : écriture de la sortie impossible\n"
 #define MEMORY_MESSAGE "azur: erreur E0206 : mémoire insuffisante\n"
 
@@ -113,6 +116,10 @@ _Noreturn void azur_rt_zero_step(const char *file, int64_t line, int64_t column)
 
 _Noreturn void azur_rt_conversion(const char *file, int64_t line, int64_t column) {
     stop_with_error(file, line, column, CONVERSION_MESSAGE);
+}
+
+_Noreturn void azur_rt_c_int(const char *file, int64_t line, int64_t column) {
+    stop_with_error(file, line, column, C_INT_MESSAGE);
 }
 
 // format contient deux %d : l'indice, puis la longueur.
@@ -276,6 +283,11 @@ static String *copy_text(const char *text) {
     String *string = new_string(strlen(text));
     memcpy(string->bytes, text, strlen(text));
     return string;
+}
+
+// Copie un texte venu du C, qui reste à lui : Azur ne le libère jamais.
+String *azur_rt_string_from_c(const char *text) {
+    return text != NULL ? copy_text(text) : NULL;
 }
 
 String *azur_rt_string_from_int(int64_t value) {

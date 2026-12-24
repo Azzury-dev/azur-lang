@@ -42,6 +42,7 @@ typedef struct {
     LLVMBuilderRef builder;
     LLVMTypeRef int_type;
     LLVMTypeRef float_type;
+    LLVMTypeRef c_int_type;
     LLVMTypeRef bool_type;
     LLVMTypeRef nothing_type;
     LLVMTypeRef object_type; // Adresse d'un objet compté.
@@ -61,6 +62,7 @@ typedef struct {
     LLVMValueRef string_from_bool;
     LLVMValueRef string_length;
     LLVMValueRef string_equal;
+    LLVMValueRef string_from_c;
     LLVMValueRef concatenate;
     LLVMValueRef retain;
     LLVMValueRef release;
@@ -74,6 +76,7 @@ typedef struct {
     LLVMValueRef step_error;
     LLVMValueRef conversion_error;
     LLVMValueRef outside_error;
+    LLVMValueRef c_int_error;
 } Codegen;
 
 // --- Outils ---
@@ -112,7 +115,10 @@ static LLVMTypeRef llvm_type(const Codegen *codegen, const Type *type) {
                    ? codegen->object_type
                    : optional_type(codegen, llvm_type(codegen, type->element));
     case TYPE_NIL:
+    case TYPE_C_STRING:
         return codegen->object_type;
+    case TYPE_C_INT:
+        return codegen->c_int_type;
     case TYPE_NAMED:
     case TYPE_UNKNOWN: // Impossibles après le vérificateur.
         break;
@@ -212,7 +218,7 @@ static bool has_counted_field(const Structure *structure) {
 static LLVMValueRef create_destroy(Codegen *codegen, const Structure *structure) {
     LLVMTypeRef parameters[] = {codegen->object_type, codegen->object_type};
     LLVMTypeRef type = LLVMFunctionType(codegen->nothing_type, parameters, 2, false);
-    LLVMValueRef function = LLVMAddFunction(codegen->module, "destroy", type);
+    LLVMValueRef function = LLVMAddFunction(codegen->module, ".destroy", type);
     LLVMSetLinkage(function, LLVMInternalLinkage);
 
     codegen->function = function;
@@ -245,13 +251,15 @@ static void declare_structure(Codegen *codegen, Structure *structure) {
 #define FUNCTION_PREFIX "azur_fn_"
 
 // Par exemple azur_fn_main, ou azur_fn_Joueur.soigner pour une méthode : le point
-// empêche de la confondre avec une fonction. L'appelant doit libérer le résultat.
+// empêche de la confondre avec une fonction. Une fonction extern garde son nom C.
+// L'appelant doit libérer le résultat.
 static char *binary_name(const Function *function) {
+    const char *prefix = ast_is_extern(function) ? "" : FUNCTION_PREFIX;
     bool is_method = function->receiver != NULL;
     const char *type = is_method ? function->receiver->name : "";
-    size_t size = strlen(FUNCTION_PREFIX) + strlen(type) + 1 + function->name.length + 1;
+    size_t size = strlen(prefix) + strlen(type) + 1 + function->name.length + 1;
     char *result = allocate(size);
-    snprintf(result, size, "%s%s%s%.*s", FUNCTION_PREFIX, type, is_method ? "." : "",
+    snprintf(result, size, "%s%s%s%.*s", prefix, type, is_method ? "." : "",
              (int)function->name.length, function->name.start);
     return result;
 }
@@ -483,7 +491,7 @@ static LLVMValueRef generate_string(Codegen *codegen, Token token) {
     free(text);
 
     LLVMValueRef object = LLVMConstStructInContext(codegen->context, fields, 4, false);
-    LLVMValueRef global = LLVMAddGlobal(codegen->module, LLVMTypeOf(object), "text");
+    LLVMValueRef global = LLVMAddGlobal(codegen->module, LLVMTypeOf(object), ".text");
     LLVMSetInitializer(global, object);
     LLVMSetGlobalConstant(global, true);
     LLVMSetLinkage(global, LLVMPrivateLinkage);
@@ -805,6 +813,65 @@ static LLVMValueRef generate_builtin_call(Codegen *codegen, const Expression *ca
     return NULL;
 }
 
+// --- Fonctions extern ---
+
+// Adresse des octets d'un string. Ils finissent par un '\0', comme le C l'attend.
+static LLVMValueRef string_bytes(const Codegen *codegen, LLVMValueRef string) {
+    // Même forme que String dans runtime.c : l'en-tête, la longueur, puis les octets.
+    LLVMTypeRef fields[] = {codegen->int_type, codegen->object_type, codegen->int_type};
+    LLVMTypeRef layout = LLVMStructTypeInContext(codegen->context, fields, 3, false);
+    LLVMValueRef after = int_constant(codegen, 1);
+    return LLVMBuildGEP2(codegen->builder, layout, string, &after, 1, "bytes");
+}
+
+static LLVMValueRef int_to_c_int(Codegen *codegen, LLVMValueRef value, Token token) {
+    LLVMBuilderRef builder = codegen->builder;
+    LLVMValueRef result = LLVMBuildTrunc(builder, value, codegen->c_int_type, "c_int");
+    // Si des bits ont été perdus, revenir à 64 bits donne un autre nombre.
+    LLVMValueRef back = LLVMBuildSExt(builder, result, codegen->int_type, "back");
+    stop_if(codegen, compare(codegen, LLVMIntNE, back, value), codegen->c_int_error, token);
+    return result;
+}
+
+// Les autres types ont la même forme en C et en Azur.
+static LLVMValueRef convert_to_c(Codegen *codegen, const Type *type, LLVMValueRef value,
+                                 Token token) {
+    switch (type->kind) {
+    case TYPE_C_INT:
+        return int_to_c_int(codegen, value, token);
+    case TYPE_C_STRING:
+        return string_bytes(codegen, value);
+    default:
+        return value;
+    }
+}
+
+static LLVMValueRef convert_from_c(Codegen *codegen, const Type *type, LLVMValueRef value) {
+    if (type != NULL && type->kind == TYPE_C_INT) {
+        return LLVMBuildSExt(codegen->builder, value, codegen->int_type, "int");
+    }
+    if (type != NULL && type->kind == TYPE_C_STRING) {
+        return call_function(codegen, codegen->string_from_c, &value, 1);
+    }
+    return value;
+}
+
+// --- Appels ---
+
+// values contient les arguments, dans l'ordre.
+static LLVMValueRef call_extern(Codegen *codegen, const Expression *call,
+                                LLVMValueRef *values, unsigned count) {
+    const Expression *argument = call->arguments;
+    const Parameter *parameter = call->function->parameters;
+    for (unsigned i = 0; i < count; i++) {
+        values[i] = convert_to_c(codegen, parameter->type, values[i], argument->token);
+        argument = argument->next;
+        parameter = parameter->next;
+    }
+    LLVMValueRef result = call_function(codegen, call->function->code, values, count);
+    return convert_from_c(codegen, call->function->return_type, result);
+}
+
 static LLVMValueRef generate_call(Codegen *codegen, const Expression *call) {
     if (call->builtin != BUILTIN_NONE) {
         return generate_builtin_call(codegen, call);
@@ -827,7 +894,9 @@ static LLVMValueRef generate_call(Codegen *codegen, const Expression *call) {
         index++;
     }
 
-    LLVMValueRef result = call_function(codegen, call->function->code, values, count);
+    LLVMValueRef result = ast_is_extern(call->function)
+                              ? call_extern(codegen, call, values, count)
+                              : call_function(codegen, call->function->code, values, count);
 
     for (index = 0; index < count; index++) {
         release_operand(codegen, operands[index]);
@@ -1253,6 +1322,22 @@ static void generate_block(Codegen *codegen, Statement *statement) {
 
 // --- Fonctions ---
 
+// Un bool tient sur 1 bit pour LLVM, mais sur un octet entier pour le C. Sans
+// l'attribut zeroext, les 7 autres bits pourraient valoir n'importe quoi. À appeler
+// pour toute fonction écrite en C.
+static void extend_bools(const Codegen *codegen, LLVMValueRef function,
+                         const LLVMTypeRef *parameters, unsigned count) {
+    const char *name = "zeroext";
+    unsigned kind = LLVMGetEnumAttributeKindForName(name, strlen(name));
+    LLVMAttributeRef attribute = LLVMCreateEnumAttribute(codegen->context, kind, 0);
+    for (unsigned i = 0; i < count; i++) {
+        if (parameters[i] == codegen->bool_type) {
+            // Le numéro 0 désigne le résultat : les paramètres commencent à 1.
+            LLVMAddAttributeAtIndex(function, i + 1, attribute);
+        }
+    }
+}
+
 // Déclare une fonction Azur sans son corps, pour pouvoir l'appeler avant sa
 // définition.
 static void declare_function(Codegen *codegen, Function *function) {
@@ -1266,7 +1351,7 @@ static void declare_function(Codegen *codegen, Function *function) {
     unsigned index = 0;
     for (const Parameter *parameter = function->parameters; parameter != NULL;
          parameter = parameter->next) {
-        types[index] = llvm_type(codegen, parameter->variable.type);
+        types[index] = llvm_type(codegen, parameter->type);
         index++;
     }
 
@@ -1278,7 +1363,9 @@ static void declare_function(Codegen *codegen, Function *function) {
     function->code = LLVMAddFunction(codegen->module, name, type);
     // Seule main est appelée par runtime.c. Rendre les autres internes permet
     // à LLVM de les fusionner avec leurs appels ou de les retirer.
-    if (strcmp(name, FUNCTION_PREFIX "main") != 0) {
+    if (ast_is_extern(function)) {
+        extend_bools(codegen, function->code, types, count);
+    } else if (strcmp(name, FUNCTION_PREFIX "main") != 0) {
         LLVMSetLinkage(function->code, LLVMInternalLinkage);
     }
     free(name);
@@ -1325,26 +1412,12 @@ static void generate_function(Codegen *codegen, Function *function) {
 
 // --- Module ---
 
-// Un bool tient sur 1 bit pour LLVM, mais sur un octet entier pour le C. Sans
-// l'attribut zeroext, les 7 autres bits pourraient valoir n'importe quoi.
-static void extend_bool(Codegen *codegen, LLVMValueRef function, unsigned parameter) {
-    const char *name = "zeroext";
-    unsigned kind = LLVMGetEnumAttributeKindForName(name, strlen(name));
-    // Le numéro 0 désigne le résultat : les paramètres commencent à 1.
-    LLVMAddAttributeAtIndex(function, parameter + 1,
-                            LLVMCreateEnumAttribute(codegen->context, kind, 0));
-}
-
 static LLVMValueRef declare_runtime_function(Codegen *codegen, const char *name,
                                              LLVMTypeRef result, LLVMTypeRef *parameters,
                                              unsigned count) {
     LLVMTypeRef type = LLVMFunctionType(result, parameters, count, false);
     LLVMValueRef function = LLVMAddFunction(codegen->module, name, type);
-    for (unsigned i = 0; i < count; i++) {
-        if (parameters[i] == codegen->bool_type) {
-            extend_bool(codegen, function, i);
-        }
-    }
+    extend_bools(codegen, function, parameters, count);
     return function;
 }
 
@@ -1407,6 +1480,8 @@ static void declare_string_functions(Codegen *codegen) {
         codegen, "azur_rt_string_length", codegen->int_type, &string, 1);
     codegen->string_equal = declare_runtime_function(
         codegen, "azur_rt_string_equal", codegen->bool_type, two_strings, 2);
+    codegen->string_from_c = declare_runtime_function(
+        codegen, "azur_rt_string_from_c", string, &string, 1);
     codegen->concatenate = declare_runtime_function(
         codegen, "azur_rt_concatenate", string, two_strings, 2);
 }
@@ -1439,12 +1514,13 @@ static void declare_runtime(Codegen *codegen) {
     codegen->division_error = declare_error(codegen, "azur_rt_division_by_zero");
     codegen->step_error = declare_error(codegen, "azur_rt_zero_step");
     codegen->conversion_error = declare_error(codegen, "azur_rt_conversion");
+    codegen->c_int_error = declare_error(codegen, "azur_rt_c_int");
 }
 
 static void declare_file_name(Codegen *codegen, const char *file) {
     LLVMValueRef text =
         LLVMConstStringInContext2(codegen->context, file, strlen(file), false);
-    codegen->file_name = LLVMAddGlobal(codegen->module, LLVMTypeOf(text), "file_name");
+    codegen->file_name = LLVMAddGlobal(codegen->module, LLVMTypeOf(text), ".file_name");
     LLVMSetInitializer(codegen->file_name, text);
     LLVMSetGlobalConstant(codegen->file_name, true);
     LLVMSetLinkage(codegen->file_name, LLVMPrivateLinkage);
@@ -1480,6 +1556,7 @@ static bool generate_module(Codegen *codegen, const char *file, Program *program
     codegen->builder = LLVMCreateBuilderInContext(codegen->context);
     codegen->int_type = LLVMInt64TypeInContext(codegen->context);
     codegen->float_type = LLVMDoubleTypeInContext(codegen->context);
+    codegen->c_int_type = LLVMInt32TypeInContext(codegen->context);
     codegen->bool_type = LLVMInt1TypeInContext(codegen->context);
     codegen->object_type = LLVMPointerTypeInContext(codegen->context, 0);
     codegen->nothing_type = LLVMVoidTypeInContext(codegen->context);
@@ -1496,7 +1573,9 @@ static bool generate_module(Codegen *codegen, const char *file, Program *program
     }
     for (Function *function = program->functions; function != NULL;
          function = function->next) {
-        generate_function(codegen, function);
+        if (!ast_is_extern(function)) {
+            generate_function(codegen, function);
+        }
     }
 
     if (!module_is_valid(codegen)) {

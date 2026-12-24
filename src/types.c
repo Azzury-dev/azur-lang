@@ -17,6 +17,9 @@ const Type type_float = {.kind = TYPE_FLOAT, .name = "float"};
 const Type type_bool = {.kind = TYPE_BOOL, .name = "bool"};
 const Type type_string = {.kind = TYPE_STRING, .name = "string"};
 const Type type_nil = {.kind = TYPE_NIL, .name = "nil"};
+// element n'est jamais modifié : la conversion est sans danger.
+const Type type_optional_string = {
+    .kind = TYPE_OPTIONAL, .name = "string?", .element = (Type *)&type_string};
 
 // name doit être alloué : la liste le libérera.
 static Type *new_type(TypeList *list, TypeKind kind, char *name, Token token) {

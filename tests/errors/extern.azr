@@ -1,0 +1,19 @@
+type P = { x: int, n: c_int }
+extern "c" function a(s: string, t: {int}, p: P, o: int?)
+extern "" function b()
+extern "c -o x" function c(): c_string?
+extern "c" function d(n: c_int, s: c_string): c_string
+extern "c" function d()
+extern "c" function print(s: c_string)
+extern "c" function e(b: bool, i: int, f: float): bool
+
+function f(n: c_int)
+end
+
+function main()
+  local n: c_int = 1
+  d("a", 1)
+  d(1.5)
+  print(d(1, "a"))
+  print(#d(1, "a"))
+end

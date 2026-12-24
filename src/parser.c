@@ -503,12 +503,13 @@ static Statement *parse_for(Parser *parser) {
     return statement;
 }
 
-// function et type ne sont jamais permis dans un bloc : si on en voit un, c'est que le
+// function, type et extern ne sont jamais permis dans un bloc : si on en voit un, c'est que le
 // end de la fonction précédente a été oublié.
 static bool is_at_block_end(const Parser *parser) {
     return check(parser, TOKEN_END) || check(parser, TOKEN_ELSE) ||
            check(parser, TOKEN_ELSEIF) || check(parser, TOKEN_FUNCTION) ||
-           check(parser, TOKEN_TYPE) || check(parser, TOKEN_END_OF_FILE);
+           check(parser, TOKEN_TYPE) || check(parser, TOKEN_EXTERN) ||
+           check(parser, TOKEN_END_OF_FILE);
 }
 
 // return = "return" [expression]
@@ -648,7 +649,29 @@ static Parameter *parse_parameters(Parser *parser) {
     return first;
 }
 
-// fonction = "function" [type "."] NOM paramètres [":" TYPE] bloc "end"
+// signature = paramètres [":" type]
+static void parse_signature(Parser *parser, Function *function) {
+    function->parameters = parse_parameters(parser);
+    if (match(parser, TOKEN_COLON)) {
+        function->return_type = parse_type(parser);
+    }
+}
+
+// fonction extern = "extern" TEXTE "function" NOM signature
+static Function *parse_extern(Parser *parser) {
+    expect(parser, TOKEN_EXTERN);
+    Token library = parser->current;
+    if (!match(parser, TOKEN_STRING)) {
+        report_syntax_error(parser, DIAG_EXPECTED_LIBRARY);
+    }
+    expect(parser, TOKEN_FUNCTION);
+    Function *function = ast_new_function(expect_name(parser));
+    function->library = library;
+    parse_signature(parser, function);
+    return function;
+}
+
+// fonction = "function" [type "."] NOM signature bloc "end"
 static Function *parse_function(Parser *parser) {
     Token opener = parser->current;
     expect(parser, TOKEN_FUNCTION);
@@ -659,17 +682,13 @@ static Function *parse_function(Parser *parser) {
     }
     Function *function = ast_new_function(expect_name(parser));
     function->receiver = receiver;
-    function->parameters = parse_parameters(parser);
-
-    if (match(parser, TOKEN_COLON)) {
-        function->return_type = parse_type(parser);
-    }
+    parse_signature(parser, function);
     function->body = parse_block(parser);
     expect_end(parser, opener);
     return function;
 }
 
-// programme = {fonction | déclaration de type}
+// programme = {fonction | fonction extern | déclaration de type}
 bool parser_parse(Diagnostics *diagnostics, const char *source, size_t length,
                   Program *program) {
     *program = (Program){0};
@@ -684,6 +703,9 @@ bool parser_parse(Diagnostics *diagnostics, const char *source, size_t length,
     while (!check(&parser, TOKEN_END_OF_FILE)) {
         if (check(&parser, TOKEN_FUNCTION)) {
             *function = parse_function(&parser);
+            function = &(*function)->next;
+        } else if (check(&parser, TOKEN_EXTERN)) {
+            *function = parse_extern(&parser);
             function = &(*function)->next;
         } else if (check(&parser, TOKEN_TYPE)) {
             *structure = parse_structure(&parser);

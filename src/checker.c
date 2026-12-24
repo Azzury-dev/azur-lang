@@ -26,6 +26,7 @@ typedef struct {
     Variable *variables;  // Variables visibles, la plus récente en premier.
     int block_depth;
     int loop_depth;       // Nombre de boucles autour de l'instruction.
+    bool in_extern;       // Pendant la vérification d'une signature extern.
     bool loop_has_break;  // Un break a été vu dans la boucle en cours.
 } Checker;
 
@@ -237,6 +238,8 @@ static const BasicType basic_types[] = {
     {{.start = "float", .length = 5}, TYPE_FLOAT},
     {{.start = "bool", .length = 4}, TYPE_BOOL},
     {{.start = "string", .length = 6}, TYPE_STRING},
+    {{.start = "c_int", .length = 5}, TYPE_C_INT},
+    {{.start = "c_string", .length = 8}, TYPE_C_STRING},
 };
 static const size_t basic_type_count = sizeof(basic_types) / sizeof(basic_types[0]);
 
@@ -261,6 +264,32 @@ static void report_unknown_type(Checker *checker, Token name) {
     }
     diagnostic_report_unknown(error_at(checker, name), DIAG_UNKNOWN_TYPE,
                               token_text(name), token_text(suggestion.best));
+}
+
+static bool is_c_type(const Type *type) {
+    return type->kind == TYPE_C_INT || type->kind == TYPE_C_STRING;
+}
+
+// Type vu par l'appelant d'une fonction : les types du C sont convertis.
+static const Type *argument_type(const Type *type) {
+    switch (type->kind) {
+    case TYPE_C_INT:
+        return &type_int;
+    case TYPE_C_STRING:
+        return &type_string;
+    default:
+        return type;
+    }
+}
+
+static const Type *result_type(const Function *function) {
+    if (function->return_type == NULL) {
+        return &type_nothing;
+    }
+    // Une fonction C peut toujours renvoyer NULL à la place d'un texte.
+    return function->return_type->kind == TYPE_C_STRING
+               ? &type_optional_string
+               : argument_type(function->return_type);
 }
 
 static SourceText type_text(const Type *type) {
@@ -290,6 +319,12 @@ static const Type *resolve_type(Checker *checker, Type *type) {
         return type;
     }
     type->kind = find_basic_type(type->token);
+    if (is_c_type(type) && !checker->in_extern) {
+        diagnostic_report_source(error_at(checker, type->token), DIAG_C_TYPE_OUTSIDE,
+                                 token_text(type->token));
+        type->kind = TYPE_UNKNOWN;
+        return type;
+    }
     if (type->kind != TYPE_UNKNOWN) {
         return type;
     }
@@ -382,7 +417,7 @@ static void check_arguments(Checker *checker, const Expression *call,
     Expression *argument = call->arguments;
     const Parameter *parameter = function->parameters;
     while (argument != NULL) {
-        expect_type(checker, argument, parameter->variable.type,
+        expect_type(checker, argument, argument_type(parameter->type),
                     DIAG_WRONG_ARGUMENT, call->token);
         argument = argument->next;
         parameter = parameter->next;
@@ -435,7 +470,8 @@ static const Type *check_builtin_call(Checker *checker, const Expression *call) 
 static void check_argument_values(Checker *checker, Expression *argument,
                                   const Parameter *parameter) {
     for (; argument != NULL; argument = argument->next) {
-        check_value_as(checker, argument, parameter != NULL ? parameter->type : NULL);
+        check_value_as(checker, argument,
+                       parameter != NULL ? argument_type(parameter->type) : NULL);
         parameter = parameter != NULL ? parameter->next : NULL;
     }
 }
@@ -445,7 +481,7 @@ static const Type *check_function_call(Checker *checker, Expression *call,
                                        const Function *function) {
     check_arguments(checker, call, function);
     call->function = function;
-    call->type = function->return_type != NULL ? function->return_type : &type_nothing;
+    call->type = result_type(function);
     return call->type;
 }
 
@@ -1314,6 +1350,42 @@ static void check_self(Checker *checker, const Function *method) {
     }
 }
 
+static bool is_library_character(char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+           c == '_' || c == '-' || c == '.' || c == '+';
+}
+
+static void check_extern_type(Checker *checker, const Type *type) {
+    bool possible = is_c_type(type) || type->kind == TYPE_INT || type->kind == TYPE_FLOAT ||
+                    type->kind == TYPE_BOOL || type->kind == TYPE_UNKNOWN;
+    if (!possible) {
+        diagnostic_report_source(error_at(checker, type->token), DIAG_NOT_A_C_TYPE,
+                                 type_text(type));
+    }
+}
+
+static void check_extern(Checker *checker, const Function *function) {
+    // Sans les guillemets. Le nom sera donné au linker.
+    const char *library = function->library.start + 1;
+    size_t length = function->library.length - 2;
+    bool valid = length > 0;
+    for (size_t i = 0; i < length; i++) {
+        valid = valid && is_library_character(library[i]);
+    }
+    if (!valid) {
+        diagnostic_report_source(error_at(checker, function->library), DIAG_WRONG_LIBRARY,
+                                 token_text(function->library));
+    }
+
+    for (const Parameter *parameter = function->parameters; parameter != NULL;
+         parameter = parameter->next) {
+        check_extern_type(checker, parameter->type);
+    }
+    if (function->return_type != NULL) {
+        check_extern_type(checker, function->return_type);
+    }
+}
+
 // Premier passage : tout ce que les appels ont besoin de connaître.
 static void check_signature(Checker *checker, Function *function) {
     if (function->receiver != NULL) {
@@ -1322,6 +1394,7 @@ static void check_signature(Checker *checker, Function *function) {
     } else {
         check_function_name(checker, function);
     }
+    checker->in_extern = ast_is_extern(function);
 
     for (Parameter *parameter = function->parameters; parameter != NULL;
          parameter = parameter->next) {
@@ -1330,8 +1403,12 @@ static void check_signature(Checker *checker, Function *function) {
     if (function->return_type != NULL) {
         resolve_type(checker, function->return_type);
     }
+    checker->in_extern = false;
     if (function->receiver != NULL) {
         check_self(checker, function);
+    }
+    if (ast_is_extern(function)) {
+        check_extern(checker, function);
     }
 }
 
@@ -1350,6 +1427,9 @@ static void check_main(Checker *checker) {
 
 // Second passage.
 static void check_body(Checker *checker, Function *function) {
+    if (ast_is_extern(function)) {
+        return;
+    }
     checker->function = function;
 
     // Les paramètres sont dans le même bloc que le corps : un local ne peut

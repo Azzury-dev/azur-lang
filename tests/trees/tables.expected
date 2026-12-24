@@ -10,3 +10,4 @@ function g(t: {{Arme}?}): {int}
 function {Arme}.h(self: {Arme}, n: int)
   self:h(1):i()
   a.b:h()[1]:g({1}, 2)
+extern "raylib" function InitWindow(largeur: c_int, hauteur: c_int, titre: c_string)

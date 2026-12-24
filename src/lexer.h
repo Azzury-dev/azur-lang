@@ -26,6 +26,7 @@ typedef enum {
     TOKEN_ELSE,
     TOKEN_ELSEIF,
     TOKEN_END,
+    TOKEN_EXTERN,
     TOKEN_FALSE,
     TOKEN_FOR,
     TOKEN_FUNCTION,

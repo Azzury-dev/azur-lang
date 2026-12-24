@@ -1,0 +1,4 @@
+function main()
+  print(1)
+
+extern "c" function f()

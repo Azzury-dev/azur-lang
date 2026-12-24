@@ -10,6 +10,7 @@
 #include "checker.h"
 #include "codegen.h"
 #include "diagnostic.h"
+#include "memory.h"
 #include "parser.h"
 
 #include <errno.h>
@@ -193,15 +194,51 @@ static bool run_command(char **arguments) {
     return WIFEXITED(status) && WEXITSTATUS(status) == 0;
 }
 
+static size_t count_externs(const Program *program) {
+    size_t count = 0;
+    for (const Function *function = program->functions; function != NULL;
+         function = function->next) {
+        count += ast_is_extern(function) ? 1 : 0;
+    }
+    return count;
+}
+
+// Une option -lNOM par fonction extern. La même bibliothèque peut donc revenir, ce qui
+// est sans effet. L'appelant doit libérer chaque option.
+static void add_libraries(const Program *program, char **arguments) {
+    for (const Function *function = program->functions; function != NULL;
+         function = function->next) {
+        if (ast_is_extern(function)) {
+            Token library = function->library;
+            char *option = allocate(strlen("-l") + library.length + 1);
+            memcpy(option, "-l", strlen("-l"));
+            // Le vérificateur n'accepte que des noms sans échappement.
+            decode_string(library, option + strlen("-l"));
+            *arguments = option;
+            arguments++;
+        }
+    }
+}
+
 // Assemble le programme et le runtime. cc connaît l'emplacement de la libc,
 // qu'il faudrait sinon chercher nous-mêmes pour appeler ld.
-static bool link_program(char *object, char *output) {
+static bool link_program(const Program *program, char *object, char *output) {
     char *runtime = runtime_path();
-    char *arguments[] = {"cc", object, runtime, "-o", output, NULL};
+    char *start[] = {"cc", object, runtime, "-o", output};
+    size_t start_count = sizeof(start) / sizeof(start[0]);
+    size_t count = start_count + count_externs(program);
+    char **arguments = allocate((count + 1) * sizeof(char *)); // Le dernier reste NULL.
+    memcpy(arguments, start, sizeof(start));
+    add_libraries(program, arguments + start_count);
+
     bool success = run_command(arguments);
     if (!success) {
         diagnostic_report_tool(DIAG_LINKER_FAILED, NULL);
     }
+    for (size_t i = start_count; i < count; i++) {
+        free(arguments[i]);
+    }
+    free(arguments);
     free(runtime);
     return success;
 }
@@ -218,7 +255,7 @@ static bool build(const char *path, Program *program) {
     bool success = false;
     if (create_temporary_files(&files)) {
         success = codegen_write_object(path, program, files.object) &&
-                  link_program(files.object, output);
+                  link_program(program, files.object, output);
         delete_temporary_files(&files);
     }
     free(output);
@@ -239,7 +276,7 @@ static bool run(const char *path, Program *program) {
     int descriptor = -1;
     int reason = 0; // Copie de errno, que les appels suivants écrasent.
     bool compiled = codegen_write_object(path, program, files.object) &&
-                    link_program(files.object, files.program);
+                    link_program(program, files.object, files.program);
     if (compiled) {
         descriptor = open(files.program, O_RDONLY | O_CLOEXEC);
         reason = errno;

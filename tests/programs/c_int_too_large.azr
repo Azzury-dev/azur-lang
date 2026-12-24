@@ -1,0 +1,6 @@
+extern "c" function abs(n: c_int): c_int
+
+function main()
+  print(abs(-2147483647))
+  print(abs(2147483648))
+end

@@ -38,3 +38,6 @@ proche de Lua, compatible avec un futur transpileur Luau.
 | `Joueur.soigner(bob, 20)` | Refusé, seul `bob:soigner(20)` existe | Une seule façon d'écrire chaque chose. |
 | Fonction rangée dans un type sans `self` (constructeur) | Refusée | Une fonction ordinaire suffit : `creerJoueur("Bob")`. |
 | Méthode du nom d'un champ | Refusée | En Luau, le champ cacherait la méthode. |
+| `c_string` renvoyé par le C | Devient `string?`, copié | Le C renvoie souvent `NULL`, et on ne sait pas à qui appartient l'original. |
+| `int`, `float`, `bool` dans `extern` | Permis en plus de `c_int` et `c_string` | `int64_t`, `double` et `bool` du C ont exactement la même forme. |
+| Dossier d'une bibliothèque | Variable `LIBRARY_PATH`, déjà comprise par GCC | Aucune option à ajouter à `azur`. |

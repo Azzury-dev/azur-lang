@@ -1,0 +1,1 @@
+tests/errors/extern_library.azr:1:8: erreur E0022 : nom de bibliothèque entre guillemets attendu avant 'c'
