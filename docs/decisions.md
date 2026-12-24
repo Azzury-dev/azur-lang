@@ -7,3 +7,4 @@ proche de Lua, compatible avec un futur transpileur Luau.
 
 | Sujet | Décision | Raison |
 | --- | --- | --- |
+| JSON : fichier illisible | Erreur E0902 dans le tableau, ligne 0 et colonne 0 | Un outil qui lit le JSON ne doit pas avoir à lire aussi stderr. |

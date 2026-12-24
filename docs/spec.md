@@ -252,6 +252,8 @@ Chaque erreur a un code stable, une position et, si possible, une correction :
 }
 ```
 
+`azur check main.azr --json` écrit sur la sortie standard un tableau de ces erreurs, une par ligne, ou `[]` s’il n’y en a pas. `suggestion` est absente quand il n’y en a pas. Le code de sortie est `0` sans erreur, `1` sinon. Un fichier illisible donne une erreur à la ligne 0.
+
 ### Compilation rapide
 
 `azur build` et `azur run` limitent les optimisations pour compiler vite. Les optimisations lourdes sont réservées à `--release`.

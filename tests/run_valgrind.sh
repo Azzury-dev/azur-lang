@@ -22,6 +22,9 @@ cp tests/programs/*.azr "$directory"
     for source in tests/errors/*.azr tests/valid/*.azr; do
         echo "build/azur check $source"
     done
+    for source in tests/json/*.azr; do
+        echo "build/azur check $source --json"
+    done
     for source in tests/trees/*.azr; do
         echo "build/azur --tree $source"
     done

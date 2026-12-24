@@ -8,6 +8,7 @@
 # tests/valid/NOM.azr doit réussir sans rien afficher.
 # tests/programs/NOM.azr est lancé avec azur run : NOM.expected contient tout ce
 # qu'il affiche, puis une ligne [code N] avec son code de sortie.
+# tests/json/NOM.azr est vérifié avec --json : même principe que programs.
 # À lancer depuis la racine du projet : les messages contiennent le chemin.
 
 compiler=$1
@@ -44,6 +45,11 @@ done
 
 for source in tests/programs/*.azr; do
     actual=$("$compiler" run "$source" 2>&1; echo "[code $?]")
+    check "$source" "${source%.azr}.expected" 0 0 "$actual"
+done
+
+for source in tests/json/*.azr; do
+    actual=$("$compiler" check "$source" --json 2>&1; echo "[code $?]")
     check "$source" "${source%.azr}.expected" 0 0 "$actual"
 done
 

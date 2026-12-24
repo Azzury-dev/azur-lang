@@ -1,7 +1,7 @@
 // Rôle : troisième étape, vérifier les noms et les types.
 // Reçoit : l'arbre construit par le parser.
-// Produit : le même arbre avec ses types remplis, ou des messages d'erreur
-//           sur stderr.
+// Produit : le même arbre avec ses types remplis, ou des erreurs dans
+//           diagnostics.
 //
 // Il y a deux passages : d'abord les signatures de toutes les fonctions, puis
 // leurs corps. Une fonction peut ainsi être appelée avant sa définition.
@@ -15,19 +15,15 @@
 #include <string.h>
 
 typedef struct {
-    const char *file;
+    Diagnostics *diagnostics;
     Function *functions;  // print, puis les fonctions du programme.
     Function *function;   // Fonction dont on vérifie le corps.
     Variable *variables;  // Variables visibles, la plus récente en premier.
     int block_depth;
-    bool had_error;
 } Checker;
 
-// À appeler juste avant chaque message d'erreur : note l'échec et donne la
-// position à afficher.
-static SourcePosition error_at(Checker *checker, Token token) {
-    checker->had_error = true;
-    return (SourcePosition){checker->file, token.line, token.column};
+static SourcePosition error_at(const Checker *checker, Token token) {
+    return (SourcePosition){checker->diagnostics, token.line, token.column};
 }
 
 static bool same_name(Token a, Token b) {
@@ -584,7 +580,7 @@ static void check_body(Checker *checker, Function *function) {
     }
 }
 
-bool checker_check(const char *file, Program *program) {
+bool checker_check(Diagnostics *diagnostics, Program *program) {
     // print est décrite comme une fonction ordinaire, placée devant les autres :
     // ses appels suivent alors les mêmes règles.
     Parameter print_parameter = {.variable = {.type = TYPE_INT}};
@@ -594,7 +590,7 @@ bool checker_check(const char *file, Program *program) {
         .return_type = TYPE_NOTHING,
         .next = program->functions,
     };
-    Checker checker = {.file = file, .functions = &print};
+    Checker checker = {.diagnostics = diagnostics, .functions = &print};
 
     for (Function *function = program->functions; function != NULL;
          function = function->next) {
@@ -605,5 +601,5 @@ bool checker_check(const char *file, Program *program) {
          function = function->next) {
         check_body(&checker, function);
     }
-    return !checker.had_error;
+    return diagnostics->count == 0;
 }

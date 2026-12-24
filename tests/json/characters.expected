@@ -1,0 +1,8 @@
+[
+  {"code": "E0001", "message": "caractère inattendu : '\"'", "file": "tests/json/characters.azr", "line": 2, "column": 3},
+  {"code": "E0001", "message": "caractère inattendu : '\\'", "file": "tests/json/characters.azr", "line": 2, "column": 5},
+  {"code": "E0001", "message": "caractère inattendu : '\ufffd'", "file": "tests/json/characters.azr", "line": 2, "column": 7},
+  {"code": "E0001", "message": "caractère inattendu : octet 0x01", "file": "tests/json/characters.azr", "line": 2, "column": 9},
+  {"code": "E0001", "message": "caractère inattendu : 'é'", "file": "tests/json/characters.azr", "line": 2, "column": 11}
+]
+[code 1]

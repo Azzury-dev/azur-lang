@@ -116,6 +116,10 @@ Quand il manque quelque chose, l'erreur montre le jeton trouvé à la place. S'i
 est sur une autre ligne, elle montre plutôt la fin de la ligne incomplète. Voir
 `error_position` dans `parser.c`.
 
+Chaque message est écrit en mémoire entre `start_report` et `finish_report`. C'est
+`finish_report` qui choisit entre texte et JSON, selon le champ `json` de
+`Diagnostics`. Cette structure suit toute la compilation et compte les erreurs.
+
 Pour ajouter une erreur : un genre dans `DiagnosticKind` (`diagnostic.h`), puis
 son code et son message dans `diagnostic_texts` (`diagnostic.c`). Choisis ensuite
 la fonction `diagnostic_report_...` dont la forme convient.
@@ -129,12 +133,13 @@ la fonction `diagnostic_report_...` dont la forme convient.
   `tests/run_valgrind.sh`. Compte moins d'une minute. S'il refuse de démarrer
   (« function redirection »), la glibc n'est plus à jour : `sudo pacman -Syu`.
 - `tests/test_lexer.c` : teste le lexer directement.
-- `tests/run_programs.sh` : teste le compilateur entier sur quatre dossiers.
+- `tests/run_programs.sh` : teste le compilateur entier sur cinq dossiers.
   - `tests/errors/NOM.azr` : programme fautif, message attendu dans `NOM.expected`.
   - `tests/trees/NOM.azr` : programme correct, arbre attendu dans `NOM.expected`.
   - `tests/valid/NOM.azr` : programme correct, accepté sans aucun message.
   - `tests/programs/NOM.azr` : programme lancé. `NOM.expected` contient ce qu'il
     affiche, puis `[code N]`, son code de sortie.
+  - `tests/json/NOM.azr` : vérifié avec `--json`, même format de `NOM.expected`.
 - `tests/run_depth.sh` : fabrique des programmes très profonds et vérifie E0019.
 - `tests/run_build.sh` : noms de fichiers difficiles, fichiers temporaires.
 

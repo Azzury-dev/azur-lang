@@ -93,6 +93,31 @@ static bool is_utf8_continuation(char c) {
     return ((unsigned char)c & 0xC0) == 0x80;
 }
 
+size_t utf8_length(SourceText text) {
+    const unsigned char *bytes = (const unsigned char *)text.start;
+    unsigned char first = bytes[0];
+    if (first < 0x80) {
+        return 1;
+    }
+
+    // 0x80 à 0xC1 et plus de 0xF4 ne commencent jamais un caractère valide.
+    size_t length = first >= 0xF0 ? 4 : first >= 0xE0 ? 3 : 2;
+    if (first < 0xC2 || first > 0xF4 || length > text.length) {
+        return 0;
+    }
+    for (size_t i = 1; i < length; i++) {
+        if (!is_utf8_continuation(text.start[i])) {
+            return 0;
+        }
+    }
+    // Écritures trop longues, demi-codes réservés à UTF-16, et codes trop grands.
+    bool forbidden = (first == 0xE0 && bytes[1] < 0xA0) ||
+                     (first == 0xED && bytes[1] > 0x9F) ||
+                     (first == 0xF0 && bytes[1] < 0x90) ||
+                     (first == 0xF4 && bytes[1] > 0x8F);
+    return forbidden ? 0 : length;
+}
+
 // --- Lecture ---
 
 static bool is_at_end(const Lexer *lexer) {

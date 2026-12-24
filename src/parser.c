@@ -1,6 +1,6 @@
 // Rôle : deuxième étape, construire l'arbre du programme.
 // Reçoit : le contenu d'un fichier .azr, qu'il fait découper par le lexer.
-// Produit : un Program, ou des messages d'erreur sur stderr.
+// Produit : un Program, ou des erreurs dans diagnostics.
 //
 // Il y a une fonction par règle de grammaire. Chacune regarde le jeton
 // courant, consomme les siens et renvoie un nœud.
@@ -12,11 +12,10 @@
 #include "parser.h"
 
 typedef struct {
-    const char *file;
+    Diagnostics *diagnostics;
     Lexer lexer;
     Token previous; // Dernier jeton consommé.
     Token current;  // Prochain jeton à consommer.
-    bool had_error;
     int depth; // Nombre de blocs et d'expressions en cours de lecture.
 } Parser;
 
@@ -27,9 +26,8 @@ static Token next_valid_token(Parser *parser) {
     Token token = lexer_next(&parser->lexer);
 
     while (token.kind == TOKEN_ERROR) {
-        SourcePosition position = {parser->file, token.line, token.column};
+        SourcePosition position = {parser->diagnostics, token.line, token.column};
         diagnostic_report_source(position, token.error, token_text(token));
-        parser->had_error = true;
         token = lexer_next(&parser->lexer);
     }
     return token;
@@ -65,36 +63,44 @@ static SourcePosition error_position(const Parser *parser, DiagnosticKind kind) 
                             kind == DIAG_EXPECTED_FUNCTION;
 
     if (current_is_wrong || current.line == previous.line) {
-        return (SourcePosition){parser->file, current.line, current.column};
+        return (SourcePosition){parser->diagnostics, current.line, current.column};
     }
     int after_previous = previous.column + (int)previous.length;
-    return (SourcePosition){parser->file, previous.line, after_previous};
+    return (SourcePosition){parser->diagnostics, previous.line, after_previous};
 }
 
 // Lit le reste du fichier sans l'analyser, pour signaler quand même les
 // erreurs du lexer qui s'y trouvent.
 static void stop_parsing(Parser *parser) {
-    parser->had_error = true;
     while (!check(parser, TOKEN_END_OF_FILE)) {
         parser->current = next_valid_token(parser);
     }
 }
 
-// expected est le symbole manquant pour DIAG_EXPECTED_SYMBOL, sinon NULL.
-static void report_syntax_error(Parser *parser, DiagnosticKind kind,
-                                const char *expected) {
-    // Après une première erreur, les suivantes n'en sont souvent que l'effet.
-    if (!parser->had_error) {
-        diagnostic_report_syntax(error_position(parser, kind), kind, expected,
+// Après une première erreur, les suivantes n'en sont souvent que l'effet : on ne
+// les signale pas.
+static bool has_error(const Parser *parser) {
+    return parser->diagnostics->count > 0;
+}
+
+static void report_syntax_error(Parser *parser, DiagnosticKind kind) {
+    if (!has_error(parser)) {
+        diagnostic_report_syntax(error_position(parser, kind), kind,
                                  token_text(parser->current));
     }
     stop_parsing(parser);
 }
 
 static void expect(Parser *parser, TokenKind kind) {
-    if (!match(parser, kind)) {
-        report_syntax_error(parser, DIAG_EXPECTED_SYMBOL, token_kind_name(kind));
+    if (match(parser, kind)) {
+        return;
     }
+    if (!has_error(parser)) {
+        diagnostic_report_missing_symbol(error_position(parser, DIAG_EXPECTED_SYMBOL),
+                                         token_kind_name(kind),
+                                         token_text(parser->current));
+    }
+    stop_parsing(parser);
 }
 
 // opener est le mot-clé du bloc à fermer : function, if ou while.
@@ -102,7 +108,7 @@ static void expect_end(Parser *parser, Token opener) {
     if (match(parser, TOKEN_END)) {
         return;
     }
-    if (!parser->had_error) {
+    if (!has_error(parser)) {
         diagnostic_report_missing_end(error_position(parser, DIAG_MISSING_END),
                                       token_kind_name(opener.kind), opener.line,
                                       token_text(parser->current));
@@ -115,7 +121,7 @@ static void expect_end(Parser *parser, Token opener) {
 static Token expect_identifier(Parser *parser, DiagnosticKind error) {
     Token token = parser->current;
     if (!match(parser, TOKEN_IDENTIFIER)) {
-        report_syntax_error(parser, error, NULL);
+        report_syntax_error(parser, error);
     }
     return token;
 }
@@ -126,8 +132,8 @@ static Token expect_identifier(Parser *parser, DiagnosticKind error) {
 // 1 + 1 + 1 + ... se lit avec une simple boucle mais donne un arbre profond.
 
 static void report_too_deep(Parser *parser, Token token) {
-    if (!parser->had_error) {
-        SourcePosition position = {parser->file, token.line, token.column};
+    if (!has_error(parser)) {
+        SourcePosition position = {parser->diagnostics, token.line, token.column};
         diagnostic_report_too_deep(position, AST_MAX_DEPTH);
     }
     stop_parsing(parser);
@@ -246,7 +252,7 @@ static Expression *parse_primary(Parser *parser) {
         return inside;
     }
     default:
-        report_syntax_error(parser, DIAG_EXPECTED_EXPRESSION, NULL);
+        report_syntax_error(parser, DIAG_EXPECTED_EXPRESSION);
         return NULL;
     }
 }
@@ -368,7 +374,7 @@ static Statement *parse_return(Parser *parser) {
         statement->value = parse_expression(parser);
     }
     if (!is_at_block_end(parser)) {
-        report_syntax_error(parser, DIAG_RETURN_NOT_LAST, NULL);
+        report_syntax_error(parser, DIAG_RETURN_NOT_LAST);
     }
     return statement;
 }
@@ -389,7 +395,7 @@ static Statement *parse_assign_or_call(Parser *parser) {
     if (match(parser, TOKEN_ASSIGN)) {
         assign->value = parse_expression(parser);
     } else {
-        report_syntax_error(parser, DIAG_EXPECTED_ASSIGN_OR_CALL, NULL);
+        report_syntax_error(parser, DIAG_EXPECTED_ASSIGN_OR_CALL);
     }
     return assign;
 }
@@ -408,7 +414,7 @@ static Statement *parse_statement(Parser *parser) {
     case TOKEN_IDENTIFIER:
         return parse_assign_or_call(parser);
     default:
-        report_syntax_error(parser, DIAG_EXPECTED_STATEMENT, NULL);
+        report_syntax_error(parser, DIAG_EXPECTED_STATEMENT);
         return NULL;
     }
 }
@@ -475,9 +481,9 @@ static Function *parse_function(Parser *parser) {
 }
 
 // programme = {fonction}
-bool parser_parse(const char *file, const char *source, size_t length,
+bool parser_parse(Diagnostics *diagnostics, const char *source, size_t length,
                   Program *program) {
-    Parser parser = {.file = file, .lexer = lexer_create(source, length)};
+    Parser parser = {.diagnostics = diagnostics, .lexer = lexer_create(source, length)};
     parser.current = next_valid_token(&parser);
 
     program->functions = NULL;
@@ -487,10 +493,10 @@ bool parser_parse(const char *file, const char *source, size_t length,
         slot = &(*slot)->next;
     }
     if (!check(&parser, TOKEN_END_OF_FILE)) {
-        report_syntax_error(&parser, DIAG_EXPECTED_FUNCTION, NULL);
+        report_syntax_error(&parser, DIAG_EXPECTED_FUNCTION);
     }
 
-    if (parser.had_error) {
+    if (has_error(&parser)) {
         ast_free_program(program);
         return false;
     }

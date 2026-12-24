@@ -1,0 +1,7 @@
+function main()
+  local score = 1
+  print(scroe)
+  score = true
+  if not score == 2 then
+  end
+end

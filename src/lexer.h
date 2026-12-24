@@ -81,6 +81,10 @@ Lexer lexer_create(const char *source, size_t length);
 // de signaler plusieurs erreurs en une seule compilation.
 Token lexer_next(Lexer *lexer);
 
+// Nombre d'octets du caractère UTF-8 placé au début de text, ou 0 s'il est
+// invalide. text ne doit pas être vide.
+size_t utf8_length(SourceText text);
+
 // Texte du jeton dans le source, pour les messages d'erreur.
 SourceText token_text(Token token);
 

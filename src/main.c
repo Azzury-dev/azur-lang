@@ -32,7 +32,8 @@ typedef struct {
 
 // Lit le flux jusqu'au bout en agrandissant le tampon au besoin : demander la
 // taille à l'avance ne marche pas avec tous les fichiers (dossier, tube).
-static bool read_stream(FILE *stream, const char *path, Source *source) {
+// Renvoie false si la lecture échoue.
+static bool read_stream(FILE *stream, Source *source) {
     size_t capacity = 4096;
     source->length = 0;
     source->text = malloc(capacity);
@@ -41,7 +42,6 @@ static bool read_stream(FILE *stream, const char *path, Source *source) {
         source->length += fread(source->text + source->length, 1,
                                 capacity - source->length, stream);
         if (ferror(stream)) {
-            diagnostic_report_tool(DIAG_CANNOT_READ_FILE, path);
             free(source->text);
             return false;
         }
@@ -57,18 +57,19 @@ static bool read_stream(FILE *stream, const char *path, Source *source) {
         source->text = larger;
     }
     diagnostic_report_tool(DIAG_OUT_OF_MEMORY, NULL);
-    return false;
+    exit(EXIT_FAILURE);
 }
 
 // En cas de succès, l'appelant doit libérer source->text.
-static bool read_file(const char *path, Source *source) {
-    FILE *stream = fopen(path, "rb");
-    if (stream == NULL) {
-        diagnostic_report_tool(DIAG_CANNOT_READ_FILE, path);
-        return false;
+static bool read_file(Diagnostics *diagnostics, Source *source) {
+    FILE *stream = fopen(diagnostics->file, "rb");
+    bool success = stream != NULL && read_stream(stream, source);
+    if (!success) {
+        diagnostic_report_unreadable_file(diagnostics);
     }
-    bool success = read_stream(stream, path, source);
-    fclose(stream);
+    if (stream != NULL) {
+        fclose(stream);
+    }
     return success;
 }
 
@@ -292,31 +293,37 @@ static const Command *find_command(const char *name) {
     return NULL;
 }
 
-static bool compile(const Command *command, const char *path, const Source *source) {
+static bool compile(const Command *command, Diagnostics *diagnostics,
+                    const Source *source) {
     Program program;
-    if (!parser_parse(path, source->text, source->length, &program)) {
+    if (!parser_parse(diagnostics, source->text, source->length, &program)) {
         return false;
     }
-    bool success = !command->needs_check || checker_check(path, &program);
-    success = success && command->execute(path, &program);
+    bool success = !command->needs_check || checker_check(diagnostics, &program);
+    success = success && command->execute(diagnostics->file, &program);
     ast_free_program(&program);
     return success;
 }
 
 static bool run_compiler(int argc, char **argv) {
-    const Command *command = argc == 3 ? find_command(argv[1]) : NULL;
-    if (command == NULL) {
+    const Command *command = argc >= 3 ? find_command(argv[1]) : NULL;
+    // --json n'est prévu qu'avec check, en dernier.
+    bool json = argc == 4 && command != NULL && command->execute == check &&
+                strcmp(argv[3], "--json") == 0;
+    if (command == NULL || (argc != 3 && !json)) {
         diagnostic_report_tool(DIAG_USAGE, NULL);
         return false;
     }
 
-    const char *path = argv[2];
+    Diagnostics diagnostics = {.file = argv[2], .json = json};
     Source source;
-    if (!read_file(path, &source)) {
-        return false;
+    bool success = false;
+    diagnostics_begin(&diagnostics);
+    if (read_file(&diagnostics, &source)) {
+        success = compile(command, &diagnostics, &source);
+        free(source.text);
     }
-    bool success = compile(command, path, &source);
-    free(source.text);
+    diagnostics_end(&diagnostics);
     return success;
 }
 

@@ -1,12 +1,21 @@
 // Rôle : regrouper tous les messages d'erreur du compilateur.
 // Reçoit : le genre d'erreur, sa position et le texte concerné.
-// Produit : un message en français sur stderr.
+// Produit : un message en français sur stderr, ou du JSON sur stdout.
+//
+// Chaque message est d'abord écrit en mémoire, entre start_report et
+// finish_report. Les fonctions diagnostic_report_... n'ont donc pas à savoir s'il
+// sortira en texte ou en JSON.
+
+// Rend visible open_memstream.
+#define _POSIX_C_SOURCE 200809L
 
 #include "diagnostic.h"
 
 #include "ast.h"
 
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 typedef struct {
     const char *code;
@@ -21,8 +30,8 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_INTEGER_TOO_LARGE] = {"E0002", "entier trop grand (maximum 9223372036854775807)"},
     [DIAG_MALFORMED_NUMBER] = {"E0003", "nombre mal écrit"},
     [DIAG_FLOAT_DIVISION] = {"E0004", "division float pas encore disponible, utilise // pour une division entière"},
-    // Ceux du parser sont suivis de « avant ... » : voir print_found.
-    [DIAG_EXPECTED_SYMBOL] = {"E0010", "attendu"},
+    // Ceux du parser sont suivis de « avant ... » : voir finish_syntax_report.
+    [DIAG_EXPECTED_SYMBOL] = {"E0010", ""}, // Le message commence par le symbole.
     [DIAG_EXPECTED_NAME] = {"E0011", "nom attendu"},
     [DIAG_EXPECTED_TYPE] = {"E0012", "type attendu"},
     [DIAG_EXPECTED_EXPRESSION] = {"E0013", "expression attendue"},
@@ -56,7 +65,7 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_USAGE] = {"E0901", "utilisation : azur COMMANDE fichier.azr\n"
                    "  build   crée l'exécutable\n"
                    "  run     compile puis lance\n"
-                   "  check   vérifie sans compiler\n"
+                   "  check   vérifie sans compiler (--json à la fin : erreurs en JSON)\n"
                    "  --tree  affiche l'arbre\n"
                    "  --llvm  affiche le code LLVM"},
     [DIAG_CANNOT_READ_FILE] = {"E0902", "lecture du fichier impossible"},
@@ -68,141 +77,265 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_CANNOT_RUN] = {"E0908", "lancement du programme impossible"},
 };
 
-static void print_header(SourcePosition position, const char *code) {
-    fprintf(stderr, "%s:%d:%d: erreur %s : ",
-            position.file, position.line, position.column, code);
+// --- JSON ---
+
+static void print_json_text(SourceText text) {
+    putchar('"');
+    while (text.length > 0) {
+        unsigned char c = (unsigned char)text.start[0];
+        size_t length = utf8_length(text);
+
+        if (length == 0) {
+            // JSON doit être en UTF-8 valide : caractère de remplacement.
+            fputs("\\ufffd", stdout);
+            length = 1;
+        } else if (c == '"' || c == '\\') {
+            printf("\\%c", c);
+        } else if (c < 0x20) {
+            printf("\\u%04x", c);
+        } else {
+            fwrite(text.start, 1, length, stdout);
+        }
+        text.start += length;
+        text.length -= length;
+    }
+    putchar('"');
 }
 
-static void print_quoted(SourceText text) {
+static SourceText text_of(const char *string) {
+    return (SourceText){string, strlen(string)};
+}
+
+static void print_json_error(SourcePosition position, const char *code,
+                             SourceText message, SourceText suggestion) {
+    // Une virgule sépare cette erreur de la précédente.
+    fputs(position.diagnostics->count > 0 ? ",\n  {" : "\n  {", stdout);
+    printf("\"code\": \"%s\", \"message\": ", code);
+    print_json_text(message);
+    fputs(", \"file\": ", stdout);
+    print_json_text(text_of(position.diagnostics->file));
+    printf(", \"line\": %d, \"column\": %d", position.line, position.column);
+    if (suggestion.length > 0) {
+        fputs(", \"suggestion\": ", stdout);
+        print_json_text(suggestion);
+    }
+    putchar('}');
+}
+
+void diagnostics_begin(const Diagnostics *diagnostics) {
+    if (diagnostics->json) {
+        putchar('[');
+    }
+}
+
+void diagnostics_end(const Diagnostics *diagnostics) {
+    if (diagnostics->json) {
+        fputs(diagnostics->count > 0 ? "\n]\n" : "]\n", stdout);
+    }
+}
+
+// --- Écriture d'un message ---
+
+typedef struct {
+    SourcePosition position;
+    const char *code;
+    FILE *stream; // Où écrire le message.
+    char *buffer; // Son texte, tenu à jour par stream.
+    size_t length;
+} Report;
+
+static void start_report(Report *report, SourcePosition position, DiagnosticKind kind) {
+    report->position = position;
+    report->code = diagnostic_texts[kind].code;
+    report->stream = open_memstream(&report->buffer, &report->length);
+    if (report->stream == NULL) {
+        diagnostic_report_tool(DIAG_OUT_OF_MEMORY, NULL);
+        exit(EXIT_FAILURE);
+    }
+    fputs(diagnostic_texts[kind].message, report->stream);
+}
+
+// Termine le texte du message. buffer peut changer d'adresse ici : ne garder
+// aucun pointeur dedans avant cet appel.
+static void close_message(Report *report) {
+    if (report->stream != NULL) {
+        fclose(report->stream);
+        report->stream = NULL;
+    }
+}
+
+// suggestion est le texte de remplacement donné en JSON, ou un texte vide.
+static void finish_report(Report *report, SourceText suggestion) {
+    SourcePosition position = report->position;
+    close_message(report);
+
+    if (position.diagnostics->json) {
+        SourceText message = {report->buffer, report->length};
+        print_json_error(position, report->code, message, suggestion);
+    } else {
+        fprintf(stderr, "%s:%d:%d: erreur %s : ", position.diagnostics->file,
+                position.line, position.column, report->code);
+        fwrite(report->buffer, 1, report->length, stderr);
+        fputc('\n', stderr);
+    }
+    free(report->buffer);
+    position.diagnostics->count++;
+}
+
+static void print_quoted(FILE *stream, SourceText text) {
     unsigned char first = (unsigned char)text.start[0];
 
     // Un caractère de contrôle serait invisible ou abîmerait le terminal.
     if (first < 0x20 || first == 0x7F) {
-        fprintf(stderr, "octet 0x%02X", first);
+        fprintf(stream, "octet 0x%02X", first);
         return;
     }
-    fputc('\'', stderr);
-    fwrite(text.start, 1, text.length, stderr);
-    fputc('\'', stderr);
+    fputc('\'', stream);
+    fwrite(text.start, 1, text.length, stream);
+    fputc('\'', stream);
 }
 
 // Fin commune aux messages du parser.
-static void print_found(SourceText found) {
-    fputs(" avant ", stderr);
+static void finish_syntax_report(Report *report, SourceText found) {
+    fputs(" avant ", report->stream);
     if (found.length == 0) {
-        fputs("la fin du fichier", stderr);
+        fputs("la fin du fichier", report->stream);
     } else {
-        print_quoted(found);
+        print_quoted(report->stream, found);
     }
-    fputc('\n', stderr);
+    finish_report(report, (SourceText){0});
 }
+
+// --- Erreurs ---
 
 void diagnostic_report_source(SourcePosition position, DiagnosticKind kind,
                               SourceText detail) {
-    DiagnosticText text = diagnostic_texts[kind];
-
-    print_header(position, text.code);
-    fprintf(stderr, "%s : ", text.message);
-    print_quoted(detail);
-    fputc('\n', stderr);
+    Report report;
+    start_report(&report, position, kind);
+    fputs(" : ", report.stream);
+    print_quoted(report.stream, detail);
+    finish_report(&report, (SourceText){0});
 }
 
 void diagnostic_report_syntax(SourcePosition position, DiagnosticKind kind,
-                              const char *expected,
                               SourceText found) {
-    DiagnosticText text = diagnostic_texts[kind];
+    Report report;
+    start_report(&report, position, kind);
+    finish_syntax_report(&report, found);
+}
 
-    print_header(position, text.code);
-    if (expected != NULL) {
-        fprintf(stderr, "'%s' ", expected);
-    }
-    fputs(text.message, stderr);
-    print_found(found);
+void diagnostic_report_missing_symbol(SourcePosition position, const char *expected,
+                                      SourceText found) {
+    Report report;
+    start_report(&report, position, DIAG_EXPECTED_SYMBOL);
+    fprintf(report.stream, "'%s' attendu", expected);
+    finish_syntax_report(&report, found);
 }
 
 void diagnostic_report_missing_end(SourcePosition position,
                                    const char *opener, int opener_line,
                                    SourceText found) {
-    DiagnosticText text = diagnostic_texts[DIAG_MISSING_END];
-
-    print_header(position, text.code);
-    fprintf(stderr, "%s '%s' (ligne %d)", text.message, opener, opener_line);
-    print_found(found);
+    Report report;
+    start_report(&report, position, DIAG_MISSING_END);
+    fprintf(report.stream, " '%s' (ligne %d)", opener, opener_line);
+    finish_syntax_report(&report, found);
 }
 
 void diagnostic_report_too_deep(SourcePosition position, int maximum) {
-    DiagnosticText text = diagnostic_texts[DIAG_TOO_DEEP];
-
-    print_header(position, text.code);
-    fprintf(stderr, "%s (maximum %d niveaux)\n", text.message, maximum);
+    Report report;
+    start_report(&report, position, DIAG_TOO_DEEP);
+    fprintf(report.stream, " (maximum %d niveaux)", maximum);
+    finish_report(&report, (SourceText){0});
 }
 
 void diagnostic_report_unknown(SourcePosition position, DiagnosticKind kind,
                                SourceText name, SourceText suggestion) {
-    DiagnosticText text = diagnostic_texts[kind];
-
-    print_header(position, text.code);
-    fprintf(stderr, "%s : ", text.message);
-    print_quoted(name);
-    if (suggestion.length > 0) {
-        fputs(", essaie ", stderr);
-        print_quoted(suggestion);
+    Report report;
+    start_report(&report, position, kind);
+    fputs(" : ", report.stream);
+    print_quoted(report.stream, name);
+    // En JSON, la suggestion a son propre champ.
+    if (suggestion.length > 0 && !position.diagnostics->json) {
+        fputs(", essaie ", report.stream);
+        print_quoted(report.stream, suggestion);
     }
-    fputc('\n', stderr);
+    finish_report(&report, suggestion);
 }
 
 void diagnostic_report_duplicate(SourcePosition position, DiagnosticKind kind,
                                  SourceText name, int first_line) {
-    DiagnosticText text = diagnostic_texts[kind];
-
-    print_header(position, text.code);
-    fprintf(stderr, "%s : ", text.message);
-    print_quoted(name);
-    fprintf(stderr, " (ligne %d)\n", first_line);
+    Report report;
+    start_report(&report, position, kind);
+    fputs(" : ", report.stream);
+    print_quoted(report.stream, name);
+    fprintf(report.stream, " (ligne %d)", first_line);
+    finish_report(&report, (SourceText){0});
 }
 
 void diagnostic_report_type(SourcePosition position, DiagnosticKind kind,
                             SourceText subject,
                             const char *expected, const char *actual) {
-    DiagnosticText text = diagnostic_texts[kind];
-
-    print_header(position, text.code);
-    fprintf(stderr, "%s ", text.message);
-    print_quoted(subject);
-    fprintf(stderr, " : %s attendu, %s reçu\n", expected, actual);
+    Report report;
+    start_report(&report, position, kind);
+    fputc(' ', report.stream);
+    print_quoted(report.stream, subject);
+    fprintf(report.stream, " : %s attendu, %s reçu", expected, actual);
+    finish_report(&report, (SourceText){0});
 }
 
 void diagnostic_report_argument_count(SourcePosition position, SourceText function,
                                       int expected, int actual) {
-    DiagnosticText text = diagnostic_texts[DIAG_ARGUMENT_COUNT];
-
-    print_header(position, text.code);
-    fprintf(stderr, "%s ", text.message);
-    print_quoted(function);
-    fprintf(stderr, " : %d attendu(s), %d reçu(s)\n", expected, actual);
+    Report report;
+    start_report(&report, position, DIAG_ARGUMENT_COUNT);
+    fputc(' ', report.stream);
+    print_quoted(report.stream, function);
+    fprintf(report.stream, " : %d attendu(s), %d reçu(s)", expected, actual);
+    finish_report(&report, (SourceText){0});
 }
 
-static void print_comparison(const Expression *left, const char *comparison,
-                             const Expression *right) {
-    ast_print_expression(left, stderr);
-    fprintf(stderr, " %s ", comparison);
-    ast_print_expression(right, stderr);
+static void print_comparison(FILE *stream, const Expression *left,
+                             const char *comparison, const Expression *right) {
+    ast_print_expression(left, stream);
+    fprintf(stream, " %s ", comparison);
+    ast_print_expression(right, stream);
 }
 
 void diagnostic_report_misplaced_not(SourcePosition position,
                                      const Expression *left,
                                      const char *comparison, const char *opposite,
                                      const Expression *right) {
-    DiagnosticText text = diagnostic_texts[DIAG_MISPLACED_NOT];
+    Report report;
+    start_report(&report, position, DIAG_MISPLACED_NOT);
+    fputs(" '", report.stream);
+    ast_print_expression(left, report.stream);
+    fputs("' : écris plutôt ", report.stream);
 
-    print_header(position, text.code);
-    fprintf(stderr, "%s '", text.message);
-    ast_print_expression(left, stderr);
-    fputs("' : écris plutôt not (", stderr);
-    print_comparison(left, comparison, right);
-    fputs(") ou ", stderr);
-    print_comparison(left, opposite, right);
-    fputc('\n', stderr);
+    // La première correction sert aussi de suggestion en JSON. fflush met à jour
+    // report.length, qui donne sa position dans le message.
+    fflush(report.stream);
+    size_t start = report.length;
+    fputs("not (", report.stream);
+    print_comparison(report.stream, left, comparison, right);
+    fputc(')', report.stream);
+    fflush(report.stream);
+    size_t end = report.length;
+
+    fputs(" ou ", report.stream);
+    print_comparison(report.stream, left, opposite, right);
+    close_message(&report);
+    finish_report(&report, (SourceText){report.buffer + start, end - start});
+}
+
+void diagnostic_report_unreadable_file(Diagnostics *diagnostics) {
+    if (!diagnostics->json) {
+        diagnostic_report_tool(DIAG_CANNOT_READ_FILE, diagnostics->file);
+        diagnostics->count++;
+        return;
+    }
+    // Ligne et colonne 0 : l'erreur n'est à aucun endroit du fichier.
+    Report report;
+    start_report(&report, (SourcePosition){diagnostics, 0, 0}, DIAG_CANNOT_READ_FILE);
+    finish_report(&report, (SourceText){0});
 }
 
 void diagnostic_report_tool(DiagnosticKind kind, const char *detail) {

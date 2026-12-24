@@ -1,10 +1,11 @@
 // Rôle : afficher les erreurs du compilateur.
 // Reçoit : le genre d'erreur, sa position et le texte concerné.
-// Produit : un message en français sur stderr.
+// Produit : un message en français sur stderr, ou du JSON sur stdout.
 
 #ifndef AZUR_DIAGNOSTIC_H
 #define AZUR_DIAGNOSTIC_H
 
+#include <stdbool.h>
 #include <stddef.h>
 
 // Chaque genre a son code stable et son message dans diagnostic.c.
@@ -53,8 +54,19 @@ typedef enum {
     DIAG_CANNOT_RUN,
 } DiagnosticKind;
 
+// Les erreurs d'une compilation. À entourer de diagnostics_begin et
+// diagnostics_end, qui ouvrent et ferment le tableau JSON.
 typedef struct {
     const char *file;
+    bool json;
+    int count; // Nombre d'erreurs déjà signalées.
+} Diagnostics;
+
+void diagnostics_begin(const Diagnostics *diagnostics);
+void diagnostics_end(const Diagnostics *diagnostics);
+
+typedef struct {
+    Diagnostics *diagnostics;
     int line;
     int column;
 } SourcePosition;
@@ -74,11 +86,13 @@ void diagnostic_report_source(SourcePosition position, DiagnosticKind kind,
                               SourceText detail);
 
 // Erreur du parser : il manque quelque chose avant found. Un texte vide
-// signifie la fin du fichier. expected est le symbole manquant pour
-// DIAG_EXPECTED_SYMBOL, NULL pour les autres genres.
+// signifie la fin du fichier.
 void diagnostic_report_syntax(SourcePosition position, DiagnosticKind kind,
-                              const char *expected,
                               SourceText found);
+
+// Comme la précédente, quand il manque un symbole précis.
+void diagnostic_report_missing_symbol(SourcePosition position, const char *expected,
+                                      SourceText found);
 
 // Cas particulier du end oublié : rappelle quel bloc est resté ouvert.
 void diagnostic_report_missing_end(SourcePosition position,
@@ -111,7 +125,11 @@ void diagnostic_report_misplaced_not(SourcePosition position,
                                      const char *comparison, const char *opposite,
                                      const struct Expression *right);
 
-// Erreur sans position dans le code. detail peut être NULL.
+// Le fichier source lui-même est illisible.
+void diagnostic_report_unreadable_file(Diagnostics *diagnostics);
+
+// Erreur sans rapport avec le code source, toujours en texte. detail peut être
+// NULL.
 void diagnostic_report_tool(DiagnosticKind kind, const char *detail);
 
 #endif
