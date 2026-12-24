@@ -201,8 +201,8 @@ rapide. Si tu changes `Array`, change aussi `declare_array_functions`.
 Un `T?` compté est la même adresse, nulle pour `nil`. Pour `int?`, `float?` et `bool?`,
 c'est une paire : un bool qui dit si la valeur existe, puis la valeur.
 
-**Limite connue** : deux tables qui se désignent l'une l'autre ne sont jamais libérées.
-`weak` (v0.4) réglera ce cas.
+**Limite connue** : deux tables qui se désignent l'une l'autre ne sont jamais libérées,
+sauf si un champ `weak` coupe le cycle. Un `any` n'a pas de `weak`.
 
 ## Les erreurs à l'exécution et pcall
 
@@ -300,6 +300,7 @@ la fonction `diagnostic_report_...` dont la forme convient.
 - `tests/run_depth.sh` : fabrique des programmes très profonds et vérifie E0019.
 - `tests/run_leaks.sh` : lance `tests/programs/` sous Valgrind. Toute nouvelle
   valeur comptée a besoin d'un programme ici, avec `return` et `break`.
+- `tests/run_format.sh` : `azur fmt` sur `tests/format/`, puis sur tous les fichiers du projet.
 - `tests/run_guide.sh` : compile et lance les exemples de `docs/guide-ia.md`.
 - `tests/run_build.sh` : noms de fichiers difficiles, fichiers temporaires.
 

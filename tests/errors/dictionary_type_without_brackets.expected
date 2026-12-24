@@ -1,0 +1,1 @@
+tests/errors/dictionary_type_without_brackets.azr:1:22: erreur E0024 : un tableau s'écrit {T}, un dictionnaire {[string]: T} : type mal écrit avant ':'

@@ -1,0 +1,16 @@
+function f(x: any, y: any, d: {[string]: int})
+  if not x == nil then
+    print(1)
+  end
+  if not x == 3 then
+    print(2)
+  end
+  if not x == y then
+    print(3)
+  end
+  print(d.bob)
+  d.bob = 3
+end
+
+function main()
+end

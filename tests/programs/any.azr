@@ -101,6 +101,10 @@ function main()
   print(a == b)
   print(a == 1)
   print(a ~= "1")
+  local grand: any = 9007199254740993
+  local reel: any = 9007199254740992.0
+  print(grand == reel)
+  print(reel == 9007199254740992)
   print(identite("a" .. "b") == "ab")
 
   -- Tables.

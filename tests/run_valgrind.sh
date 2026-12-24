@@ -15,6 +15,7 @@ rm -rf "$directory"
 mkdir -p "$directory/logs"
 # Copies, pour ne pas créer d'exécutables dans tests/.
 cp -r tests/programs/*.azr tests/programs/modules "$directory"
+cp -r tests/errors tests/format "$directory"
 
 # Avec --quiet, un journal reste vide si tout va bien.
 {
@@ -30,6 +31,9 @@ cp -r tests/programs/*.azr tests/programs/modules "$directory"
     done
     for source in "$directory"/*.azr; do
         echo "build/azur build $source"
+    done
+    for source in "$directory"/errors/*.azr "$directory"/format/*.azr; do
+        echo "build/azur fmt $source"
     done
     echo "build/azur --llvm $directory/logic.azr"
     echo "build/azur build tests/absent.azr"

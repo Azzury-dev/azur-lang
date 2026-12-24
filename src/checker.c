@@ -731,6 +731,10 @@ static bool has_private_method(const Checker *checker, const Type *receiver, Tok
 }
 
 static void report_unknown_method(Checker *checker, Token name, const Type *receiver) {
+    if (receiver->kind == TYPE_ANY) {
+        diagnostic_report_source(error_at(checker, name), DIAG_UNKNOWN_ANY, token_text(name));
+        return;
+    }
     if (receiver->kind == TYPE_OPTIONAL &&
         find_method(checker, receiver->element, name) != NULL) {
         diagnostic_report_type(error_at(checker, name), DIAG_WRONG_RECEIVER,
@@ -975,6 +979,11 @@ static const Type *check_field(Checker *checker, Expression *access) {
     if (owner->kind == TYPE_UNKNOWN) {
         return &type_unknown;
     }
+    if (owner->kind == TYPE_DICTIONARY && owner->key->kind == TYPE_STRING) {
+        diagnostic_report_source(error_at(checker, access->token), DIAG_DICTIONARY_FIELD,
+                                 token_text(access->token));
+        return &type_unknown;
+    }
     if (owner->kind != TYPE_STRUCT) {
         // Pour un Joueur?, citer Joueur fait comprendre qu'il faut tester nil.
         bool is_optional_struct =
@@ -1122,7 +1131,8 @@ static void learn_from(const Expression *condition, bool outcome) {
 static void learn_value(Variable *variable, const Expression *value) {
     variable->is_not_nil = variable->type->kind == TYPE_OPTIONAL && !variable->is_global &&
                            value->type->kind != TYPE_NIL &&
-                           value->type->kind != TYPE_OPTIONAL;
+                           value->type->kind != TYPE_OPTIONAL &&
+                           value->type->kind != TYPE_ANY; // Un any peut valoir nil.
 }
 
 // Avant une boucle : son corps pourra remettre nil dans les variables qu'il modifie,
@@ -1305,9 +1315,10 @@ static const Type *check_comparison_after_not(Checker *checker, Expression *bina
     bool is_equality = comparison == TOKEN_EQUAL_EQUAL || comparison == TOKEN_NOT_EQUAL;
     bool comparable = left_type->kind == TYPE_INT || left_type->kind == TYPE_FLOAT ||
                       (left_type->kind == TYPE_STRING && is_equality);
+    bool compares_any = is_equality && left_type->kind == TYPE_ANY;
     bool tests_nil = is_equality && left_type->kind == TYPE_OPTIONAL &&
                      right_type->kind == TYPE_NIL;
-    if (tests_nil || (same_type(left_type, right_type) && comparable)) {
+    if (tests_nil || compares_any || (same_type(left_type, right_type) && comparable)) {
         const char *opposite = token_kind_name(opposite_comparison(comparison));
         // Avec NaN, toute comparaison d'ordre est fausse : not (a < b) est vrai mais
         // a >= b ne l'est pas. Seuls == et ~= restent contraires pour des float.

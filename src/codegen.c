@@ -1272,8 +1272,10 @@ static LLVMValueRef generate_dictionary(Codegen *codegen, const Expression *tabl
         }
         index++;
     }
+    // Rien ne peut plus échouer. Les clés sont mêlées aux valeurs, mais release_operand
+    // en retire autant plus bas : seul le nombre total compte.
     for (unsigned i = 0; has_objects && i < length; i++) {
-        let_go(codegen); // Rien ne peut plus échouer.
+        let_go(codegen);
     }
 
     LLVMValueRef argument = LLVMConstInt(codegen->bool_type, has_objects, false);

@@ -1,0 +1,5 @@
+function f(d: {string: int})
+end
+
+function main()
+end

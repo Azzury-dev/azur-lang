@@ -54,6 +54,16 @@ or a>2 then return { 1,2 , 3 } -- court
   }
 end -- fin de f
 
+function g()
+if a
+ then
+b()
+   end
+while a
+ do
+b()
+end
+end
 -- dernier commentaire
 
 

@@ -1,0 +1,5 @@
+tests/errors/any_not.azr:2:6: erreur E0119 : 'not' s'applique seulement à 'x' : écris plutôt not (x == nil) ou x ~= nil
+tests/errors/any_not.azr:5:6: erreur E0119 : 'not' s'applique seulement à 'x' : écris plutôt not (x == 3) ou x ~= 3
+tests/errors/any_not.azr:8:6: erreur E0119 : 'not' s'applique seulement à 'x' : écris plutôt not (x == y) ou x ~= y
+tests/errors/any_not.azr:11:11: erreur E0172 : un dictionnaire se lit avec des crochets, écris d["nom"] et non d.nom : 'bob'
+tests/errors/any_not.azr:12:5: erreur E0172 : un dictionnaire se lit avec des crochets, écris d["nom"] et non d.nom : 'bob'

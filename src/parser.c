@@ -219,6 +219,9 @@ static Type *parse_table_type(Parser *parser) {
         type = types_new_dictionary(parser->types, key, parse_type(parser), token);
     } else {
         type = types_new_array(parser->types, parse_type(parser), token);
+        if (check(parser, TOKEN_COLON)) { // {string: int}, sans crochets.
+            report_syntax_error(parser, DIAG_WRONG_ARRAY_TYPE);
+        }
     }
     expect(parser, TOKEN_RIGHT_BRACE);
     return type;
@@ -296,7 +299,7 @@ static TokenKind next_kind(const Parser *parser) {
     return lexer_next(&copy).kind;
 }
 
-// valeur = [NOM "="] expression
+// valeur = [NOM "=" | "[" expression "]" "="] expression
 static Expression *parse_table_entry(Parser *parser) {
     Token name = {0};
     Expression *key = NULL;
@@ -821,7 +824,6 @@ static Statement *parse_block(Parser *parser) {
 
 // --- Déclarations ---
 
-// déclaration de type = "type" NOM "=" "{" NOM ":" type {"," NOM ":" type} [","] "}"
 // champ = ["weak"] NOM ":" type
 static Field *parse_field(Parser *parser) {
     bool is_weak = match(parser, TOKEN_WEAK);
@@ -832,6 +834,7 @@ static Field *parse_field(Parser *parser) {
     return field;
 }
 
+// déclaration de type = "type" NOM "=" "{" champ {"," champ} [","] "}"
 static Structure *parse_structure(Parser *parser) {
     expect(parser, TOKEN_TYPE);
     Structure *structure = ast_new_structure(expect_new_name(parser));

@@ -782,14 +782,21 @@ int64_t azur_rt_any_key(const Any *key) {
     return key->kind == ANY_STRING ? (int64_t)key->string : key->int_value;
 }
 
+// Compare sans arrondir l'int : au-delà de 2^53, tous n'existent pas en float.
+static bool is_int_equal(int64_t integer, double real) {
+    // Hors de ces bornes, le C ne sait pas convertir real en int64_t.
+    return real >= -0x1p63 && real < 0x1p63 && (int64_t)real == integer &&
+           (double)(int64_t)real == real;
+}
+
 // Comme en Lua : 1 == 1.0, et deux tables sont égales si c'est la même.
 bool azur_rt_any_equal(const Any *left, const Any *right) {
     AnyKind kind = any_kind(left);
     if (kind == ANY_INT && any_kind(right) == ANY_FLOAT) {
-        return (double)left->int_value == right->float_value;
+        return is_int_equal(left->int_value, right->float_value);
     }
     if (kind == ANY_FLOAT && any_kind(right) == ANY_INT) {
-        return left->float_value == (double)right->int_value;
+        return is_int_equal(right->int_value, left->float_value);
     }
     if (kind != any_kind(right)) {
         return false;

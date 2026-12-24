@@ -1,0 +1,15 @@
+-- Un any peut valoir nil : le ranger dans un T? n'apprend rien.
+function longueur(x: any): int
+  local s: string? = x
+  return #s
+end
+
+function suivant(x: any): int
+  local n: int? = 3
+  n = x
+  return n + 1
+end
+
+function main()
+  print(longueur(nil) + suivant(nil))
+end

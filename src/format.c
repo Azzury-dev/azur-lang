@@ -150,7 +150,8 @@ static bool continues_line(const Formatter *formatter, Token token) {
 static size_t token_indent(const Formatter *formatter, Token token) {
     const Opening *opening = last_opening(formatter);
     bool is_outside = is_closer(token.kind) || token.kind == TOKEN_ELSE ||
-                      token.kind == TOKEN_ELSEIF;
+                      token.kind == TOKEN_ELSEIF || token.kind == TOKEN_THEN ||
+                      token.kind == TOKEN_DO;
     if (is_outside && opening != NULL) {
         return opening->indent;
     }

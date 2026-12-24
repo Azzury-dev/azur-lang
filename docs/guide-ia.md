@@ -2,8 +2,8 @@
 
 Azur est un Lua typé, compilé en binaire natif. Tout ce qui n'est pas cité ici marche
 comme en Lua : `elseif`, `return` sans valeur, `==` entre textes, tables partagées par
-référence, `and` et `or` qui s'arrêtent dès que possible. Vérifie avec `azur check main.azr --json`, lance avec
-`azur run main.azr`.
+référence, `and` et `or` qui s'arrêtent dès que possible. Vérifie avec
+`azur check main.azr --json`, lance avec `azur run main.azr`, mets en forme avec `azur fmt main.azr`.
 
 ## Un programme complet
 
@@ -100,6 +100,7 @@ end
   ni `table.insert`, ni `table.sort`.
 - **Dictionnaires** : `local d: {[string]: int} = {}`, clés `string` ou `int`. `d[k]` est un
   `int?` : `local v = d[k]` puis `if v ~= nil then`. `d[k] = nil` retire, `#d` compte les clés.
+  `d.nom` n'existe pas : écris `d["nom"]`.
 - **Parcours** : `for k, v in pairs(d) do`, dans l'ordre d'ajout, sans ajouter de clé pendant
   ce temps, et `for i, v in ipairs(t) do`.
 - **`any`** : `local j: any = { nom = "Bob", tags = { "a" } }`, puis `j.nom`, `j.tags[1]`. Mets une

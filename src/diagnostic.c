@@ -130,8 +130,9 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_ENTRY_WITHOUT_KEY] = {"E0167", "clé absente, écris [clé] = valeur ou nom = valeur dans"},
     [DIAG_WRONG_PAIRS] = {"E0168", "mauvais type pour"},
     [DIAG_WRONG_WEAK] = {"E0169", "weak demande une struct qui peut devenir nil, comme weak parent: Noeud?, pour le champ"},
-    [DIAG_UNKNOWN_ANY] = {"E0170", "de quel type est cet any ? Range-le d'abord dans une variable typée, comme local n: int = x, pour l'opérateur"},
+    [DIAG_UNKNOWN_ANY] = {"E0170", "de quel type est cet any ? Range-le d'abord dans une variable typée, comme local n: int = x, avant"},
     [DIAG_OPTIONAL_ANY] = {"E0171", "un any peut déjà valoir nil, écris any sans ?"},
+    [DIAG_DICTIONARY_FIELD] = {"E0172", "un dictionnaire se lit avec des crochets, écris d[\"nom\"] et non d.nom"},
     [DIAG_USAGE] = {"E0901", "utilisation : azur COMMANDE fichier.azr\n"
                    "  build   crée l'exécutable (--release à la fin : optimise, sans les contrats)\n"
                    "  run     compile puis lance (la suite est donnée au programme)\n"

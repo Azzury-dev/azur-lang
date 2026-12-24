@@ -28,7 +28,8 @@ Rien. La suite reste à choisir avec Robin.
 ## Limites connues
 
 - Deux tables qui se désignent l'une l'autre ne sont jamais libérées, sauf si l'un des deux
-  champs est `weak`.
+  champs est `weak`. Une table `any` qui se contient elle-même ne l'est jamais.
+- Vider un grand dictionnaire en retirant toujours sa première clé avec `pairs` est lent.
 - Un `pcall` dans le programme ralentit les appels de fonctions : 18 % sur `fib(40)`.
 - Un `any` ne peut contenir ni struct, ni tableau ou dictionnaire typé.
 - `azur fmt` ne coupe pas les lignes trop longues.

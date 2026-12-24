@@ -404,18 +404,18 @@ La v0.1 étend certaines de ces règles à `float` et `string` : voir la section
 - **Lire** : `d[k]` est un `T?`, `nil` si la clé est absente. Pour s’en servir, copie-le dans une variable et teste-la.
 - **Modifier** : `d[k] = v` ajoute ou remplace. `d[k] = nil` retire, et ne fait rien si la clé est absente.
 - **`#d`** : nombre de clés. En Lua, `#` ne sait pas le faire.
-- **Parcourir** : `for clé, valeur in pairs(d) do`, dans l’ordre d’ajout, et `for i, valeur in ipairs(t) do` pour un tableau. La deuxième variable est facultative. `pairs` et `ipairs` n’existent que dans un `for`.
+- **Parcourir** : `for clé, valeur in pairs(d) do`, dans l’ordre d’ajout, et `for i, valeur in ipairs(t) do` pour un tableau. La deuxième variable est facultative. `ipairs` relit la longueur à chaque tour : ajouter une case à chaque tour ne finit jamais. Retirer une clé puis la remettre pendant `pairs` est un ajout, donc une erreur. `pairs` et `ipairs` n’existent que dans un `for`.
 - **Modifier pendant `pairs`** : remplacer une valeur et retirer une clé sont permis. Ajouter une clé provoque l’erreur E0213.
 - **`weak`** : devant un champ de type `T?`, où `T` est une struct : `weak parent: Noeud?`. Le champ ne garde pas la struct en vie, et vaut `nil` dès qu’elle est libérée. Il se lit et se modifie comme un autre champ.
-- **Limite de `weak`** : ni variable, ni case de tableau, ni valeur de dictionnaire. Une table rangée seulement dans un champ `weak` est libérée aussitôt.
+- **Limite de `weak`** : ni variable, ni case de tableau, ni valeur de dictionnaire. Une table rangée seulement dans un champ `weak` est libérée aussitôt. Une table `any` qui se contient elle-même n’est donc jamais libérée.
 - **`any`** : contient un `int`, un `float`, un `bool`, un `string`, `nil`, ou une table écrite là où un `any` est attendu : `local j: any = { nom = "Bob", tags = { "a", "b" } }`. Ni struct, ni tableau, ni dictionnaire typé. `any?` est refusé, car un `any` peut déjà valoir `nil`.
 - **Sortir une valeur d’un `any`** : il suffit de la mettre là où un type est attendu, comme `local n: int = x`, un argument ou `if x then`. Le contrôle a lieu à l’exécution : un autre type provoque l’erreur E0214. Pour un `T?`, `nil` est accepté. `int` et `float` restent différents.
-- **Opérateurs** : l’autre côté donne le type, donc `x + 1` attend un `int`. Entre deux `any`, `+ - * /` et les comparaisons d’ordre sont refusés à la compilation. `==` accepte tout, et `1 == 1.0` est vrai comme en Lua.
+- **Opérateurs** : l’autre côté donne le type, donc `x + 1` attend un `int`. Entre deux `any`, `+ - * /` et les comparaisons d’ordre sont refusés à la compilation. `==` compare un `any` à tout ce qu’il peut contenir, et `1 == 1.0` est vrai comme en Lua.
 - **`type(x)`** : donne `"int"`, `"float"`, `"bool"`, `"string"`, `"table"` ou `"nil"`.
 - **Table `any`** : ses clés sont des `string` ou des `int`, mélangés. `x.nom` et `x["nom"]` sont la même chose, `nil` si la clé est absente. Donner `nil` à une clé la retire. `#x` compte les clés. `pairs(x)` donne tout, `ipairs(x)` va de 1 à la première clé absente.
 - **`print` et `string`** : acceptent un `any`. Une table donne le texte `table`.
 - **`{any}` et `{[string]: any}`** : permis. Dans un dictionnaire, une valeur `nil` retire la clé.
-- **`azur fmt`** : remplace le fichier. Il corrige le retrait (2 espaces par bloc), les espaces entre les mots, et garde au plus une ligne vide de suite. Il garde les commentaires et les retours à la ligne de l’auteur : il ne coupe ni ne joint aucune ligne. Un fichier mal écrit n’est pas modifié. Les imports ne sont pas lus.
+- **`azur fmt`** : remplace le fichier. Il corrige le retrait (2 espaces par bloc), les espaces entre les mots, et garde au plus une ligne vide de suite. Il garde les commentaires et les retours à la ligne de l’auteur : il ne coupe ni ne joint aucune ligne. Les fins de ligne Windows deviennent celles de Linux. Un fichier mal écrit n’est pas modifié. Les imports ne sont pas lus.
 - **Mots-clés ajoutés** : `in` et `weak`.
 
 ### Test comparatif à la v0.2
