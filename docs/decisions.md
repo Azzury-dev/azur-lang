@@ -41,3 +41,4 @@ proche de Lua, compatible avec un futur transpileur Luau.
 | `c_string` renvoyé par le C | Devient `string?`, copié | Le C renvoie souvent `NULL`, et on ne sait pas à qui appartient l'original. |
 | `int`, `float`, `bool` dans `extern` | Permis en plus de `c_int` et `c_string` | `int64_t`, `double` et `bool` du C ont exactement la même forme. |
 | Dossier d'une bibliothèque | Variable `LIBRARY_PATH`, déjà comprise par GCC | Aucune option à ajouter à `azur`. |
+| Variable `T?` modifiée dans une boucle | Redevient un `T?` dès le début de la boucle | Règle prudente et simple : une seule lecture de la boucle suffit. |

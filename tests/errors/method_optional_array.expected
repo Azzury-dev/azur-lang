@@ -1,0 +1,1 @@
+tests/errors/method_optional_array.azr:1:10: erreur E0148 : impossible d'ajouter une méthode à un type avec '?' : '{int}?'

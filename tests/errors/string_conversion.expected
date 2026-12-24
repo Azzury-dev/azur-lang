@@ -1,0 +1,6 @@
+tests/errors/string_conversion.azr:9:16: erreur E0112 : mauvais type pour un argument de 'string' : int, float ou bool attendu, int? reçu
+tests/errors/string_conversion.azr:10:16: erreur E0112 : mauvais type pour un argument de 'string' : int, float ou bool attendu, nil reçu
+tests/errors/string_conversion.azr:11:16: erreur E0112 : mauvais type pour un argument de 'string' : int, float ou bool attendu, {int} reçu
+tests/errors/string_conversion.azr:12:16: erreur E0112 : mauvais type pour un argument de 'string' : int, float ou bool attendu, P reçu
+tests/errors/string_conversion.azr:13:18: erreur E0112 : mauvais type pour un argument de 'string' : int, float ou bool attendu, bool? reçu
+tests/errors/string_conversion.azr:14:18: erreur E0112 : mauvais type pour un argument de 'string' : int, float ou bool attendu, string? reçu

@@ -96,6 +96,8 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_C_TYPE_OUTSIDE] = {"E0145", "type réservé aux fonctions extern"},
     [DIAG_NOT_A_C_TYPE] = {"E0146", "type impossible dans une fonction extern (possibles : c_int c_string int float bool)"},
     [DIAG_WRONG_LIBRARY] = {"E0147", "nom de bibliothèque impossible (lettres, chiffres, _ - . +)"},
+    [DIAG_OPTIONAL_RECEIVER] = {"E0148", "impossible d'ajouter une méthode à un type avec '?'"},
+    [DIAG_RESERVED_EXTERN] = {"E0149", "nom réservé à Azur, impossible pour une fonction extern"},
     [DIAG_USAGE] = {"E0901", "utilisation : azur COMMANDE fichier.azr\n"
                    "  build   crée l'exécutable\n"
                    "  run     compile puis lance\n"

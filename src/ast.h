@@ -135,7 +135,7 @@ struct Function {
 typedef struct {
     Structure *structures;
     Function *functions;
-    TypeList types; // Tous les types écrits dans le programme.
+    TypeList types; // Tous les types écrits dans le programme ou déduits.
 } Program;
 
 // Ces fonctions ne renvoient jamais NULL : si la mémoire manque, le

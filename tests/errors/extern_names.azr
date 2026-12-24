@@ -1,0 +1,3 @@
+extern "c" function main()
+extern "c" function azur_rt_print_int(n: int)
+extern "m" function pow(x: float, x: float): float

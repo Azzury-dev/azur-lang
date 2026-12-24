@@ -1,0 +1,15 @@
+type P = { x: int, b: bool?, s: string? }
+
+function f(): int?
+  return nil
+end
+
+function main()
+  local p: P = { x = 1 }
+  print(string(f()))
+  print(string(nil))
+  print(string({ 1, 2 }))
+  print(string(p))
+  print(string(p.b))
+  print(string(p.s))
+end

@@ -1,0 +1,6 @@
+function {int}?.taille(self: {int}?): int
+  return 0
+end
+
+function main()
+end

@@ -1,0 +1,3 @@
+tests/errors/extern_names.azr:1:21: erreur E0149 : nom réservé à Azur, impossible pour une fonction extern : 'main'
+tests/errors/extern_names.azr:2:21: erreur E0149 : nom réservé à Azur, impossible pour une fonction extern : 'azur_rt_print_int'
+tests/errors/extern_names.azr:3:35: erreur E0104 : variable déjà déclarée dans ce bloc : 'x' (ligne 3)

@@ -1,0 +1,88 @@
+-- Crible des nombres premiers, produit de matrices et tri rapide.
+function compter_premiers(limite: int): int
+  local premier: {bool} = {}
+  for i = 1, limite do
+    premier[i] = i > 1
+  end
+  local total = 0
+  for i = 2, limite do
+    if premier[i] then
+      total = total + 1
+      for multiple = i * i, limite, i do
+        premier[multiple] = false
+      end
+    end
+  end
+  return total
+end
+
+function matrice(n: int, graine: int): {{float}}
+  local lignes: {{float}} = {}
+  for i = 1, n do
+    local ligne: {float} = {}
+    for j = 1, n do
+      ligne[j] = float((i * graine + j) % 10)
+    end
+    lignes[i] = ligne
+  end
+  return lignes
+end
+
+function multiplier(a: {{float}}, b: {{float}}): {{float}}
+  local resultat: {{float}} = {}
+  for i = 1, #a do
+    local ligne: {float} = {}
+    for j = 1, #b[1] do
+      local somme = 0.0
+      for k = 1, #b do
+        somme = somme + a[i][k] * b[k][j]
+      end
+      ligne[j] = somme
+    end
+    resultat[i] = ligne
+  end
+  return resultat
+end
+
+function trier(t: {int}, debut: int, fin: int)
+  if debut >= fin then
+    return
+  end
+  local pivot = t[(debut + fin) // 2]
+  local i = debut
+  local j = fin
+  while i <= j do
+    while t[i] < pivot do
+      i = i + 1
+    end
+    while t[j] > pivot do
+      j = j - 1
+    end
+    if i <= j then
+      local garde = t[i]
+      t[i] = t[j]
+      t[j] = garde
+      i = i + 1
+      j = j - 1
+    end
+  end
+  trier(t, debut, j)
+  trier(t, i, fin)
+end
+
+function main()
+  print(compter_premiers(5000000))
+
+  local c = multiplier(matrice(300, 3), matrice(300, 7))
+  print(int(c[1][1] + c[150][200] + c[300][300]))
+
+  local t: {int} = {}
+  local x = 42
+  for i = 1, 1000000 do
+    x = (x * 16807) % 2147483647
+    t[i] = x
+  end
+  trier(t, 1, #t)
+  print(t[1])
+  print(t[500000])
+end

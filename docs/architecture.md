@@ -1,6 +1,6 @@
 # Architecture du compilateur
 
-État : v0.1 complète.
+État : v0.2 complète.
 
 ## Outils utilisés
 
@@ -102,13 +102,14 @@ sur un petit programme en lisant `codegen.c`.
   `generate_int_operation` selon le type du côté gauche.
 - Une fonction Azur `f` s'appelle `azur_fn_f` dans l'exécutable, et celles du
   runtime `azur_rt_...`. Aucun nom ne peut donc gêner ceux du C.
-  Seule une fonction `extern` garde son vrai nom.
+  Seule une fonction `extern` garde son vrai nom : `main` et `azur_...` lui sont
+  interdits.
 - Une « erreur interne du compilateur » (E0904) est une faute de `codegen.c`, pas
   du programme Azur.
 
 ## La mémoire
 
-Une struct ou un `string` créé à l'exécution est un objet compté : `Object` dans `runtime.c`. Son
+Une struct, un tableau ou un `string` créé à l'exécution est un objet compté : `Object` dans `runtime.c`. Son
 compteur donne le nombre d'endroits qui le possèdent. Le code du générateur suit
 trois règles :
 

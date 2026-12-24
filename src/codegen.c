@@ -109,7 +109,6 @@ static LLVMTypeRef llvm_type(const Codegen *codegen, const Type *type) {
     case TYPE_STRUCT:
     case TYPE_ARRAY:
         return codegen->object_type;
-    case TYPE_NOTHING:
     case TYPE_OPTIONAL:
         return is_counted(type)
                    ? codegen->object_type
@@ -119,6 +118,8 @@ static LLVMTypeRef llvm_type(const Codegen *codegen, const Type *type) {
         return codegen->object_type;
     case TYPE_C_INT:
         return codegen->c_int_type;
+    case TYPE_NOTHING:
+        break;
     case TYPE_NAMED:
     case TYPE_UNKNOWN: // Impossibles après le vérificateur.
         break;

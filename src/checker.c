@@ -447,7 +447,8 @@ static const Type *check_builtin_call(Checker *checker, const Expression *call) 
         }
         return &type_float;
     case BUILTIN_STRING:
-        if (valid && argument->type->kind == TYPE_STRING) {
+        if (valid &&
+            (argument->type->kind == TYPE_STRING || !is_printable(argument->type))) {
             diagnostic_report_type(error_at(checker, argument->token),
                                    DIAG_WRONG_ARGUMENT, token_text(call->token),
                                    "int, float ou bool", argument->type->name);
@@ -466,12 +467,14 @@ static const Type *check_builtin_call(Checker *checker, const Expression *call) 
     return &type_nothing;
 }
 
-// parameter est celui du premier argument, ou NULL si la fonction est inconnue.
+// parameter est celui du premier argument, ou NULL si la fonction est inconnue. Une
+// erreur est alors signalée ailleurs : type_unknown évite d'en ajouter une par table.
 static void check_argument_values(Checker *checker, Expression *argument,
                                   const Parameter *parameter) {
     for (; argument != NULL; argument = argument->next) {
         check_value_as(checker, argument,
-                       parameter != NULL ? argument_type(parameter->type) : NULL);
+                       parameter != NULL ? argument_type(parameter->type)
+                                         : &type_unknown);
         parameter = parameter != NULL ? parameter->next : NULL;
     }
 }
@@ -487,15 +490,18 @@ static const Type *check_function_call(Checker *checker, Expression *call,
 
 // Peut renvoyer TYPE_NOTHING : c'est permis quand l'appel sert d'instruction.
 static const Type *check_call(Checker *checker, Expression *call) {
-    const Function *function = find_function(checker, call->token);
-    check_argument_values(checker, call->arguments,
-                          function != NULL ? function->parameters : NULL);
-
     call->builtin = find_builtin(call->token);
     if (call->builtin != BUILTIN_NONE) {
+        for (Expression *argument = call->arguments; argument != NULL;
+             argument = argument->next) {
+            check_value(checker, argument);
+        }
         call->type = check_builtin_call(checker, call);
         return call->type;
     }
+    const Function *function = find_function(checker, call->token);
+    check_argument_values(checker, call->arguments,
+                          function != NULL ? function->parameters : NULL);
     if (function == NULL) {
         report_unknown_function(checker, call->token);
         call->type = &type_unknown;
@@ -563,7 +569,7 @@ static void check_entry(Checker *checker, const Structure *structure, Expression
         expect_type(checker, entry, type, DIAG_WRONG_FIELD_VALUE, entry->entry_name);
         return;
     }
-    check_value(checker, entry);
+    check_value_as(checker, entry, &type_unknown);
     if (entry->entry_name.length == 0) {
         diagnostic_report_source(error_at(checker, entry->token), DIAG_UNNAMED_FIELD,
                                  token_text(structure->name));
@@ -1093,7 +1099,8 @@ static void check_assign_inside(Checker *checker, Statement *statement) {
 
 static void check_assign_variable(Checker *checker, Statement *statement) {
     Variable *variable = find_variable(checker, statement->token);
-    check_value_as(checker, statement->value, variable != NULL ? variable->type : NULL);
+    check_value_as(checker, statement->value,
+                   variable != NULL ? variable->type : &type_unknown);
 
     if (variable == NULL) {
         report_unknown_variable(checker, statement->token);
@@ -1328,6 +1335,10 @@ static void check_method_name(Checker *checker, const Function *method) {
     if (receiver->kind == TYPE_UNKNOWN) {
         return;
     }
+    if (receiver->kind == TYPE_OPTIONAL) {
+        diagnostic_report_source(error_at(checker, receiver->token),
+                                 DIAG_OPTIONAL_RECEIVER, type_text(receiver));
+    }
     if (first != method) {
         diagnostic_report_duplicate(error_at(checker, method->name),
                                     DIAG_DUPLICATE_FUNCTION, token_text(method->name),
@@ -1364,7 +1375,37 @@ static void check_extern_type(Checker *checker, const Type *type) {
     }
 }
 
+// Une fonction extern garde son nom dans l'exécutable : il ne doit être ni celui du
+// vrai main, ni celui d'une fonction du runtime ou du programme.
+static void check_extern_name(Checker *checker, Token name) {
+    const char *prefix = "azur_";
+    const Token main_name = {.start = "main", .length = 4};
+    bool has_prefix = name.length >= strlen(prefix) &&
+                      memcmp(name.start, prefix, strlen(prefix)) == 0;
+    if (has_prefix || same_name(name, main_name)) {
+        diagnostic_report_source(error_at(checker, name), DIAG_RESERVED_EXTERN,
+                                 token_text(name));
+    }
+}
+
+static void check_extern_parameters(Checker *checker, const Function *function) {
+    for (const Parameter *parameter = function->parameters; parameter != NULL;
+         parameter = parameter->next) {
+        check_extern_type(checker, parameter->type);
+        const Parameter *first = function->parameters;
+        while (!same_name(first->name, parameter->name)) {
+            first = first->next;
+        }
+        if (first != parameter) {
+            diagnostic_report_duplicate(error_at(checker, parameter->name),
+                                        DIAG_DUPLICATE_VARIABLE,
+                                        token_text(parameter->name), first->name.line);
+        }
+    }
+}
+
 static void check_extern(Checker *checker, const Function *function) {
+    check_extern_name(checker, function->name);
     // Sans les guillemets. Le nom sera donné au linker.
     const char *library = function->library.start + 1;
     size_t length = function->library.length - 2;
@@ -1377,10 +1418,7 @@ static void check_extern(Checker *checker, const Function *function) {
                                  token_text(function->library));
     }
 
-    for (const Parameter *parameter = function->parameters; parameter != NULL;
-         parameter = parameter->next) {
-        check_extern_type(checker, parameter->type);
-    }
+    check_extern_parameters(checker, function);
     if (function->return_type != NULL) {
         check_extern_type(checker, function->return_type);
     }

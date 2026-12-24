@@ -1,0 +1,87 @@
+-- Un petit jeu : des joueurs achètent, échangent et vendent des objets.
+type Objet = { nom: string, prix: int, usure: float }
+type Joueur = { nom: string, argent: int, sac: {Objet}, allie: Joueur? }
+type Hasard = { etat: int }
+
+function Hasard.tirer(self: Hasard, maximum: int): int
+  self.etat = (self.etat * 16807) % 2147483647
+  return self.etat % maximum + 1
+end
+
+function Joueur.acheter(self: Joueur, numero: int)
+  local prix = numero % 90 + 10
+  if self.argent >= prix then
+    self.argent = self.argent - prix
+    self.sac[#self.sac + 1] = { nom = "objet " .. string(numero), prix = prix, usure = 0.0 }
+  end
+end
+
+function Joueur.vendre(self: Joueur)
+  if #self.sac > 0 then
+    local objet = self.sac[#self.sac]
+    self.sac[#self.sac] = nil
+    self.argent = self.argent + int(float(objet.prix) * (1.0 - objet.usure)) + 40
+  end
+end
+
+function Joueur.user(self: Joueur)
+  for i = 1, #self.sac do
+    local objet = self.sac[i]
+    objet.usure = (objet.usure + 0.5) / 2.0
+  end
+end
+
+function Joueur.donner(self: Joueur)
+  local allie = self.allie
+  if allie ~= nil and #self.sac > 0 then
+    allie.sac[#allie.sac + 1] = self.sac[#self.sac]
+    self.sac[#self.sac] = nil
+  end
+end
+
+function Joueur.chercher(self: Joueur, nom: string): Objet?
+  for i = 1, #self.sac do
+    if self.sac[i].nom == nom then
+      return self.sac[i]
+    end
+  end
+  return nil
+end
+
+function main()
+  local hasard: Hasard = { etat = 42 }
+  local joueurs: {Joueur} = {}
+  for i = 1, 100 do
+    joueurs[i] = { nom = "joueur " .. string(i), argent = 1000, sac = {} }
+    if i > 1 then
+      joueurs[i].allie = joueurs[i - 1]
+    end
+  end
+
+  local trouves = 0
+  for tour = 1, 2000000 do
+    local joueur = joueurs[hasard:tirer(#joueurs)]
+    local action = hasard:tirer(5)
+    if action == 1 then
+      joueur:acheter(hasard:tirer(500))
+    elseif action == 2 then
+      joueur:vendre()
+    elseif action == 3 then
+      joueur:user()
+    elseif action == 4 then
+      joueur:donner()
+    elseif joueur:chercher("objet " .. string(hasard:tirer(500))) ~= nil then
+      trouves = trouves + 1
+    end
+  end
+
+  local argent = 0
+  local objets = 0
+  for i = 1, #joueurs do
+    argent = argent + joueurs[i].argent
+    objets = objets + #joueurs[i].sac
+  end
+  print(trouves)
+  print(argent)
+  print(objets)
+end

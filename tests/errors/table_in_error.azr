@@ -1,0 +1,9 @@
+type P = { x: int }
+
+function main()
+  local p: P = { x = 1, y = { z = 1 } }
+  inconnue({ x = 1 })
+  p:inconnue({ x = 1 })
+  absente = { x = 1 }
+  print({ x = 1 })
+end

@@ -1,0 +1,1 @@
+tests/errors/narrowing_loop.azr:4:9: erreur E0109 : mauvais type pour l'opérateur '+' : int attendu, int? reçu (à tester avant avec ~= nil, dans une variable)
