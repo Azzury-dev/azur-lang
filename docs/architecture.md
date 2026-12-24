@@ -1,6 +1,6 @@
 # Architecture du compilateur
 
-État : v0 complète, sauf l'opérateur `%`, décrit en bas de ce document.
+État : v0 complète.
 
 ## Outils utilisés
 
@@ -173,30 +173,35 @@ la fonction `diagnostic_report_...` dont la forme convient.
    Sans lui, la compilation s'arrête avec E0904.
 10. `tests/programs/` : ajoute un programme qui l'utilise, erreurs comprises.
 
-### Le cas de `%`
+### Exemple terminé : `%`
 
-Suis les étapes ci-dessus, avec ces détails :
+Voici tout ce qui a été modifié pour `%`. Suis la même liste pour un autre
+opérateur, avec `git grep TOKEN_PERCENT` pour retrouver chaque endroit du code.
 
-- **Lexer** (1, 2) : un seul caractère, sur le modèle de `*`. Nom proposé :
-  `TOKEN_PERCENT`.
-- **Spec** (4) : ajoute `%` aux opérateurs, aux priorités et aux types, et
-  retire « ajouté à la fin de la v0 » de sa ligne.
-- **Parser** (5) : même priorité que `*` et `//`, donc un `case` à côté d'eux.
-- **Arbre** (6) : par exemple `p(1 + x % 2)` et `p(8 % 5 * 2)`.
-- **Vérificateur** (7) : un `case` à côté de `TOKEN_STAR`.
-- **Générateur** (9) : écris une fonction `floor_remainder` à côté de
-  `floor_division`. Trois pièges :
-  1. *Division par zéro* : même contrôle que dans `check_division`, premier
-     `stop_if` seulement. Le mieux est d'en faire une petite fonction commune.
-  2. *Plus petit int* `% -1` : le résultat est 0, mais le calcul fait planter le
-     processeur. Remplace le diviseur par 1 quand il vaut -1 (`LLVMBuildSelect`)
-     avant `LLVMBuildSRem` : le reste est 0 dans les deux cas.
-  3. *Signe* : `LLVMBuildSRem` donne -1 pour `-7 % 2`, Azur veut 1. Si le reste
-     n'est pas nul et que son signe diffère de celui du diviseur, ajoute le
-     diviseur au reste (`LLVMBuildAdd`, aucun dépassement possible).
-- **Tests** (10) : `7 % 2` = 1, `-7 % 2` = 1, `7 % -2` = -1, `-7 % -2` = -1,
-  `-8 % 2` = 0, le plus petit int `% -1` = 0, et `7 % 0` qui s'arrête avec E0202.
-- **CLAUDE.md** : retire la ligne qui demande de ne pas implémenter `%`.
+| Fichier | Modification |
+| --- | --- |
+| `src/lexer.h` | `TOKEN_PERCENT` dans `TokenKind` |
+| `src/lexer.c` | une ligne dans `token_names`, un `case '%'` dans `scan_symbol` |
+| `src/parser.c` | un `case` dans `binary_precedence`, avec `*` et `//` |
+| `src/checker.c` | un `case` dans `binary_result`, avec les autres calculs sur `int` |
+| `src/codegen.c` | un `case` dans `generate_binary`, qui appelle `floor_remainder` |
+| `tests/test_lexer.c` | le symbole et son jeton dans `test_symbols` |
+| `tests/trees/priorities` | `1 + x % 2`, `-x % 2`, `8 % 5 * 2`, `8 * 5 % 2` |
+| `tests/errors/types_operands` | `n % b`, avec `b` de type `bool` |
+| `tests/programs/remainder` | les signes, les bornes, le lien avec `//` |
+| `tests/programs/remainder_by_zero` | l'arrêt avec E0202 |
+| `docs/spec.md` | opérateurs, priorités, types et règle du reste |
+
+Rien à changer dans `ast.c`, qui affiche le texte du jeton, ni dans `runtime.c`,
+car l'erreur de division par zéro existait déjà.
+
+Le seul vrai travail est dans `floor_remainder` (`codegen.c`). Avant d'écrire une
+telle fonction, cherche les cas où l'instruction du processeur ne suit pas la
+règle d'Azur. Pour `%`, il y en avait trois, expliqués dans son code :
+
+1. Diviser par zéro : `stop_if_zero`, commun avec `//`.
+2. Le plus petit `int` `% -1` : planterait, alors que le résultat est 0.
+3. Le signe du reste : -1 pour `-7 % 2`, au lieu de 1.
 
 ## Comment ajouter un type
 

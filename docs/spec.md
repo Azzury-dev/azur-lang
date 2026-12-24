@@ -275,14 +275,14 @@ Chaque version doit compiler de vrais programmes avant de passer à la suivante.
 
 ### Détails de la v0
 
-- **Opérateurs** : `+ - * //`, le moins unaire `-x`, `== ~= < <= > >=`, `and or not`.
-- **Priorités**, de la plus faible à la plus forte, comme en Lua : `or`, puis `and`, puis les comparaisons, puis `+ -`, puis `* //`, puis `not` et le moins unaire. `not a == b` signifie donc `(not a) == b`.
+- **Opérateurs** : `+ - * // %`, le moins unaire `-x`, `== ~= < <= > >=`, `and or not`.
+- **Priorités**, de la plus faible à la plus forte, comme en Lua : `or`, puis `and`, puis les comparaisons, puis `+ -`, puis `* // %`, puis `not` et le moins unaire. `not a == b` signifie donc `(not a) == b`.
 - **Associativité** : à priorité égale, on calcule de gauche à droite. `1 - 2 - 3` signifie `(1 - 2) - 3`.
 - **Variables** : `local` demande toujours une valeur. Le type est facultatif : `local x: int = 5`.
 - **`return`** : toujours en dernier dans son bloc, avec ou sans valeur.
 - **Instructions** : seul un appel de fonction peut servir d’instruction, pas une expression comme `x + 1`.
 - **Portée** : une variable est visible jusqu’à la fin de son bloc. La redéclarer dans le même bloc est une erreur, dans un bloc intérieur c’est permis. Les paramètres font partie du même bloc que le corps de la fonction.
-- **Types** : le type d’une variable ne change jamais. `+ - * //` et `< <= > >=` demandent deux `int`. `==` et `~=` demandent deux valeurs du même type. Les conditions de `if` et `while` sont des `bool`.
+- **Types** : le type d’une variable ne change jamais. `+ - * // %` et `< <= > >=` demandent deux `int`. `==` et `~=` demandent deux valeurs du même type. Les conditions de `if` et `while` sont des `bool`.
 - **`not a == b` avec des `int`** : erreur qui propose `not (a == b)` ou `a ~= b`. Même chose avec les autres comparaisons.
 - **Fonctions** : on peut appeler une fonction avant sa définition. Deux fonctions ne peuvent pas avoir le même nom, et `print` ne peut pas être redéfinie. Une variable ou un paramètre ne peut pas porter le nom d’une fonction du fichier, ni `print`.
 - **`main`** : obligatoire, sans paramètre ni type de retour.
@@ -292,10 +292,10 @@ Chaque version doit compiler de vrais programmes avant de passer à la suivante.
 - **Plusieurs erreurs** : les erreurs de noms et de types sont signalées ensemble. Une expression fautive ne provoque pas d’autres erreurs plus loin. Un nom inconnu est accompagné du nom le plus proche, s’il y en a un.
 - **Profondeur** : au plus 1000 niveaux de parenthèses, de blocs, de `elseif` ou d’opérations enchaînées comme `1 + 1 + 1`. Au-delà, erreur de compilation.
 - **Division entière** : `//` arrondit vers le bas, comme en Lua. `-7 // 2` donne `-4`.
-- **Division par zéro** : le programme s’arrête avec l’erreur E0202.
+- **Division par zéro** : avec `//` comme avec `%`, le programme s’arrête avec l’erreur E0202.
 - **Dépassement d’un `int`** : le programme s’arrête toujours avec l’erreur E0201. Cela concerne `+ - *`, le moins unaire, et le plus petit `int` divisé par `-1`. Le cas de `--release` sera décidé après la v0.
 - **Logique** : `and`, `or` et `not` n’acceptent que des `bool` et donnent un `bool`. `and` et `or` n’évaluent la partie droite que si nécessaire.
-- **Reste `%`** : ajouté à la fin de la v0. Il suit la règle de Lua : `-7 % 2` donne `1`.
+- **Reste `%`** : il a le signe du diviseur, comme en Lua. `-7 % 2` donne `1`, `7 % -2` donne `-1`. On a toujours `a == a // b * b + a % b`, sauf si `a // b` dépasse : le plus petit `int` `% -1` donne `0`, sans erreur.
 - **Division `/`** : refusée avec une erreur dédiée, car elle donne un `float` (v0.1).
 - **Commentaires** : `--` jusqu’à la fin de la ligne. Il n’y a pas de commentaire sur plusieurs lignes.
 - **Noms** : lettres ASCII, chiffres et `_`, sans commencer par un chiffre.

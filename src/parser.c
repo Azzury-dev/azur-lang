@@ -190,6 +190,7 @@ static int binary_precedence(TokenKind kind) {
         return 4;
     case TOKEN_STAR:
     case TOKEN_SLASH_SLASH:
+    case TOKEN_PERCENT:
         return 5;
     default:
         return 0;

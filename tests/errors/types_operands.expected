@@ -7,3 +7,4 @@ tests/errors/types_operands.azr:8:14: erreur E0109 : mauvais type pour l'opérat
 tests/errors/types_operands.azr:9:14: erreur E0109 : mauvais type pour l'opérateur '<' : int attendu, bool reçu
 tests/errors/types_operands.azr:10:19: erreur E0109 : mauvais type pour l'opérateur '==' : int attendu, bool reçu
 tests/errors/types_operands.azr:11:19: erreur E0109 : mauvais type pour l'opérateur '~=' : bool attendu, int reçu
+tests/errors/types_operands.azr:12:18: erreur E0109 : mauvais type pour l'opérateur '%' : int attendu, bool reçu

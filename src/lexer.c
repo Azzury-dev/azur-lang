@@ -50,6 +50,7 @@ static const char *const token_names[TOKEN_KIND_COUNT] = {
     [TOKEN_MINUS] = "-",
     [TOKEN_STAR] = "*",
     [TOKEN_SLASH_SLASH] = "//",
+    [TOKEN_PERCENT] = "%",
     [TOKEN_EQUAL_EQUAL] = "==",
     [TOKEN_NOT_EQUAL] = "~=",
     [TOKEN_LESS] = "<",
@@ -234,6 +235,7 @@ static Token scan_symbol(Lexer *lexer, Token token) {
     case '+': return finish_token(lexer, token, TOKEN_PLUS);
     case '-': return finish_token(lexer, token, TOKEN_MINUS);
     case '*': return finish_token(lexer, token, TOKEN_STAR);
+    case '%': return finish_token(lexer, token, TOKEN_PERCENT);
     case '(': return finish_token(lexer, token, TOKEN_LEFT_PAREN);
     case ')': return finish_token(lexer, token, TOKEN_RIGHT_PAREN);
     case ',': return finish_token(lexer, token, TOKEN_COMMA);

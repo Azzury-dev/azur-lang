@@ -9,6 +9,7 @@ function main()
   local r6 = b < n
   local r7 = n == b
   local r8 = b ~= n
+  local r9 = n % b
   -- Un résultat fautif ne provoque pas d'autre erreur.
   print(r1 + r2 + r3)
   if r4 or r5 then

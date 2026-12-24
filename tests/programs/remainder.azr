@@ -1,0 +1,22 @@
+function main()
+  -- Le reste a le signe du diviseur.
+  print(7 % 2)
+  print(-7 % 2)
+  print(7 % -2)
+  print(-7 % -2)
+  print(-8 % 2)
+  print(0 % -5)
+  print(1 + 8 % 5 * 2)
+
+  -- Le quotient dépasserait, mais pas le reste.
+  local maximum = 9223372036854775807
+  local minimum = -maximum - 1
+  print(minimum % -1)
+  print(minimum % maximum)
+  print(maximum % minimum)
+
+  -- Division et reste vont toujours ensemble.
+  local a = -17
+  local b = 5
+  print(a // b * b + a % b)
+end

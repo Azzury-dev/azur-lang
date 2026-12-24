@@ -5,6 +5,8 @@ function priorities(a: bool, b: bool, c: bool, x: int)
   p(-x * 2)
   p(2 * -x)
   p(-x // 2)
+  p(1 + x % 2)
+  p(-x % 2)
   p(1 + x < 2 * 3)
   p(not a == b)
   p(a == not b)
@@ -16,6 +18,8 @@ function priorities(a: bool, b: bool, c: bool, x: int)
   -- À priorité égale : de gauche à droite
   p(1 - 2 - 3)
   p(8 // 4 * 2)
+  p(8 % 5 * 2)
+  p(8 * 5 % 2)
   p(a == b ~= c)
 
   -- Les parenthèses l'emportent

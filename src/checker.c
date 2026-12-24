@@ -301,6 +301,7 @@ static Type binary_result(Checker *checker, const Expression *binary) {
     case TOKEN_MINUS:
     case TOKEN_STAR:
     case TOKEN_SLASH_SLASH:
+    case TOKEN_PERCENT:
         return expect_operands(checker, binary, TYPE_INT, TYPE_INT);
     case TOKEN_LESS:
     case TOKEN_LESS_EQUAL:

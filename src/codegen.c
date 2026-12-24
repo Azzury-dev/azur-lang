@@ -154,15 +154,18 @@ static LLVMValueRef checked_operation(Codegen *codegen, const char *intrinsic,
     return result;
 }
 
-// Les deux cas où la division du processeur ferait planter le programme.
-static void check_division(Codegen *codegen, LLVMValueRef left, LLVMValueRef right,
-                           Token token) {
-    LLVMBuilderRef builder = codegen->builder;
-    LLVMValueRef by_zero = LLVMBuildICmp(builder, LLVMIntEQ, right,
+// Commun à // et % : diviser par zéro ferait planter le processeur.
+static void stop_if_zero(Codegen *codegen, LLVMValueRef divisor, Token token) {
+    LLVMValueRef by_zero = LLVMBuildICmp(codegen->builder, LLVMIntEQ, divisor,
                                          int_constant(codegen, 0), "by_zero");
     stop_if(codegen, by_zero, codegen->division_error, token);
+}
 
-    // L'opposé du plus petit int est trop grand d'une unité pour un int.
+// Le plus petit int // -1 ferait aussi planter le processeur : le résultat est
+// trop grand d'une unité pour un int.
+static void stop_if_quotient_too_large(Codegen *codegen, LLVMValueRef left,
+                                       LLVMValueRef right, Token token) {
+    LLVMBuilderRef builder = codegen->builder;
     LLVMValueRef is_minimum = LLVMBuildICmp(builder, LLVMIntEQ, left,
                                             int_constant(codegen, INT64_MIN), "is_minimum");
     LLVMValueRef by_minus_one = LLVMBuildICmp(builder, LLVMIntEQ, right,
@@ -178,7 +181,8 @@ static LLVMValueRef floor_division(Codegen *codegen, LLVMValueRef left,
                                    LLVMValueRef right, Token token) {
     LLVMBuilderRef builder = codegen->builder;
     LLVMValueRef zero = int_constant(codegen, 0);
-    check_division(codegen, left, right, token);
+    stop_if_zero(codegen, right, token);
+    stop_if_quotient_too_large(codegen, left, right, token);
 
     LLVMValueRef quotient = LLVMBuildSDiv(builder, left, right, "quotient");
     LLVMValueRef remainder = LLVMBuildSRem(builder, left, right, "remainder");
@@ -190,6 +194,36 @@ static LLVMValueRef floor_division(Codegen *codegen, LLVMValueRef left,
 
     LLVMValueRef lower = LLVMBuildSub(builder, quotient, int_constant(codegen, 1), "lower");
     return LLVMBuildSelect(builder, round_down, lower, quotient, "floor");
+}
+
+// Reste de la division qui arrondit vers le bas. On a donc toujours
+// a == (a // b) * b + a % b.
+static LLVMValueRef floor_remainder(Codegen *codegen, LLVMValueRef left,
+                                    LLVMValueRef right, Token token) {
+    LLVMBuilderRef builder = codegen->builder;
+    LLVMValueRef zero = int_constant(codegen, 0);
+    stop_if_zero(codegen, right, token);
+
+    // Le processeur calcule le quotient en même temps que le reste. Avec le plus
+    // petit int et -1, ce quotient dépasse et le programme planterait, alors que
+    // le reste vaut simplement 0. Diviser par 1 donne aussi un reste de 0, sans
+    // ce risque : on remplace donc -1 par 1.
+    LLVMValueRef by_minus_one = LLVMBuildICmp(builder, LLVMIntEQ, right,
+                                              int_constant(codegen, -1), "by_minus_one");
+    LLVMValueRef divisor = LLVMBuildSelect(builder, by_minus_one,
+                                           int_constant(codegen, 1), right, "divisor");
+    LLVMValueRef remainder = LLVMBuildSRem(builder, left, divisor, "remainder");
+
+    // Le reste du processeur a le signe de la valeur divisée, celui d'Azur a le
+    // signe du diviseur : -7 % 2 donne 1 et non -1. Si les signes diffèrent,
+    // ajouter le diviseur corrige : -1 + 2 = 1. Un reste nul est déjà juste.
+    LLVMValueRef inexact = LLVMBuildICmp(builder, LLVMIntNE, remainder, zero, "inexact");
+    LLVMValueRef signs = LLVMBuildXor(builder, remainder, right, "signs");
+    LLVMValueRef opposite = LLVMBuildICmp(builder, LLVMIntSLT, signs, zero, "opposite");
+    LLVMValueRef must_correct = LLVMBuildAnd(builder, inexact, opposite, "must_correct");
+
+    LLVMValueRef corrected = LLVMBuildAdd(builder, remainder, right, "corrected");
+    return LLVMBuildSelect(builder, must_correct, corrected, remainder, "floor");
 }
 
 static LLVMValueRef compare(Codegen *codegen, LLVMIntPredicate predicate,
@@ -248,6 +282,8 @@ static LLVMValueRef generate_binary(Codegen *codegen, const Expression *binary) 
         return checked_operation(codegen, "llvm.smul.with.overflow", left, right, token);
     case TOKEN_SLASH_SLASH:
         return floor_division(codegen, left, right, token);
+    case TOKEN_PERCENT:
+        return floor_remainder(codegen, left, right, token);
     case TOKEN_EQUAL_EQUAL:
         return compare(codegen, LLVMIntEQ, left, right);
     case TOKEN_NOT_EQUAL:

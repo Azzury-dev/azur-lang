@@ -30,7 +30,6 @@ et le modifier seul. En cas de doute, choisis la solution la plus simple
 ## Méthode
 - On fait uniquement la v0 : int, bool, local, fonctions, if, while, print.
   Détails dans la section « Détails de la v0 » de docs/spec.md.
-- Ne pas implémenter % : Robin l'ajoutera à la fin de la v0.
 - Une étape à la fois. À la fin de chacune : tests verts, commit,
   résumé court de ce qui a été fait, puis attends mon accord.
 - Compile avec -Wall -Wextra -Werror. Zéro leak dans notre code sous Valgrind.

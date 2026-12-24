@@ -88,9 +88,9 @@ static int test_identifiers(void) {
 
 static int test_symbols(void) {
     int failures = check_kinds(
-        "+ - * // == ~= < <= > >= = ( ) , :",
+        "+ - * // % == ~= < <= > >= = ( ) , :",
         (TokenKind[]){TOKEN_PLUS, TOKEN_MINUS, TOKEN_STAR, TOKEN_SLASH_SLASH,
-                      TOKEN_EQUAL_EQUAL, TOKEN_NOT_EQUAL, TOKEN_LESS, TOKEN_LESS_EQUAL,
+                      TOKEN_PERCENT, TOKEN_EQUAL_EQUAL, TOKEN_NOT_EQUAL, TOKEN_LESS, TOKEN_LESS_EQUAL,
                       TOKEN_GREATER, TOKEN_GREATER_EQUAL, TOKEN_ASSIGN,
                       TOKEN_LEFT_PAREN, TOKEN_RIGHT_PAREN, TOKEN_COMMA, TOKEN_COLON,
                       TOKEN_END_OF_FILE});
