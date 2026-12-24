@@ -1,0 +1,1 @@
+tests/errors/struct_empty.azr:1:14: erreur E0011 : nom attendu avant '}'

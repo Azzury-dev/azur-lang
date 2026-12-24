@@ -1,1 +1,1 @@
-tests/errors/top_level_local.azr:1:1: erreur E0018 : fonction attendue avant 'local'
+tests/errors/top_level_local.azr:1:1: erreur E0018 : 'function' ou 'type' attendu avant 'local'

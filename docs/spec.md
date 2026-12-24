@@ -333,6 +333,14 @@ La v0.1 étend certaines de ces règles à `float` et `string` : voir la section
 - **Mémoire** : un `string` créé à l’exécution est libéré dès que plus rien ne le désigne. Ceux écrits dans le code ne sont jamais comptés.
 - **Noms réservés** : `print`, `int`, `float` et `string` ne peuvent nommer ni fonction ni variable.
 
+### Détails de la v0.2
+
+- **Déclarer un type** : `type Point = { x: int, y: int }`, seulement au niveau du fichier, avant ou après son utilisation. Un type contient au moins un champ, et peut se contenir lui-même. Une virgule finale est permise.
+- **Créer une struct** : `{ x = 1, y = 2 }`. Le type vient de l’endroit où va la table : variable avec un type écrit, champ, argument ou valeur renvoyée. `local p = { x = 1, y = 2 }` est donc une erreur. Tous les champs sont obligatoires, dans n’importe quel ordre.
+- **Champs** : `p.x` lit, `p.x = 3` écrit. Le nom d’un champ peut être celui d’une fonction ou d’un type.
+- **Référence** : `local q = p` désigne la même table. `==` et `~=` disent si c’est la même table, pas si le contenu est égal.
+- **`print`** : refuse une table.
+
 ### Test comparatif à la v0.2
 
 Cinq petits programmes sont écrits en Azur, Python, JavaScript et Rust. Trois mesures décident de la suite : la vitesse, la longueur du code et le nombre d’essais de l’IA avant un programme correct. Si Azur ne gagne sur aucune, le projet s’arrête ou change d’objectif.

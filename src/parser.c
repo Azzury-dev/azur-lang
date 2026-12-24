@@ -61,7 +61,7 @@ static SourcePosition error_position(const Parser *parser, DiagnosticKind kind) 
     Token previous = parser->previous;
     Token current = parser->current;
     bool current_is_wrong = kind == DIAG_EXPECTED_STATEMENT ||
-                            kind == DIAG_EXPECTED_FUNCTION;
+                            kind == DIAG_EXPECTED_DECLARATION;
 
     if (current_is_wrong || current.line == previous.line) {
         return (SourcePosition){parser->diagnostics, current.line, current.column};
@@ -215,6 +215,48 @@ static int binary_precedence(TokenKind kind) {
     }
 }
 
+// Jeton après le jeton courant, sans rien consommer.
+static TokenKind next_kind(const Parser *parser) {
+    Lexer copy = parser->lexer;
+    return lexer_next(&copy).kind;
+}
+
+// valeur = [NOM "="] expression
+static Expression *parse_table_entry(Parser *parser) {
+    Token name = {0};
+    if (check(parser, TOKEN_IDENTIFIER) && next_kind(parser) == TOKEN_ASSIGN) {
+        name = parser->current;
+        advance(parser);
+        advance(parser);
+    }
+    Expression *value = parse_expression(parser);
+    if (value != NULL) {
+        value->entry_name = name;
+    }
+    return value;
+}
+
+// table = "{" [valeur {"," valeur} [","]] "}"
+static Expression *parse_table(Parser *parser) {
+    Expression *table = ast_new_expression(EXPRESSION_TABLE, parser->current);
+    Expression **slot = &table->arguments; // Même principe que dans parse_block.
+    expect(parser, TOKEN_LEFT_BRACE);
+
+    while (!check(parser, TOKEN_RIGHT_BRACE)) {
+        *slot = parse_table_entry(parser);
+        if (*slot == NULL) {
+            break;
+        }
+        slot = &(*slot)->next;
+        if (!match(parser, TOKEN_COMMA)) {
+            break;
+        }
+    }
+    update_height(parser, table);
+    expect(parser, TOKEN_RIGHT_BRACE);
+    return table;
+}
+
 // appel = NOM "(" [expression {"," expression}] ")"
 // Le nom est déjà consommé, et le jeton courant est la parenthèse ouvrante.
 static Expression *parse_call(Parser *parser, Token name) {
@@ -237,7 +279,29 @@ static Expression *parse_call(Parser *parser, Token name) {
     return call;
 }
 
-// primaire = ENTIER | FLOAT | TEXTE | "true" | "false" | NOM | appel | "(" expression ")"
+// accès = début {"." NOM}
+static Expression *parse_accesses(Parser *parser, Expression *start) {
+    while (match(parser, TOKEN_DOT)) {
+        Expression *access = ast_new_expression(EXPRESSION_FIELD, expect_name(parser));
+        access->left = start;
+        update_height(parser, access);
+        start = access;
+    }
+    return start;
+}
+
+// nom = (NOM | appel) avec ses accès
+static Expression *parse_name(Parser *parser) {
+    Token token = parser->current;
+    advance(parser);
+    Expression *start = check(parser, TOKEN_LEFT_PAREN)
+                            ? parse_call(parser, token)
+                            : ast_new_expression(EXPRESSION_VARIABLE, token);
+    return parse_accesses(parser, start);
+}
+
+// primaire = ENTIER | FLOAT | TEXTE | "true" | "false" | table | nom
+//          | "(" expression ")" avec ses accès
 // Renvoie NULL en cas d'erreur.
 static Expression *parse_primary(Parser *parser) {
     Token token = parser->current;
@@ -257,17 +321,15 @@ static Expression *parse_primary(Parser *parser) {
         advance(parser);
         return ast_new_expression(EXPRESSION_BOOLEAN, token);
     case TOKEN_IDENTIFIER:
-        advance(parser);
-        if (check(parser, TOKEN_LEFT_PAREN)) {
-            return parse_call(parser, token);
-        }
-        return ast_new_expression(EXPRESSION_VARIABLE, token);
+        return parse_name(parser);
+    case TOKEN_LEFT_BRACE:
+        return parse_table(parser);
     case TOKEN_LEFT_PAREN: {
         advance(parser);
         // Pas de nœud pour les parenthèses : la forme de l'arbre suffit.
         Expression *inside = parse_expression(parser);
         expect(parser, TOKEN_RIGHT_PAREN);
-        return inside;
+        return inside != NULL ? parse_accesses(parser, inside) : NULL;
     }
     default:
         report_syntax_error(parser, DIAG_EXPECTED_EXPRESSION);
@@ -393,12 +455,12 @@ static Statement *parse_for(Parser *parser) {
     return statement;
 }
 
-// function n'est jamais permis dans un bloc : si on en voit un, c'est que le
+// function et type ne sont jamais permis dans un bloc : si on en voit un, c'est que le
 // end de la fonction précédente a été oublié.
 static bool is_at_block_end(const Parser *parser) {
     return check(parser, TOKEN_END) || check(parser, TOKEN_ELSE) ||
            check(parser, TOKEN_ELSEIF) || check(parser, TOKEN_FUNCTION) ||
-           check(parser, TOKEN_END_OF_FILE);
+           check(parser, TOKEN_TYPE) || check(parser, TOKEN_END_OF_FILE);
 }
 
 // return = "return" [expression]
@@ -429,19 +491,20 @@ static Statement *parse_break(Parser *parser) {
     return statement;
 }
 
-// affectation = NOM "=" expression
+// affectation = NOM {accès} "=" expression
 // Un appel peut aussi servir d'instruction.
 static Statement *parse_assign_or_call(Parser *parser) {
     Token name = parser->current;
-    advance(parser);
+    Expression *place = parse_name(parser);
 
-    if (check(parser, TOKEN_LEFT_PAREN)) {
+    if (place->kind == EXPRESSION_CALL) {
         Statement *call = ast_new_statement(STATEMENT_CALL, name);
-        call->value = parse_call(parser, name);
+        call->value = place;
         return call;
     }
 
     Statement *assign = ast_new_statement(STATEMENT_ASSIGN, name);
+    assign->place = place;
     if (match(parser, TOKEN_ASSIGN)) {
         assign->value = parse_expression(parser);
     } else {
@@ -495,7 +558,27 @@ static Statement *parse_block(Parser *parser) {
     return first;
 }
 
-// --- Fonctions ---
+// --- Déclarations ---
+
+// déclaration de type = "type" NOM "=" "{" NOM ":" type {"," NOM ":" type} [","] "}"
+static Structure *parse_structure(Parser *parser) {
+    expect(parser, TOKEN_TYPE);
+    Structure *structure = ast_new_structure(expect_name(parser));
+    Field **slot = &structure->fields; // Même principe que dans parse_block.
+    unsigned index = 0;
+
+    expect(parser, TOKEN_ASSIGN);
+    expect(parser, TOKEN_LEFT_BRACE);
+    do {
+        Token name = expect_name(parser);
+        expect(parser, TOKEN_COLON);
+        *slot = ast_new_field(name, parse_type(parser));
+        (*slot)->index = index++;
+        slot = &(*slot)->next;
+    } while (match(parser, TOKEN_COMMA) && !check(parser, TOKEN_RIGHT_BRACE));
+    expect(parser, TOKEN_RIGHT_BRACE);
+    return structure;
+}
 
 // paramètres = "(" [NOM ":" TYPE {"," NOM ":" TYPE}] ")"
 static Parameter *parse_parameters(Parser *parser) {
@@ -532,7 +615,7 @@ static Function *parse_function(Parser *parser) {
     return function;
 }
 
-// programme = {fonction}
+// programme = {fonction | déclaration de type}
 bool parser_parse(Diagnostics *diagnostics, const char *source, size_t length,
                   Program *program) {
     *program = (Program){0};
@@ -541,13 +624,19 @@ bool parser_parse(Diagnostics *diagnostics, const char *source, size_t length,
                      .types = &program->types};
     parser.current = next_valid_token(&parser);
 
-    Function **slot = &program->functions; // Même principe que dans parse_block.
-    while (check(&parser, TOKEN_FUNCTION)) {
-        *slot = parse_function(&parser);
-        slot = &(*slot)->next;
-    }
-    if (!check(&parser, TOKEN_END_OF_FILE)) {
-        report_syntax_error(&parser, DIAG_EXPECTED_FUNCTION);
+    // Même principe que dans parse_block.
+    Function **function = &program->functions;
+    Structure **structure = &program->structures;
+    while (!check(&parser, TOKEN_END_OF_FILE)) {
+        if (check(&parser, TOKEN_FUNCTION)) {
+            *function = parse_function(&parser);
+            function = &(*function)->next;
+        } else if (check(&parser, TOKEN_TYPE)) {
+            *structure = parse_structure(&parser);
+            structure = &(*structure)->next;
+        } else {
+            report_syntax_error(&parser, DIAG_EXPECTED_DECLARATION);
+        }
     }
 
     if (has_error(&parser)) {

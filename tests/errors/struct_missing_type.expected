@@ -1,0 +1,1 @@
+tests/errors/struct_missing_type.azr:1:17: erreur E0010 : ':' attendu avant ','

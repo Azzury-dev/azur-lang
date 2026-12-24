@@ -56,6 +56,8 @@ typedef enum {
     EXPRESSION_UNARY,    // token : l'opérateur ; right
     EXPRESSION_BINARY,   // token : l'opérateur ; left et right
     EXPRESSION_CALL,     // token : le nom de la fonction ; arguments
+    EXPRESSION_TABLE,    // token : { ; arguments (les valeurs)
+    EXPRESSION_FIELD,    // token : le nom du champ ; left (la table)
 } ExpressionKind;
 
 typedef struct Expression Expression;
@@ -65,16 +67,19 @@ struct Expression {
     Expression *left;
     Expression *right;
     Expression *arguments;
-    Expression *next; // Argument suivant du même appel.
+    Expression *next; // Argument suivant du même appel, ou valeur suivante.
+    Token entry_name; // Dans une table, champ qui reçoit cette valeur.
     const Type *type;   // [checker]
     Variable *variable; // [checker] Pour EXPRESSION_VARIABLE.
     Builtin builtin;    // [checker] Pour EXPRESSION_CALL.
+    const Field *field; // [checker] Pour EXPRESSION_FIELD.
+    const Field *entry_field; // [checker] Celui que désigne entry_name.
     int height;       // Niveaux sous ce nœud, pour respecter AST_MAX_DEPTH.
 };
 
 typedef enum {
     STATEMENT_LOCAL,  // token : le nom ; type, value, variable
-    STATEMENT_ASSIGN, // token : le nom ; value, target
+    STATEMENT_ASSIGN, // token : le premier nom ; place, value
     STATEMENT_CALL,   // token : le nom ; value est l'appel
     STATEMENT_IF,     // token : if ou elseif ; value (condition), body, else_body
     STATEMENT_WHILE,  // token : while ; value (condition), body
@@ -90,6 +95,7 @@ struct Statement {
     StatementKind kind;
     Token token;
     Type *type; // NULL si le type n'est pas écrit.
+    Expression *place; // Ce qui est modifié : une variable ou un champ.
     Expression *value;
     Expression *limit;
     Expression *step; // NULL si le pas n'est pas écrit : il vaut 1.
@@ -97,7 +103,6 @@ struct Statement {
     Statement *else_body;
     Statement *next;
     Variable variable; // [checker] Celle que déclare un local ou un for.
-    Variable *target;  // [checker] Celle que modifie une affectation.
 };
 
 typedef struct Parameter Parameter;
@@ -118,6 +123,7 @@ struct Function {
 };
 
 typedef struct {
+    Structure *structures;
     Function *functions;
     TypeList types; // Tous les types écrits dans le programme.
 } Program;
@@ -128,6 +134,8 @@ Expression *ast_new_expression(ExpressionKind kind, Token token);
 Statement *ast_new_statement(StatementKind kind, Token token);
 Parameter *ast_new_parameter(Token name, Type *type);
 Function *ast_new_function(Token name);
+Structure *ast_new_structure(Token name);
+Field *ast_new_field(Token name, Type *type);
 
 // Accepte un arbre incomplet, comme celui d'un programme fautif.
 void ast_free_program(Program *program);

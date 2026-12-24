@@ -1,1 +1,1 @@
-tests/errors/end_extra.azr:3:1: erreur E0018 : fonction attendue avant 'end'
+tests/errors/end_extra.azr:3:1: erreur E0018 : 'function' ou 'type' attendu avant 'end'

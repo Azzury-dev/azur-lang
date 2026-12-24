@@ -43,7 +43,7 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_EXPECTED_ASSIGN_OR_CALL] = {"E0015", "'=' ou '(' attendu"},
     [DIAG_RETURN_NOT_LAST] = {"E0016", "fin de bloc attendue après 'return'"},
     [DIAG_MISSING_END] = {"E0017", "'end' attendu pour fermer"},
-    [DIAG_EXPECTED_FUNCTION] = {"E0018", "fonction attendue"},
+    [DIAG_EXPECTED_DECLARATION] = {"E0018", "'function' ou 'type' attendu"},
     [DIAG_TOO_DEEP] = {"E0019", "code trop imbriqué ou expression trop longue, à découper"},
     [DIAG_BREAK_NOT_LAST] = {"E0020", "fin de bloc attendue après 'break'"},
     [DIAG_UNKNOWN_VARIABLE] = {"E0101", "variable inconnue"},
@@ -70,6 +70,16 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_BREAK_OUTSIDE_LOOP] = {"E0121", "'break' en dehors d'une boucle"},
     [DIAG_COUNTER_ASSIGNED] = {"E0122", "le compteur d'un for ne peut pas être modifié"},
     [DIAG_WRONG_BOUND] = {"E0123", "mauvais type pour une borne ou le pas de"},
+    [DIAG_DUPLICATE_TYPE] = {"E0124", "type déjà défini"},
+    [DIAG_REDEFINED_TYPE] = {"E0125", "type fourni par Azur, impossible à redéfinir"},
+    [DIAG_DUPLICATE_FIELD] = {"E0126", "champ déjà écrit dans cette table"},
+    [DIAG_UNKNOWN_FIELD] = {"E0127", "champ inconnu"},
+    [DIAG_MISSING_FIELD] = {"E0128", "valeur absente pour le champ"},
+    [DIAG_UNNAMED_FIELD] = {"E0129", "nom de champ attendu (champ = valeur) pour une table de type"},
+    [DIAG_TABLE_WITHOUT_TYPE] = {"E0130", "type à préciser pour cette table (local t: Nom = {...})"},
+    [DIAG_UNEXPECTED_TABLE] = {"E0131", "table donnée à la place d'une valeur de type"},
+    [DIAG_WRONG_FIELD_VALUE] = {"E0132", "mauvais type pour le champ"},
+    [DIAG_WRONG_FIELD_OWNER] = {"E0133", "valeur sans champs, impossible d'y trouver"},
     [DIAG_USAGE] = {"E0901", "utilisation : azur COMMANDE fichier.azr\n"
                    "  build   crée l'exécutable\n"
                    "  run     compile puis lance\n"

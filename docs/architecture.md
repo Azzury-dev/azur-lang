@@ -23,8 +23,8 @@ fichier.azr → main.c → lexer.c → parser.c → checker.c → codegen.c → 
    son genre, son texte, sa ligne, sa colonne et sa valeur si c'est un nombre.
    Les espaces et les commentaires disparaissent ici.
 3. **parser.c** demande les jetons un par un et construit l'arbre décrit dans
-   `ast.h` : un `Program` contient des `Function`, qui contiennent des
-   `Statement` (instructions), qui contiennent des `Expression`.
+   `ast.h` : un `Program` contient des `Structure`
+   (types déclarés) et des `Function`, qui contiennent des `Statement` (instructions), qui contiennent des `Expression`.
 
 4. **checker.c** vérifie les noms et les types, et complète l'arbre : chaque
    `Expression` reçoit son `type`, et chaque utilisation d'une variable pointe
@@ -58,6 +58,11 @@ opération est entre parenthèses : `1 + 2 * 3` s'affiche `(1 + (2 * 3))`. Un
 
 ## Le vérificateur
 
+- Un type écrit dans le source est d'abord un simple nom (`TYPE_NAMED`).
+  `resolve_type` le remplace par ce qu'il désigne. Compare toujours deux types avec
+  `same_type`, jamais avec `==`.
+- Une table `{ ... }` ne dit pas son type : `check_value_as` lui donne celui de
+  l'endroit où elle va (variable, champ, argument ou valeur renvoyée).
 - Deux passages : les signatures de toutes les fonctions, puis leurs corps. Une
   fonction peut donc être appelée avant sa définition. Les erreurs de signature
   sortent en premier.
@@ -91,13 +96,15 @@ sur un petit programme en lisant `codegen.c`.
 
 ## La mémoire
 
-Un `string` créé à l'exécution est un objet compté : `Object` dans `runtime.c`. Son
+Une struct ou un `string` créé à l'exécution est un objet compté : `Object` dans `runtime.c`. Son
 compteur donne le nombre d'endroits qui le possèdent. Le code du générateur suit
 trois règles :
 
 1. Lire une variable **prête** son objet, sans toucher au compteur.
-2. Toute autre expression donne un objet **possédé** : il faut le ranger, ou
-   appeler `release_temporary` quand il ne sert plus.
+2. Toute autre expression donne un objet **possédé** : il faut le ranger ou le
+   libérer. `generate_operand` et `release_operand` font ce choix pour toi. Un champ
+   est aussi prêté, mais seulement si aucun appel ne peut le modifier avant son
+   utilisation (`contains_call`).
 3. Pour ranger ou renvoyer une valeur, utilise `generate_owned`, qui possède
    toujours le résultat.
 
@@ -106,6 +113,11 @@ de la fonction, un `break` celles de la boucle. Les arguments sont prêtés pend
 l'appel, donc un paramètre n'est pas libéré, sauf s'il est modifié dans la fonction.
 
 Les textes écrits dans le code ont un compteur négatif, et ne sont jamais libérés.
+
+Une struct commence en mémoire comme `Object`, puis viennent ses champs
+(`struct_layout`). Si elle contient des objets, `create_destroy` produit la fonction
+qui les rend. Les objets morts attendent dans une liste (`azur_rt_drop`) au lieu de se
+libérer l'un dans l'autre : une longue liste chaînée ne vide donc pas la pile.
 
 ## Le runtime
 
@@ -239,9 +251,9 @@ règle d'Azur. Pour `%`, il y en avait trois, expliqués dans son code :
 Pour le lexer et le parser, un type est un nom ordinaire : rien à y changer, sauf
 si ses valeurs s'écrivent d'une nouvelle façon (comme `3.14`).
 
-1. `ast.h` : ajoute `TYPE_...` dans `Type`. GCC signale le `switch` à compléter
-   dans `ast_type_name` (`ast.c`).
-2. `checker.c` : ajoute son nom dans `known_types` (`resolve_type`), puis décide
+1. `types.h` et `types.c` : ajoute `TYPE_...` dans `TypeKind`, et sa constante
+   `type_...`.
+2. `checker.c` : ajoute son nom dans `basic_types`, puis décide
    quels opérateurs l'acceptent dans `binary_result` et `unary_result`.
 3. `docs/spec.md`, `tests/valid/` et `tests/errors/` : la règle et ses exemples.
 4. `codegen.c` : ajoute-le dans `llvm_type`, puis ses valeurs dans

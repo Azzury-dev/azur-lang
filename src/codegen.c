@@ -10,12 +10,13 @@
 // Chaque variable a une case en mémoire, lue et écrite à chaque utilisation.
 // C'est simple, et l'optimiseur en fait ensuite des registres.
 //
-// Mémoire : un string est un objet compté. Son compteur donne le nombre d'endroits
+// Mémoire : un string ou une struct est un objet compté. Son compteur donne le nombre d'endroits
 // qui le possèdent, et il est libéré à zéro. Trois règles suffisent :
 // 1. Lire une variable prête son objet : on ne touche pas au compteur, car la
 //    variable ne peut pas changer pendant le calcul d'une expression.
 // 2. Toute autre expression donne un objet possédé : celui qui l'utilise doit le
-//    ranger ou le libérer (release_temporary).
+//    ranger ou le libérer. generate_operand et release_operand s'en chargent. Un
+//    champ est aussi prêté si rien ne peut le modifier avant son utilisation.
 // 3. Ranger ou renvoyer un objet demande de le posséder (generate_owned). Une
 //    variable libère le sien à la fin de son bloc, un return ou un break compris.
 // Les arguments d'une fonction lui sont prêtés pendant l'appel.
@@ -58,6 +59,8 @@ typedef struct {
     LLVMValueRef concatenate;
     LLVMValueRef retain;
     LLVMValueRef release;
+    LLVMValueRef drop;
+    LLVMValueRef new_object;
     LLVMValueRef overflow_error;
     LLVMValueRef division_error;
     LLVMValueRef step_error;
@@ -65,6 +68,15 @@ typedef struct {
 } Codegen;
 
 // --- Outils ---
+
+static void *allocate(size_t size) {
+    void *memory = malloc(size);
+    if (memory == NULL) {
+        diagnostic_report_tool(DIAG_OUT_OF_MEMORY, NULL);
+        exit(EXIT_FAILURE);
+    }
+    return memory;
+}
 
 static LLVMTypeRef llvm_type(const Codegen *codegen, const Type *type) {
     switch (type->kind) {
@@ -75,6 +87,7 @@ static LLVMTypeRef llvm_type(const Codegen *codegen, const Type *type) {
     case TYPE_BOOL:
         return codegen->bool_type;
     case TYPE_STRING:
+    case TYPE_STRUCT:
         return codegen->object_type;
     case TYPE_NOTHING:
     case TYPE_NAMED:
@@ -116,7 +129,7 @@ static LLVMValueRef call_function(const Codegen *codegen, LLVMValueRef function,
 // --- Comptage de références ---
 
 static bool is_counted(const Type *type) {
-    return type->kind == TYPE_STRING;
+    return type->kind == TYPE_STRING || type->kind == TYPE_STRUCT;
 }
 
 static void retain(const Codegen *codegen, LLVMValueRef object) {
@@ -132,14 +145,6 @@ static bool reads_variable(const Expression *expression) {
     return expression->kind == EXPRESSION_VARIABLE;
 }
 
-// À appeler quand value, le résultat de expression, ne sert plus.
-static void release_temporary(const Codegen *codegen, const Expression *expression,
-                              LLVMValueRef value) {
-    if (is_counted(expression->type) && !reads_variable(expression)) {
-        release(codegen, value);
-    }
-}
-
 // Libère les objets des variables déclarées depuis outer, qui reste intacte. NULL
 // désigne toutes celles de la fonction.
 static void release_variables(const Codegen *codegen, const Variable *outer) {
@@ -152,20 +157,73 @@ static void release_variables(const Codegen *codegen, const Variable *outer) {
     }
 }
 
+// --- Structs ---
+
+// En mémoire, une struct commence comme Object dans runtime.c : le compteur et la
+// fonction destroy. Ses champs viennent ensuite.
+#define HEADER_FIELDS 2
+
+static LLVMTypeRef struct_layout(const Codegen *codegen, const Structure *structure) {
+    unsigned count = HEADER_FIELDS;
+    for (const Field *field = structure->fields; field != NULL; field = field->next) {
+        count++;
+    }
+    LLVMTypeRef *types = allocate(count * sizeof(LLVMTypeRef));
+    types[0] = codegen->int_type;
+    types[1] = codegen->object_type;
+    for (const Field *field = structure->fields; field != NULL; field = field->next) {
+        types[HEADER_FIELDS + field->index] = llvm_type(codegen, field->type);
+    }
+    LLVMTypeRef layout = LLVMStructTypeInContext(codegen->context, types, count, false);
+    free(types);
+    return layout;
+}
+
+static bool has_counted_field(const Structure *structure) {
+    for (const Field *field = structure->fields; field != NULL; field = field->next) {
+        if (is_counted(field->type)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Crée la fonction qui rend les objets des champs, du type Destroy de runtime.c :
+// void destroy(Object *object, Object **dead).
+static LLVMValueRef create_destroy(Codegen *codegen, const Structure *structure) {
+    LLVMTypeRef parameters[] = {codegen->object_type, codegen->object_type};
+    LLVMTypeRef type = LLVMFunctionType(codegen->nothing_type, parameters, 2, false);
+    LLVMValueRef function = LLVMAddFunction(codegen->module, "destroy", type);
+    LLVMSetLinkage(function, LLVMInternalLinkage);
+
+    codegen->function = function;
+    continue_in(codegen, new_block(codegen, "entry"));
+    for (const Field *field = structure->fields; field != NULL; field = field->next) {
+        if (is_counted(field->type)) {
+            LLVMValueRef address = LLVMBuildStructGEP2(
+                codegen->builder, structure->layout, LLVMGetParam(function, 0),
+                HEADER_FIELDS + field->index, "field");
+            LLVMValueRef object = LLVMBuildLoad2(codegen->builder, codegen->object_type,
+                                                 address, "object");
+            LLVMValueRef arguments[] = {object, LLVMGetParam(function, 1)};
+            call_function(codegen, codegen->drop, arguments, 2);
+        }
+    }
+    LLVMBuildRetVoid(codegen->builder);
+    return function;
+}
+
+static void declare_structure(Codegen *codegen, Structure *structure) {
+    structure->layout = struct_layout(codegen, structure);
+    structure->destroy =
+        has_counted_field(structure) ? create_destroy(codegen, structure) : NULL;
+}
+
 // --- Fonctions du programme ---
 
 // Le préfixe évite tout conflit dans l'exécutable : une fonction Azur nommée
 // malloc y devient azur_fn_malloc. runtime.c utilise azur_rt_.
 #define FUNCTION_PREFIX "azur_fn_"
-
-static void *allocate(size_t size) {
-    void *memory = malloc(size);
-    if (memory == NULL) {
-        diagnostic_report_tool(DIAG_OUT_OF_MEMORY, NULL);
-        exit(EXIT_FAILURE);
-    }
-    return memory;
-}
 
 // L'appelant doit libérer le résultat.
 static char *binary_name(Token name) {
@@ -325,6 +383,54 @@ static LLVMValueRef compare(Codegen *codegen, LLVMIntPredicate predicate,
 // --- Expressions ---
 
 static LLVMValueRef generate_expression(Codegen *codegen, const Expression *expression);
+static LLVMValueRef generate_field(Codegen *codegen, const Expression *access, bool lend);
+
+// Seul un appel exécute du code qui peut modifier un champ.
+static bool contains_call(const Expression *expression) {
+    if (expression == NULL) {
+        return false;
+    }
+    for (const Expression *argument = expression->arguments; argument != NULL;
+         argument = argument->next) {
+        if (contains_call(argument)) {
+            return true;
+        }
+    }
+    return expression->kind == EXPRESSION_CALL || contains_call(expression->left) ||
+           contains_call(expression->right);
+}
+
+// Vrai pour a, a.b, a.b.c... : tant qu'aucun code ne s'exécute, a garde ces objets en
+// vie, il est donc inutile de les compter.
+static bool is_path(const Expression *expression) {
+    while (expression->kind == EXPRESSION_FIELD) {
+        expression = expression->left;
+    }
+    return reads_variable(expression);
+}
+
+// Valeur utilisée puis oubliée, à rendre avec release_operand.
+typedef struct {
+    LLVMValueRef value;
+    bool must_release;
+} Operand;
+
+// used_now : aucun autre code ne s'exécute entre cette lecture et la dernière
+// utilisation de la valeur.
+static Operand generate_operand(Codegen *codegen, const Expression *expression,
+                                bool used_now) {
+    if (used_now && expression->kind == EXPRESSION_FIELD && is_path(expression)) {
+        return (Operand){generate_field(codegen, expression, true), false};
+    }
+    bool is_owned = is_counted(expression->type) && !reads_variable(expression);
+    return (Operand){generate_expression(codegen, expression), is_owned};
+}
+
+static void release_operand(const Codegen *codegen, Operand operand) {
+    if (operand.must_release) {
+        release(codegen, operand.value);
+    }
+}
 
 // Comme generate_expression, mais l'appelant possède toujours le résultat.
 static LLVMValueRef generate_owned(Codegen *codegen, const Expression *expression) {
@@ -423,20 +529,26 @@ static LLVMValueRef generate_float_operation(Codegen *codegen, Token token,
     }
 }
 
-static LLVMValueRef generate_string_operation(Codegen *codegen, const Expression *binary,
-                                              LLVMValueRef left, LLVMValueRef right) {
-    LLVMValueRef arguments[] = {left, right};
+// Pour .. == et ~=, les seules opérations sur des objets.
+static LLVMValueRef generate_object_operation(Codegen *codegen,
+                                              const Expression *binary) {
+    Operand left = generate_operand(codegen, binary->left, !contains_call(binary->right));
+    Operand right = generate_operand(codegen, binary->right, true);
+    LLVMValueRef arguments[] = {left.value, right.value};
     LLVMValueRef result;
     if (binary->token.kind == TOKEN_DOT_DOT) {
         result = call_function(codegen, codegen->concatenate, arguments, 2);
-    } else {
+    } else if (binary->left->type->kind == TYPE_STRING) {
         result = call_function(codegen, codegen->string_equal, arguments, 2);
-        if (binary->token.kind == TOKEN_NOT_EQUAL) {
-            result = LLVMBuildNot(codegen->builder, result, "different");
-        }
+    } else {
+        // Comme en Lua : deux tables sont égales si c'est la même.
+        result = compare(codegen, LLVMIntEQ, left.value, right.value);
     }
-    release_temporary(codegen, binary->left, left);
-    release_temporary(codegen, binary->right, right);
+    if (binary->token.kind == TOKEN_NOT_EQUAL) {
+        result = LLVMBuildNot(codegen->builder, result, "different");
+    }
+    release_operand(codegen, left);
+    release_operand(codegen, right);
     return result;
 }
 
@@ -479,28 +591,34 @@ static LLVMValueRef generate_binary(Codegen *codegen, const Expression *binary) 
     if (token.kind == TOKEN_AND || token.kind == TOKEN_OR) {
         return generate_logic(codegen, binary);
     }
+    if (is_counted(binary->left->type)) {
+        return generate_object_operation(codegen, binary);
+    }
 
     LLVMValueRef left = generate_expression(codegen, binary->left);
     LLVMValueRef right = generate_expression(codegen, binary->right);
     if (binary->left->type->kind == TYPE_FLOAT) {
         return generate_float_operation(codegen, token, left, right);
     }
-    if (binary->left->type->kind == TYPE_STRING) {
-        return generate_string_operation(codegen, binary, left, right);
-    }
     return generate_int_operation(codegen, token, left, right);
 }
 
+static LLVMValueRef generate_length(Codegen *codegen, const Expression *measured) {
+    Operand operand = generate_operand(codegen, measured, true);
+    LLVMValueRef length =
+        call_function(codegen, codegen->string_length, &operand.value, 1);
+    release_operand(codegen, operand);
+    return length;
+}
+
 static LLVMValueRef generate_unary(Codegen *codegen, const Expression *unary) {
+    if (unary->token.kind == TOKEN_HASH) {
+        return generate_length(codegen, unary->right);
+    }
     LLVMValueRef value = generate_expression(codegen, unary->right);
 
     if (unary->token.kind == TOKEN_NOT) {
         return LLVMBuildNot(codegen->builder, value, "not");
-    }
-    if (unary->token.kind == TOKEN_HASH) {
-        LLVMValueRef length = call_function(codegen, codegen->string_length, &value, 1);
-        release_temporary(codegen, unary->right, value);
-        return length;
     }
     if (unary->type->kind == TYPE_FLOAT) {
         return LLVMBuildFNeg(codegen->builder, value, "opposite");
@@ -510,14 +628,14 @@ static LLVMValueRef generate_unary(Codegen *codegen, const Expression *unary) {
                              int_constant(codegen, 0), value, unary->token);
 }
 
-static LLVMValueRef generate_print(Codegen *codegen, const Expression *argument,
-                                   LLVMValueRef value) {
+static LLVMValueRef generate_print(Codegen *codegen, const Expression *argument) {
+    Operand operand = generate_operand(codegen, argument, true);
     LLVMValueRef function = argument->type->kind == TYPE_FLOAT    ? codegen->print_float
                             : argument->type->kind == TYPE_BOOL   ? codegen->print_bool
                             : argument->type->kind == TYPE_STRING ? codegen->print_string
                                                             : codegen->print_int;
-    LLVMValueRef result = call_function(codegen, function, &value, 1);
-    release_temporary(codegen, argument, value);
+    LLVMValueRef result = call_function(codegen, function, &operand.value, 1);
+    release_operand(codegen, operand);
     return result;
 }
 
@@ -531,16 +649,18 @@ static LLVMValueRef generate_string_conversion(Codegen *codegen, const Type *typ
 
 static LLVMValueRef generate_builtin_call(Codegen *codegen, const Expression *call) {
     const Expression *argument = call->arguments;
+    if (call->builtin == BUILTIN_PRINT) {
+        return generate_print(codegen, argument);
+    }
     LLVMValueRef value = generate_expression(codegen, argument);
     switch (call->builtin) {
-    case BUILTIN_PRINT:
-        return generate_print(codegen, argument, value);
     case BUILTIN_INT:
         return float_to_int(codegen, value, call->token);
     case BUILTIN_FLOAT:
         return int_to_float(codegen, value);
     case BUILTIN_STRING:
         return generate_string_conversion(codegen, argument->type, value);
+    case BUILTIN_PRINT:
     case BUILTIN_NONE:
         break;
     }
@@ -559,27 +679,63 @@ static LLVMValueRef generate_call(Codegen *codegen, const Expression *call) {
     }
 
     // Une case de plus, car malloc(0) a le droit de renvoyer NULL.
+    Operand *operands = allocate((count + 1) * sizeof(Operand));
     LLVMValueRef *values = allocate((count + 1) * sizeof(LLVMValueRef));
     unsigned index = 0;
     for (const Expression *argument = call->arguments; argument != NULL;
          argument = argument->next) {
-        values[index] = generate_expression(codegen, argument);
+        // La fonction appelée peut modifier un champ : on ne le prête donc pas.
+        operands[index] = generate_operand(codegen, argument, false);
+        values[index] = operands[index].value;
         index++;
     }
 
     LLVMValueRef function = find_function(codegen, call->token);
     LLVMValueRef result = call_function(codegen, function, values, count);
 
-    // Les arguments étaient prêtés : ceux qui n'étaient pas dans une variable ne
-    // servent plus à personne.
-    index = 0;
-    for (const Expression *argument = call->arguments; argument != NULL;
-         argument = argument->next) {
-        release_temporary(codegen, argument, values[index]);
-        index++;
+    for (index = 0; index < count; index++) {
+        release_operand(codegen, operands[index]);
     }
     free(values);
+    free(operands);
     return result;
+}
+
+static LLVMValueRef field_address(const Codegen *codegen, const Type *type,
+                                  LLVMValueRef object, const Field *field) {
+    return LLVMBuildStructGEP2(codegen->builder, type->structure->layout, object,
+                               HEADER_FIELDS + field->index, "field");
+}
+
+// Si lend est vrai, le champ est prêté : access doit être un chemin (is_path).
+static LLVMValueRef generate_field(Codegen *codegen, const Expression *access,
+                                   bool lend) {
+    Operand owner = generate_operand(codegen, access->left, true);
+    LLVMValueRef address =
+        field_address(codegen, access->left->type, owner.value, access->field);
+    LLVMValueRef value = LLVMBuildLoad2(codegen->builder, llvm_type(codegen, access->type),
+                                        address, "value");
+    if (is_counted(access->type) && !lend) {
+        retain(codegen, value);
+    }
+    release_operand(codegen, owner);
+    return value;
+}
+
+static LLVMValueRef generate_struct(Codegen *codegen, const Expression *table) {
+    const Structure *structure = table->type->structure;
+    LLVMValueRef destroy = structure->destroy != NULL
+                               ? structure->destroy
+                               : LLVMConstNull(codegen->object_type);
+    LLVMValueRef arguments[] = {LLVMSizeOf(structure->layout), destroy};
+    LLVMValueRef object = call_function(codegen, codegen->new_object, arguments, 2);
+
+    for (const Expression *entry = table->arguments; entry != NULL; entry = entry->next) {
+        LLVMValueRef value = generate_owned(codegen, entry);
+        LLVMBuildStore(codegen->builder, value,
+                       field_address(codegen, table->type, object, entry->entry_field));
+    }
+    return object;
 }
 
 static LLVMValueRef generate_expression(Codegen *codegen, const Expression *expression) {
@@ -602,6 +758,10 @@ static LLVMValueRef generate_expression(Codegen *codegen, const Expression *expr
         return generate_binary(codegen, expression);
     case EXPRESSION_CALL:
         return generate_call(codegen, expression);
+    case EXPRESSION_TABLE:
+        return generate_struct(codegen, expression);
+    case EXPRESSION_FIELD:
+        return generate_field(codegen, expression, false);
     }
     return NULL;
 }
@@ -774,17 +934,40 @@ static void generate_break(Codegen *codegen) {
     LLVMBuildBr(codegen->builder, codegen->loop_end);
 }
 
-static void generate_assign(Codegen *codegen, const Statement *statement) {
-    const Variable *target = statement->target;
-    LLVMValueRef value = generate_owned(codegen, statement->value);
-    if (!is_counted(target->type)) {
-        LLVMBuildStore(codegen->builder, value, target->storage);
+// Range value, que l'on possède, à la place de l'ancienne valeur.
+static void replace_value(Codegen *codegen, const Type *type, LLVMValueRef address,
+                          LLVMValueRef value) {
+    if (!is_counted(type)) {
+        LLVMBuildStore(codegen->builder, value, address);
         return;
     }
     LLVMValueRef old = LLVMBuildLoad2(codegen->builder, codegen->object_type,
-                                      target->storage, "old");
-    LLVMBuildStore(codegen->builder, value, target->storage);
+                                      address, "old");
+    LLVMBuildStore(codegen->builder, value, address);
     release(codegen, old);
+}
+
+static void generate_assign(Codegen *codegen, const Statement *statement) {
+    const Expression *place = statement->place;
+    if (place->kind == EXPRESSION_VARIABLE) {
+        replace_value(codegen, place->variable->type, place->variable->storage,
+                      generate_owned(codegen, statement->value));
+        return;
+    }
+    Operand owner =
+        generate_operand(codegen, place->left, !contains_call(statement->value));
+    LLVMValueRef value = generate_owned(codegen, statement->value);
+    replace_value(codegen, place->type,
+                  field_address(codegen, place->left->type, owner.value, place->field),
+                  value);
+    release_operand(codegen, owner);
+}
+
+static void generate_ignored_call(Codegen *codegen, const Expression *call) {
+    LLVMValueRef result = generate_call(codegen, call);
+    if (is_counted(call->type)) {
+        release(codegen, result);
+    }
 }
 
 static void generate_statement(Codegen *codegen, Statement *statement) {
@@ -797,8 +980,7 @@ static void generate_statement(Codegen *codegen, Statement *statement) {
         generate_assign(codegen, statement);
         break;
     case STATEMENT_CALL:
-        release_temporary(codegen, statement->value,
-                          generate_call(codegen, statement->value));
+        generate_ignored_call(codegen, statement->value);
         break;
     case STATEMENT_IF:
         generate_if(codegen, statement);
@@ -956,8 +1138,19 @@ static void declare_string_functions(Codegen *codegen) {
         codegen, "azur_rt_string_equal", codegen->bool_type, two_strings, 2);
     codegen->concatenate = declare_runtime_function(
         codegen, "azur_rt_concatenate", string, two_strings, 2);
-    codegen->retain = declare_action(codegen, "azur_rt_retain", string);
-    codegen->release = declare_action(codegen, "azur_rt_release", string);
+}
+
+static void declare_object_functions(Codegen *codegen) {
+    LLVMTypeRef object = codegen->object_type;
+    LLVMTypeRef drop_types[] = {object, object};
+    LLVMTypeRef creation_types[] = {codegen->int_type, object};
+
+    codegen->retain = declare_action(codegen, "azur_rt_retain", object);
+    codegen->release = declare_action(codegen, "azur_rt_release", object);
+    codegen->drop = declare_runtime_function(codegen, "azur_rt_drop",
+                                             codegen->nothing_type, drop_types, 2);
+    codegen->new_object = declare_runtime_function(codegen, "azur_rt_new_object", object,
+                                                   creation_types, 2);
 }
 
 // Ces déclarations doivent rester identiques à celles de runtime.c.
@@ -967,6 +1160,7 @@ static void declare_runtime(Codegen *codegen) {
         declare_action(codegen, "azur_rt_print_float", codegen->float_type);
     codegen->print_bool = declare_action(codegen, "azur_rt_print_bool", codegen->bool_type);
 
+    declare_object_functions(codegen);
     declare_string_functions(codegen);
 
     codegen->overflow_error = declare_error(codegen, "azur_rt_overflow");
@@ -1020,6 +1214,10 @@ static bool generate_module(Codegen *codegen, const char *file, Program *program
     declare_runtime(codegen);
     declare_file_name(codegen, file);
 
+    for (Structure *structure = program->structures; structure != NULL;
+         structure = structure->next) {
+        declare_structure(codegen, structure);
+    }
     for (const Function *function = program->functions; function != NULL;
          function = function->next) {
         declare_function(codegen, function);

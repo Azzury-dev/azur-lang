@@ -1,0 +1,22 @@
+tests/errors/structs.azr:1:33: erreur E0126 : champ déjà écrit dans cette table : 'x' (ligne 1)
+tests/errors/structs.azr:2:6: erreur E0124 : type déjà défini : 'A' (ligne 1)
+tests/errors/structs.azr:3:6: erreur E0125 : type fourni par Azur, impossible à redéfinir : 'int'
+tests/errors/structs.azr:4:21: erreur E0103 : type inconnu : 'Inconnu'
+tests/errors/structs.azr:7:10: erreur E0128 : valeur absente pour le champ : 'nom'
+tests/errors/structs.azr:11:13: erreur E0130 : type à préciser pour cette table (local t: Nom = {...}) : '{'
+tests/errors/structs.azr:12:18: erreur E0131 : table donnée à la place d'une valeur de type : 'int'
+tests/errors/structs.azr:13:22: erreur E0132 : mauvais type pour le champ 'x' : int attendu, float reçu
+tests/errors/structs.azr:13:38: erreur E0127 : champ inconnu : 'nmo'
+tests/errors/structs.azr:13:49: erreur E0126 : champ déjà écrit dans cette table : 'x' (ligne 13)
+tests/errors/structs.azr:14:18: erreur E0129 : nom de champ attendu (champ = valeur) pour une table de type : 'A'
+tests/errors/structs.azr:14:21: erreur E0129 : nom de champ attendu (champ = valeur) pour une table de type : 'A'
+tests/errors/structs.azr:15:11: erreur E0127 : champ inconnu : 'nim', essaie 'nom'
+tests/errors/structs.azr:16:11: erreur E0133 : valeur sans champs, impossible d'y trouver 'x' : struct attendu, int reçu
+tests/errors/structs.azr:17:9: erreur E0112 : mauvais type pour un argument de 'print' : int, float, bool ou string attendu, A reçu
+tests/errors/structs.azr:18:9: erreur E0132 : mauvais type pour le champ 'x' : int attendu, bool reçu
+tests/errors/structs.azr:19:5: erreur E0127 : champ inconnu : 'z'
+tests/errors/structs.azr:20:7: erreur E0111 : mauvais type pour la variable 'a' : A attendu, int reçu
+tests/errors/structs.azr:21:26: erreur E0132 : mauvais type pour le champ 'nom' : string attendu, int reçu
+tests/errors/structs.azr:22:26: erreur E0109 : mauvais type pour l'opérateur '+' : int attendu, string reçu
+tests/errors/structs.azr:23:3: erreur E0101 : variable inconnue : 'inconnu'
+tests/errors/structs.azr:24:11: erreur E0109 : mauvais type pour l'opérateur '==' : A attendu, int reçu

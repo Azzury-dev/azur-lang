@@ -16,11 +16,16 @@
 
 // Un objet compté. references est le nombre d'endroits qui le possèdent. Une
 // valeur négative désigne une constante du programme, jamais comptée ni libérée.
-// destroy libère ce que l'objet contient, ou NULL s'il ne contient aucun objet.
+// destroy rend les objets que celui-ci possède avec azur_rt_drop, ou vaut NULL s'il
+// n'en contient pas. Celles des structs sont créées par codegen.c.
 typedef struct Object Object;
+typedef void Destroy(Object *object, Object **dead);
 struct Object {
-    int64_t references;
-    void (*destroy)(Object *object);
+    union {
+        int64_t references;
+        Object *next_dead; // Une fois mort : voir azur_rt_drop.
+    };
+    Destroy *destroy;
 };
 
 // codegen.c crée des constantes de cette forme (generate_string). bytes finit par
@@ -33,6 +38,8 @@ typedef struct {
 
 void azur_rt_retain(Object *object);
 void azur_rt_release(Object *object);
+void azur_rt_drop(Object *object, Object **dead);
+Object *azur_rt_new_object(int64_t size, Destroy *destroy);
 String *azur_rt_string_from_int(int64_t value);
 String *azur_rt_string_from_float(double value);
 String *azur_rt_string_from_bool(bool value);
@@ -92,9 +99,9 @@ _Noreturn void azur_rt_conversion(const char *file, int64_t line, int64_t column
 
 // --- Objets ---
 
-// Mémoire non initialisée. L'objet appartient à l'appelant.
-static Object *new_object(size_t size, void (*destroy)(Object *object)) {
-    Object *object = malloc(size);
+// Mémoire non initialisée après l'en-tête. L'objet appartient à l'appelant.
+Object *azur_rt_new_object(int64_t size, Destroy *destroy) {
+    Object *object = malloc((size_t)size);
     if (object == NULL) {
         fflush(stdout);
         fputs(MEMORY_MESSAGE, stderr);
@@ -111,16 +118,30 @@ void azur_rt_retain(Object *object) {
     }
 }
 
-void azur_rt_release(Object *object) {
+// Rend une référence. Si c'était la dernière, l'objet rejoint la liste dead au lieu
+// d'être libéré tout de suite. Sinon, libérer une liste chaînée d'un million
+// d'éléments ferait un million d'appels imbriqués, et la pile n'y suffirait pas.
+void azur_rt_drop(Object *object, Object **dead) {
     if (object->references < 0) {
         return;
     }
     object->references--;
     if (object->references == 0) {
-        if (object->destroy != NULL) {
-            object->destroy(object);
+        object->next_dead = *dead;
+        *dead = object;
+    }
+}
+
+void azur_rt_release(Object *object) {
+    Object *dead = NULL;
+    azur_rt_drop(object, &dead);
+    while (dead != NULL) {
+        Object *current = dead;
+        dead = current->next_dead;
+        if (current->destroy != NULL) {
+            current->destroy(current, &dead);
         }
-        free(object);
+        free(current);
     }
 }
 
@@ -154,7 +175,7 @@ static void format_float(double value, char text[FLOAT_TEXT_SIZE]) {
 
 // bytes est à remplir par l'appelant, sauf le '\0' final.
 static String *new_string(size_t length) {
-    String *string = (String *)new_object(sizeof(String) + length + 1, NULL);
+    String *string = (String *)azur_rt_new_object((int64_t)(sizeof(String) + length + 1), NULL);
     string->length = (int64_t)length;
     string->bytes[length] = '\0';
     return string;

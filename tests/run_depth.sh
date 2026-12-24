@@ -24,6 +24,8 @@ write_program() {
         chain)       echo "local x = 1$(repeat ' + 1' "$2")" ;;
         calls)       echo "local x = $(repeat 'f(' "$2")1$(repeat ')' "$2")" ;;
         blocks)      echo "$(repeat 'while true do ' "$2")$(repeat 'end ' "$2")" ;;
+        fields)      echo "local x = a$(repeat '.b' "$2")" ;;
+        tables)      echo "local x = $(repeat '{ ' "$2")$(repeat ' }' "$2")" ;;
         elseif)      echo "if true then $(repeat 'elseif true then ' "$2")end" ;;
         # Chaînes de 900 dans des parenthèses : chaque mesure prise seule
         # est sous la limite, mais l'arbre total est trop haut.
@@ -49,7 +51,7 @@ check() {
     fi
 }
 
-for shape in parentheses unary chain calls blocks elseif; do
+for shape in parentheses unary chain calls blocks fields tables elseif; do
     check "$shape" 900 0
     check "$shape" 1001 1
     check "$shape" 100000 1

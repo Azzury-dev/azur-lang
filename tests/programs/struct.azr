@@ -1,0 +1,34 @@
+type Joueur = { nom: string, pv: int, arme: Arme }
+type Arme = { nom: string, force: float, magique: bool, }
+
+function creer(nom: string): Joueur
+  return { nom = nom .. "!", pv = 50, arme = { force = 1.5, nom = "épée", magique = true } }
+end
+
+function soigner(j: Joueur, soin: int)
+  j.pv = j.pv + soin
+  j.nom = j.nom .. "+"
+end
+
+function vole(j: Joueur, nom: string): string
+  j.nom = "volé"
+  j.arme = { nom = "bâton", force = 0.5, magique = false }
+  return nom
+end
+
+function main()
+  local bob = creer("Bob")
+  soigner(bob, 20)
+  print(bob.nom)
+  print(bob.pv)
+  print(bob.arme.force)
+  print(vole(bob, bob.nom))
+  print(bob.arme.nom .. creer("x").arme.nom)
+  bob.arme.nom = bob.nom
+  local a = bob.arme
+  print(a == bob.arme)
+  print(a ~= creer("z").arme)
+  a.magique = not a.magique
+  print(bob.arme.magique)
+  creer("y").pv = 3
+end

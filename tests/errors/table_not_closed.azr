@@ -1,0 +1,5 @@
+type P = { x: int }
+function main()
+  local p: P = { x = 1
+  print(p.x)
+end

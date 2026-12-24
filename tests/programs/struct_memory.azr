@@ -1,0 +1,61 @@
+-- Tables et textes partagés, remplacés ou abandonnés de toutes les façons.
+type Point = { x: int, y: int }
+type Boite = { nom: string, coin: Point }
+
+function point(x: int): Point
+  return { x = x, y = x * 2 }
+end
+
+function boite(n: int): Boite
+  local b: Boite = { nom = "boite " .. string(n), coin = point(n) }
+  if n > 2 then
+    return b
+  end
+  local autre: Boite = { nom = b.nom .. "'", coin = b.coin }
+  return autre
+end
+
+function remplacer(b: Boite): Point
+  b = { nom = "neuve" .. b.nom, coin = b.coin }
+  return b.coin
+end
+
+-- L'appel remplace le champ pendant qu'une autre partie de l'expression s'en sert.
+function changer(b: Boite): string
+  b.nom = "changé " .. string(#b.nom)
+  b.coin = point(9)
+  return b.nom
+end
+
+function main()
+  local b = boite(1)
+  print(boite(3).nom .. b.nom)
+  print(b.nom .. changer(b) .. b.nom)
+  print(b.nom == changer(b))
+  print(b.coin == remplacer(b))
+  print(boite(5).coin.y)
+
+  local coin = b.coin
+  b.coin = point(4)
+  coin.x = coin.x + b.coin.x
+  print(coin.x)
+  b.coin = b.coin
+  b.nom = b.nom
+
+  for i = 1, 4 do
+    local c = boite(i)
+    local garde = c.coin
+    if i == 2 then
+      b = c
+    end
+    if i == 3 then
+      print(c.nom .. string(garde.x))
+      break
+    end
+  end
+  print(b.nom)
+  boite(6)
+  remplacer(boite(7))
+  boite(8).coin.x = 3
+  boite(9).nom = "a" .. "b"
+end

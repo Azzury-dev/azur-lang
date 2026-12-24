@@ -1,0 +1,1 @@
+tests/errors/type_in_block.azr:2:11: erreur E0017 : 'end' attendu pour fermer 'function' (ligne 1) avant 'type'

@@ -19,3 +19,12 @@ proche de Lua, compatible avec un futur transpileur Luau.
 | Texte sur plusieurs lignes | Refusé | Un guillemet oublié est alors signalé sur la bonne ligne. |
 | Octet nul dans un texte | Refusé | Les textes peuvent ainsi être donnés tels quels aux bibliothèques C. |
 | `1e-400` | Devient `0.0`, sans erreur | Comme en Lua : un nombre trop petit est arrondi, comme tout `float`. |
+
+## v0.2
+
+| Sujet | Décision | Raison |
+| --- | --- | --- |
+| Mot `type` | Mot-clé, jamais un nom | Une seule règle simple. Un champ ne peut donc pas s'appeler `type`. |
+| `local p = { x = 1 }` | Erreur : type à préciser | Deviner la struct d'après ses champs serait ambigu et fragile. |
+| `==` entre tables | Compare la référence | Comme en Lua et Luau. |
+| `print` d'une table | Refusé | Lua affiche une adresse, ce qui n'aide personne. |

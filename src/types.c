@@ -51,5 +51,6 @@ void types_free(TypeList *list) {
 }
 
 bool same_type(const Type *left, const Type *right) {
-    return left->kind == right->kind;
+    // structure vaut NULL des deux côtés pour les autres genres.
+    return left->kind == right->kind && left->structure == right->structure;
 }

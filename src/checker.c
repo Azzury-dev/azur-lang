@@ -17,6 +17,7 @@
 typedef struct {
     Diagnostics *diagnostics;
     Function *functions;  // Fonctions du programme.
+    Structure *structures; // Types déclarés par le programme.
     Function *function;   // Fonction dont on vérifie le corps.
     Variable *variables;  // Variables visibles, la plus récente en premier.
     int block_depth;
@@ -28,7 +29,9 @@ static SourcePosition error_at(const Checker *checker, Token token) {
 }
 
 static bool same_name(Token a, Token b) {
-    return a.length == b.length && memcmp(a.start, b.start, a.length) == 0;
+    // memcmp refuse NULL, que contient un nom absent (longueur 0).
+    return a.length == b.length &&
+           (a.length == 0 || memcmp(a.start, b.start, a.length) == 0);
 }
 
 // --- Suggestions ---
@@ -123,6 +126,25 @@ static Function *find_function(const Checker *checker, Token name) {
     return NULL;
 }
 
+static Structure *find_structure(const Checker *checker, Token name) {
+    for (Structure *structure = checker->structures; structure != NULL;
+         structure = structure->next) {
+        if (same_name(structure->name, name)) {
+            return structure;
+        }
+    }
+    return NULL;
+}
+
+static const Field *find_field(const Structure *structure, Token name) {
+    for (const Field *field = structure->fields; field != NULL; field = field->next) {
+        if (same_name(field->name, name)) {
+            return field;
+        }
+    }
+    return NULL;
+}
+
 static Variable *find_variable(const Checker *checker, Token name) {
     for (Variable *variable = checker->variables; variable != NULL;
          variable = variable->previous) {
@@ -188,29 +210,54 @@ static void leave_block(Checker *checker) {
 
 // --- Types ---
 
+typedef struct {
+    Token name;
+    TypeKind kind;
+} BasicType;
+
+static const BasicType basic_types[] = {
+    {{.start = "int", .length = 3}, TYPE_INT},
+    {{.start = "float", .length = 5}, TYPE_FLOAT},
+    {{.start = "bool", .length = 4}, TYPE_BOOL},
+    {{.start = "string", .length = 6}, TYPE_STRING},
+};
+static const size_t basic_type_count = sizeof(basic_types) / sizeof(basic_types[0]);
+
+// TYPE_UNKNOWN si ce nom n'est pas celui d'un type fourni par Azur.
+static TypeKind find_basic_type(Token name) {
+    for (size_t i = 0; i < basic_type_count; i++) {
+        if (same_name(basic_types[i].name, name)) {
+            return basic_types[i].kind;
+        }
+    }
+    return TYPE_UNKNOWN;
+}
+
+static void report_unknown_type(Checker *checker, Token name) {
+    Suggestion suggestion = start_suggestion(name);
+    for (size_t i = 0; i < basic_type_count; i++) {
+        consider_name(&suggestion, basic_types[i].name);
+    }
+    for (const Structure *structure = checker->structures; structure != NULL;
+         structure = structure->next) {
+        consider_name(&suggestion, structure->name);
+    }
+    diagnostic_report_unknown(error_at(checker, name), DIAG_UNKNOWN_TYPE,
+                              token_text(name), token_text(suggestion.best));
+}
+
 // Remplace un type écrit dans le source par ce qu'il désigne. Renvoie ce type.
 static const Type *resolve_type(Checker *checker, Type *type) {
-    static const struct {
-        Token name;
-        TypeKind kind;
-    } known_types[] = {
-        {{.start = "int", .length = 3}, TYPE_INT},
-        {{.start = "float", .length = 5}, TYPE_FLOAT},
-        {{.start = "bool", .length = 4}, TYPE_BOOL},
-        {{.start = "string", .length = 6}, TYPE_STRING},
-    };
-    Suggestion suggestion = start_suggestion(type->token);
-
-    for (size_t i = 0; i < sizeof(known_types) / sizeof(known_types[0]); i++) {
-        if (same_name(known_types[i].name, type->token)) {
-            type->kind = known_types[i].kind;
-            return type;
-        }
-        consider_name(&suggestion, known_types[i].name);
+    type->kind = find_basic_type(type->token);
+    if (type->kind != TYPE_UNKNOWN) {
+        return type;
     }
-    diagnostic_report_unknown(error_at(checker, type->token), DIAG_UNKNOWN_TYPE,
-                              token_text(type->token), token_text(suggestion.best));
-    type->kind = TYPE_UNKNOWN;
+    type->structure = find_structure(checker, type->token);
+    if (type->structure != NULL) {
+        type->kind = TYPE_STRUCT;
+    } else {
+        report_unknown_type(checker, type->token);
+    }
     return type;
 }
 
@@ -234,6 +281,8 @@ static bool expect_type(Checker *checker, const Expression *value, const Type *e
 // --- Appels ---
 
 static const Type *check_value(Checker *checker, Expression *expression);
+static const Type *check_value_as(Checker *checker, Expression *expression,
+                                  const Type *expected);
 
 static void report_unknown_function(Checker *checker, Token name) {
     Suggestion suggestion = start_suggestion(name);
@@ -286,6 +335,12 @@ static void check_arguments(Checker *checker, const Expression *call,
     }
 }
 
+static bool is_printable(const Type *type) {
+    return type->kind == TYPE_INT || type->kind == TYPE_FLOAT ||
+           type->kind == TYPE_BOOL || type->kind == TYPE_STRING ||
+           type->kind == TYPE_UNKNOWN;
+}
+
 // Les fonctions fournies ont toutes un seul argument.
 static const Type *check_builtin_call(Checker *checker, const Expression *call) {
     bool valid = expect_argument_count(checker, call, 1);
@@ -309,7 +364,13 @@ static const Type *check_builtin_call(Checker *checker, const Expression *call) 
                                    "int, float ou bool", argument->type->name);
         }
         return &type_string;
-    case BUILTIN_PRINT: // Accepte tous les types.
+    case BUILTIN_PRINT:
+        if (valid && !is_printable(argument->type)) {
+            diagnostic_report_type(error_at(checker, argument->token),
+                                   DIAG_WRONG_ARGUMENT, token_text(call->token),
+                                   "int, float, bool ou string", argument->type->name);
+        }
+        break;
     case BUILTIN_NONE:
         break;
     }
@@ -318,9 +379,12 @@ static const Type *check_builtin_call(Checker *checker, const Expression *call) 
 
 // Peut renvoyer TYPE_NOTHING : c'est permis quand l'appel sert d'instruction.
 static const Type *check_call(Checker *checker, Expression *call) {
+    const Function *function = find_function(checker, call->token);
+    const Parameter *parameter = function != NULL ? function->parameters : NULL;
     for (Expression *argument = call->arguments; argument != NULL;
          argument = argument->next) {
-        check_value(checker, argument);
+        check_value_as(checker, argument, parameter != NULL ? parameter->type : NULL);
+        parameter = parameter != NULL ? parameter->next : NULL;
     }
 
     call->builtin = find_builtin(call->token);
@@ -328,7 +392,6 @@ static const Type *check_call(Checker *checker, Expression *call) {
         call->type = check_builtin_call(checker, call);
         return call->type;
     }
-    const Function *function = find_function(checker, call->token);
     if (function == NULL) {
         report_unknown_function(checker, call->token);
         call->type = &type_unknown;
@@ -337,6 +400,116 @@ static const Type *check_call(Checker *checker, Expression *call) {
         call->type = function->return_type != NULL ? function->return_type : &type_nothing;
     }
     return call->type;
+}
+
+// --- Tables ---
+
+static void report_unknown_field(Checker *checker, const Structure *structure,
+                                 Token name) {
+    Suggestion suggestion = start_suggestion(name);
+    for (const Field *field = structure->fields; field != NULL; field = field->next) {
+        consider_name(&suggestion, field->name);
+    }
+    diagnostic_report_unknown(error_at(checker, name), DIAG_UNKNOWN_FIELD,
+                              token_text(name), token_text(suggestion.best));
+}
+
+// Vérifie une valeur « champ = valeur » et retrouve son champ.
+static void check_entry(Checker *checker, const Structure *structure, Expression *entry) {
+    entry->entry_field = find_field(structure, entry->entry_name);
+    if (entry->entry_field != NULL) {
+        const Type *type = entry->entry_field->type;
+        check_value_as(checker, entry, type);
+        expect_type(checker, entry, type, DIAG_WRONG_FIELD_VALUE, entry->entry_name);
+        return;
+    }
+    check_value(checker, entry);
+    if (entry->entry_name.length == 0) {
+        diagnostic_report_source(error_at(checker, entry->token), DIAG_UNNAMED_FIELD,
+                                 token_text(structure->name));
+    } else {
+        report_unknown_field(checker, structure, entry->entry_name);
+    }
+}
+
+static const Expression *find_entry(const Expression *table, Token name) {
+    for (const Expression *entry = table->arguments; entry != NULL; entry = entry->next) {
+        if (same_name(entry->entry_name, name)) {
+            return entry;
+        }
+    }
+    return NULL;
+}
+
+static void check_missing_fields(Checker *checker, const Expression *table,
+                                 const Structure *structure) {
+    for (const Field *field = structure->fields; field != NULL; field = field->next) {
+        if (find_entry(table, field->name) == NULL) {
+            diagnostic_report_source(error_at(checker, table->token),
+                                     DIAG_MISSING_FIELD, token_text(field->name));
+        }
+    }
+}
+
+static void check_struct_table(Checker *checker, const Expression *table,
+                               const Structure *structure) {
+    bool all_named = true;
+    for (Expression *entry = table->arguments; entry != NULL; entry = entry->next) {
+        const Expression *first = find_entry(table, entry->entry_name);
+        check_entry(checker, structure, entry);
+        all_named = all_named && entry->entry_name.length > 0;
+        if (entry->entry_name.length > 0 && first != entry) {
+            diagnostic_report_duplicate(error_at(checker, entry->entry_name),
+                                        DIAG_DUPLICATE_FIELD,
+                                        token_text(entry->entry_name),
+                                        first->entry_name.line);
+        }
+    }
+    // Sans noms, tous les champs manqueraient : l'erreur est déjà claire.
+    if (all_named) {
+        check_missing_fields(checker, table, structure);
+    }
+}
+
+// Une table seule ne dit pas son type : c'est expected, le type de l'endroit où
+// elle va, qui le donne. NULL s'il est inconnu.
+static const Type *check_table(Checker *checker, const Expression *table,
+                               const Type *expected) {
+    if (expected != NULL && expected->kind == TYPE_STRUCT) {
+        check_struct_table(checker, table, expected->structure);
+        return expected;
+    }
+
+    for (Expression *entry = table->arguments; entry != NULL; entry = entry->next) {
+        check_value(checker, entry);
+    }
+    if (expected == NULL) {
+        diagnostic_report_source(error_at(checker, table->token),
+                                 DIAG_TABLE_WITHOUT_TYPE, token_text(table->token));
+    } else if (expected->kind != TYPE_UNKNOWN) {
+        SourceText name = {expected->name, strlen(expected->name)};
+        diagnostic_report_source(error_at(checker, table->token),
+                                 DIAG_UNEXPECTED_TABLE, name);
+    }
+    return &type_unknown;
+}
+
+static const Type *check_field(Checker *checker, Expression *access) {
+    const Type *owner = check_value(checker, access->left);
+    if (owner->kind == TYPE_UNKNOWN) {
+        return &type_unknown;
+    }
+    if (owner->kind != TYPE_STRUCT) {
+        diagnostic_report_type(error_at(checker, access->token), DIAG_WRONG_FIELD_OWNER,
+                               token_text(access->token), "struct", owner->name);
+        return &type_unknown;
+    }
+    access->field = find_field(owner->structure, access->token);
+    if (access->field == NULL) {
+        report_unknown_field(checker, owner->structure, access->token);
+        return &type_unknown;
+    }
+    return access->field->type;
 }
 
 // --- Expressions ---
@@ -468,8 +641,15 @@ static const Type *check_variable(Checker *checker, Expression *expression) {
     return expression->variable->type;
 }
 
-// Vérifie une expression dont on utilise la valeur, et note son type.
 static const Type *check_value(Checker *checker, Expression *expression) {
+    return check_value_as(checker, expression, NULL);
+}
+
+// Vérifie une expression dont on utilise la valeur, et note son type. expected est
+// le type voulu, ou NULL : il ne sert qu'à comprendre une table. L'appelant doit
+// encore appeler expect_type.
+static const Type *check_value_as(Checker *checker, Expression *expression,
+                                  const Type *expected) {
     const Type *type = &type_unknown;
 
     switch (expression->kind) {
@@ -498,6 +678,12 @@ static const Type *check_value(Checker *checker, Expression *expression) {
     case EXPRESSION_CALL:
         type = check_call(checker, expression);
         break;
+    case EXPRESSION_TABLE:
+        type = check_table(checker, expression, expected);
+        break;
+    case EXPRESSION_FIELD:
+        type = check_field(checker, expression);
+        break;
     }
 
     if (type->kind == TYPE_NOTHING) {
@@ -514,23 +700,33 @@ static const Type *check_value(Checker *checker, Expression *expression) {
 static void check_block(Checker *checker, Statement *statement);
 
 static void check_local(Checker *checker, Statement *statement) {
-    // La valeur d'abord : dans local x = x + 1, le second x est l'ancien.
-    const Type *type = check_value(checker, statement->value);
-
+    const Type *type = NULL;
     if (statement->type != NULL) {
         type = resolve_type(checker, statement->type);
-        expect_type(checker, statement->value, type, DIAG_WRONG_VALUE,
-                    statement->token);
+    }
+    // La valeur avant la déclaration : dans local x = x + 1, le second x est l'ancien.
+    const Type *value_type = check_value_as(checker, statement->value, type);
+    if (type != NULL) {
+        expect_type(checker, statement->value, type, DIAG_WRONG_VALUE, statement->token);
+    } else {
+        type = value_type;
     }
     check_variable_name(checker, statement->token);
     declare_variable(checker, &statement->variable, statement->token, type);
 }
 
-static void check_assign(Checker *checker, Statement *statement) {
-    check_value(checker, statement->value);
-    statement->target = find_variable(checker, statement->token);
+static void check_assign_field(Checker *checker, Statement *statement) {
+    const Type *type = check_value(checker, statement->place);
+    check_value_as(checker, statement->value, type);
+    expect_type(checker, statement->value, type, DIAG_WRONG_FIELD_VALUE,
+                statement->place->token);
+}
 
-    if (statement->target == NULL) {
+static void check_assign_variable(Checker *checker, Statement *statement) {
+    Variable *variable = find_variable(checker, statement->token);
+    check_value_as(checker, statement->value, variable != NULL ? variable->type : NULL);
+
+    if (variable == NULL) {
         report_unknown_variable(checker, statement->token);
         // Sans doute un local oublié : on déclare la variable, pour ne pas
         // signaler chacune de ses utilisations suivantes.
@@ -538,14 +734,15 @@ static void check_assign(Checker *checker, Statement *statement) {
                          &type_unknown);
         return;
     }
-    statement->target->is_assigned = true;
-    if (statement->target->is_counter) {
+    statement->place->variable = variable;
+    variable->is_assigned = true;
+    if (variable->is_counter) {
         diagnostic_report_source(error_at(checker, statement->token),
                                  DIAG_COUNTER_ASSIGNED, token_text(statement->token));
         return;
     }
-    expect_type(checker, statement->value, statement->target->type,
-                DIAG_WRONG_VALUE, statement->token);
+    expect_type(checker, statement->value, variable->type, DIAG_WRONG_VALUE,
+                statement->token);
 }
 
 static void check_condition(Checker *checker, Statement *statement) {
@@ -593,7 +790,7 @@ static void check_return(Checker *checker, Statement *statement) {
     SourceText function_name = token_text(function->name);
 
     if (statement->value != NULL) {
-        check_value(checker, statement->value);
+        check_value_as(checker, statement->value, function->return_type);
     }
     if (function->return_type != NULL && statement->value == NULL) {
         diagnostic_report_source(error_at(checker, statement->token),
@@ -613,7 +810,11 @@ static void check_statement(Checker *checker, Statement *statement) {
         check_local(checker, statement);
         break;
     case STATEMENT_ASSIGN:
-        check_assign(checker, statement);
+        if (statement->place->kind == EXPRESSION_VARIABLE) {
+            check_assign_variable(checker, statement);
+        } else {
+            check_assign_field(checker, statement);
+        }
         break;
     case STATEMENT_CALL:
         check_call(checker, statement->value);
@@ -663,7 +864,32 @@ static bool always_returns(const Statement *statement) {
     return false;
 }
 
-// --- Fonctions ---
+// --- Déclarations ---
+
+static void check_structure_name(Checker *checker, const Structure *structure) {
+    const Structure *first = find_structure(checker, structure->name);
+    if (find_basic_type(structure->name) != TYPE_UNKNOWN) {
+        diagnostic_report_source(error_at(checker, structure->name),
+                                 DIAG_REDEFINED_TYPE, token_text(structure->name));
+    } else if (first != structure) {
+        diagnostic_report_duplicate(error_at(checker, structure->name),
+                                    DIAG_DUPLICATE_TYPE, token_text(structure->name),
+                                    first->name.line);
+    }
+}
+
+static void check_structure(Checker *checker, const Structure *structure) {
+    check_structure_name(checker, structure);
+    for (Field *field = structure->fields; field != NULL; field = field->next) {
+        resolve_type(checker, field->type);
+        const Field *first = find_field(structure, field->name);
+        if (first != field) {
+            diagnostic_report_duplicate(error_at(checker, field->name),
+                                        DIAG_DUPLICATE_FIELD, token_text(field->name),
+                                        first->name.line);
+        }
+    }
+}
 
 static void check_function_name(Checker *checker, const Function *function) {
     const Function *first = find_function(checker, function->name);
@@ -730,8 +956,13 @@ static void check_body(Checker *checker, Function *function) {
 }
 
 bool checker_check(Diagnostics *diagnostics, Program *program) {
-    Checker checker = {.diagnostics = diagnostics, .functions = program->functions};
+    Checker checker = {.diagnostics = diagnostics, .functions = program->functions,
+                       .structures = program->structures};
 
+    for (const Structure *structure = program->structures; structure != NULL;
+         structure = structure->next) {
+        check_structure(&checker, structure);
+    }
     for (Function *function = program->functions; function != NULL;
          function = function->next) {
         check_signature(&checker, function);

@@ -20,13 +20,34 @@ typedef enum {
     TYPE_FLOAT,
     TYPE_BOOL,
     TYPE_STRING,
+    TYPE_STRUCT, // Table avec des champs, déclarée par « type ».
 } TypeKind;
 
 typedef struct Type Type;
+
+typedef struct Field Field;
+struct Field {
+    Token name;
+    Type *type;
+    unsigned index; // Rang dans la struct, à partir de 0.
+    Field *next;
+};
+
+// Déclaration « type Nom = { ... } ».
+typedef struct Structure Structure;
+struct Structure {
+    Token name;
+    Field *fields;
+    Structure *next;
+    void *layout;  // [codegen] Sa forme en mémoire.
+    void *destroy; // [codegen] Fonction qui libère ses champs, ou NULL.
+};
+
 struct Type {
     TypeKind kind;
     const char *name; // Tel qu'on l'écrit en Azur, pour les messages.
     Token token;      // Où il est écrit, pour la position des erreurs.
+    Structure *structure; // [checker] Pour TYPE_STRUCT.
     Type *next;       // Type suivant dans la TypeList.
 };
 

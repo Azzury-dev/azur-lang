@@ -36,6 +36,7 @@ typedef enum {
     TOKEN_RETURN,
     TOKEN_THEN,
     TOKEN_TRUE,
+    TOKEN_TYPE,
     TOKEN_WHILE,
 
     // Opérateurs
@@ -59,7 +60,10 @@ typedef enum {
     TOKEN_LEFT_PAREN,
     TOKEN_RIGHT_PAREN,
     TOKEN_COMMA,
+    TOKEN_LEFT_BRACE,
+    TOKEN_RIGHT_BRACE,
     TOKEN_COLON,
+    TOKEN_DOT,
 
     TOKEN_KIND_COUNT, // Toujours en dernier : donne le nombre de genres.
 } TokenKind;

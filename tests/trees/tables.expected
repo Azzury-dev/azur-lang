@@ -1,0 +1,6 @@
+type Arme = {nom: string, force: float}
+type Joueur = {arme: Arme}
+function f(j: Joueur): Arme
+  j.arme.force = ((-j.arme.force) * 2.0)
+  g({x = 1, y = {1, a.b}, 3}, {})
+  return h(1).a.b

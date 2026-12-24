@@ -47,6 +47,19 @@ Function *ast_new_function(Token name) {
     return function;
 }
 
+Structure *ast_new_structure(Token name) {
+    Structure *structure = allocate_node(sizeof(Structure));
+    structure->name = name;
+    return structure;
+}
+
+Field *ast_new_field(Token name, Type *type) {
+    Field *field = allocate_node(sizeof(Field));
+    field->name = name;
+    field->type = type;
+    return field;
+}
+
 // --- Libération ---
 // Dans chaque boucle, next est lu avant free : après, le nœud n'existe plus.
 
@@ -64,6 +77,7 @@ static void free_expressions(Expression *expression) {
 static void free_statements(Statement *statement) {
     while (statement != NULL) {
         Statement *next = statement->next;
+        free_expressions(statement->place);
         free_expressions(statement->value);
         free_expressions(statement->limit);
         free_expressions(statement->step);
@@ -82,6 +96,20 @@ static void free_parameters(Parameter *parameter) {
     }
 }
 
+static void free_structures(Structure *structure) {
+    while (structure != NULL) {
+        Structure *next = structure->next;
+        Field *field = structure->fields;
+        while (field != NULL) {
+            Field *next_field = field->next;
+            free(field);
+            field = next_field;
+        }
+        free(structure);
+        structure = next;
+    }
+}
+
 void ast_free_program(Program *program) {
     Function *function = program->functions;
 
@@ -93,6 +121,8 @@ void ast_free_program(Program *program) {
         function = next;
     }
     program->functions = NULL;
+    free_structures(program->structures);
+    program->structures = NULL;
     types_free(&program->types);
 }
 
@@ -102,17 +132,18 @@ static void print_token(Token token, FILE *output) {
     fwrite(token.start, 1, token.length, output);
 }
 
-static void print_call(const Expression *call, FILE *output) {
-    print_token(call->token, output);
-    fputc('(', output);
-    for (const Expression *argument = call->arguments; argument != NULL;
-         argument = argument->next) {
-        ast_print_expression(argument, output);
-        if (argument->next != NULL) {
+// Arguments d'un appel, ou valeurs d'une table.
+static void print_list(const Expression *expression, FILE *output) {
+    for (; expression != NULL; expression = expression->next) {
+        if (expression->entry_name.length > 0) {
+            print_token(expression->entry_name, output);
+            fputs(" = ", output);
+        }
+        ast_print_expression(expression, output);
+        if (expression->next != NULL) {
             fputs(", ", output);
         }
     }
-    fputc(')', output);
 }
 
 void ast_print_expression(const Expression *expression, FILE *output) {
@@ -146,7 +177,20 @@ void ast_print_expression(const Expression *expression, FILE *output) {
         fputc(')', output);
         break;
     case EXPRESSION_CALL:
-        print_call(expression, output);
+        print_token(expression->token, output);
+        fputc('(', output);
+        print_list(expression->arguments, output);
+        fputc(')', output);
+        break;
+    case EXPRESSION_TABLE:
+        fputc('{', output);
+        print_list(expression->arguments, output);
+        fputc('}', output);
+        break;
+    case EXPRESSION_FIELD:
+        ast_print_expression(expression->left, output);
+        fputc('.', output);
+        print_token(expression->token, output);
         break;
     }
 }
@@ -183,7 +227,7 @@ static void print_statement_line(const Statement *statement, FILE *output) {
         fputs(" = ", output);
         break;
     case STATEMENT_ASSIGN:
-        print_token(statement->token, output);
+        ast_print_expression(statement->place, output);
         fputs(" = ", output);
         break;
     case STATEMENT_CALL:
@@ -245,7 +289,22 @@ static void print_function_line(const Function *function, FILE *output) {
     fputc('\n', output);
 }
 
+static void print_structure(const Structure *structure, FILE *output) {
+    fputs("type ", output);
+    print_token(structure->name, output);
+    fputs(" = {", output);
+    for (const Field *field = structure->fields; field != NULL; field = field->next) {
+        print_token(field->name, output);
+        fprintf(output, ": %s%s", field->type->name, field->next != NULL ? ", " : "");
+    }
+    fputs("}\n", output);
+}
+
 void ast_print_program(const Program *program, FILE *output) {
+    for (const Structure *structure = program->structures; structure != NULL;
+         structure = structure->next) {
+        print_structure(structure, output);
+    }
     for (const Function *function = program->functions; function != NULL;
          function = function->next) {
         print_function_line(function, output);

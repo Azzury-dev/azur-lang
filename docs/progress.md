@@ -7,10 +7,11 @@ ce fichier. `git log` donne le détail de ce qui est fini.
 
 - v0 (tag `v0`).
 - v0.1 (tag `v0.1`) : erreurs en JSON, `for` et `break`, `float`, `string`.
+- v0.2 : structs.
 
 ## En cours
 
-- v0.2 : structs, puis tableaux, `T?`, méthodes et `extern`.
+- v0.2 : `T?`, puis tableaux, méthodes et `extern`.
 
 ## Reste à faire
 
