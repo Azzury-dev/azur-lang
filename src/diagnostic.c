@@ -136,6 +136,7 @@ static const DiagnosticText diagnostic_texts[] = {
                    "  build   crée l'exécutable (--release à la fin : optimise, sans les contrats)\n"
                    "  run     compile puis lance (la suite est donnée au programme)\n"
                    "  check   vérifie sans compiler (--json à la fin : erreurs en JSON)\n"
+                   "  fmt     met le fichier en forme, sans changer le programme\n"
                    "  --tree  affiche l'arbre\n"
                    "  --llvm  affiche le code LLVM"},
     [DIAG_CANNOT_READ_FILE] = {"E0902", "lecture du fichier impossible"},

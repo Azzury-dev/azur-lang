@@ -181,6 +181,7 @@ struct Import {
 struct Module {
     char *file;   // Son chemin, alloué.
     char *source;     // Son texte, alloué : les jetons pointent dedans.
+    size_t length;    // Nombre d'octets de source.
     bool is_prelude;  // Fichier fourni par Azur, visible depuis tous les autres.
     bool is_loading;  // [modules] Ses imports ne sont pas tous chargés.
     Import *imports;

@@ -942,10 +942,9 @@ static Import *parse_import(Parser *parser) {
 
 // module = {import} {["export"] fonction | ["export"] fonction extern
 //          | ["export"] déclaration de type | local}
-bool parser_parse(Diagnostics *diagnostics, size_t length, Module *module,
-                  TypeList *types) {
+bool parser_parse(Diagnostics *diagnostics, Module *module, TypeList *types) {
     Parser parser = {.diagnostics = diagnostics,
-                     .lexer = lexer_create(module->source, length),
+                     .lexer = lexer_create(module->source, module->length),
                      .types = types,
                      .module = module};
     parser.current = next_valid_token(&parser);

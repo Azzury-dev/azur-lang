@@ -415,6 +415,7 @@ La v0.1 étend certaines de ces règles à `float` et `string` : voir la section
 - **Table `any`** : ses clés sont des `string` ou des `int`, mélangés. `x.nom` et `x["nom"]` sont la même chose, `nil` si la clé est absente. Donner `nil` à une clé la retire. `#x` compte les clés. `pairs(x)` donne tout, `ipairs(x)` va de 1 à la première clé absente.
 - **`print` et `string`** : acceptent un `any`. Une table donne le texte `table`.
 - **`{any}` et `{[string]: any}`** : permis. Dans un dictionnaire, une valeur `nil` retire la clé.
+- **`azur fmt`** : remplace le fichier. Il corrige le retrait (2 espaces par bloc), les espaces entre les mots, et garde au plus une ligne vide de suite. Il garde les commentaires et les retours à la ligne de l’auteur : il ne coupe ni ne joint aucune ligne. Un fichier mal écrit n’est pas modifié. Les imports ne sont pas lus.
 - **Mots-clés ajoutés** : `in` et `weak`.
 
 ### Test comparatif à la v0.2

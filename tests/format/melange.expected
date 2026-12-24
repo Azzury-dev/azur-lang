@@ -1,0 +1,53 @@
+import "modules/noms" as noms
+--   Un commentaire en haut.
+extern "m" function sqrt(x: float): float
+type Point = { x: int, y: int,
+  weak suite: Point?, -- la suite
+  grille: {{int}}, noms: {[string]: {int}} }
+
+local total = -1
+local texte = "a"
+function Point.somme(facteur: int): int
+  requires facteur > 0 -- toujours
+  ensures result >= 0
+  return self.x * facteur + self.y * -2 - -3
+end
+function f(a: int, b: any): {int}
+  -- premier
+  if a == 1 and
+      not (b == nil)
+      or a > 2 then return { 1, 2, 3 } -- court
+    -- avant else
+  elseif a ~= 2 then
+    return {}
+  else
+    for i, v in ipairs({ a, -a }) do while true do
+      break
+    end end
+    -- fin de bloc
+  end
+  local s = "a -- b" .. "c"
+    .. string(#s)
+    .. s:upper()
+
+  local t: any = {
+    1,
+    -2, --deux
+    nom = "x", ["k"] = { a = 1,
+      b = 2 },
+  }
+  local ok, r = pcall(g, a,
+    b)
+  t.nom = t[1]
+  print(type(t))
+  local n = a // 2 % 3
+    -
+    1
+  local total2 =
+    n
+  return { n,
+    a
+  }
+end -- fin de f
+
+-- dernier commentaire

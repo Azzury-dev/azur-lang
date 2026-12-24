@@ -103,3 +103,6 @@ ou dit le contraire.
 | Contenu d'un `any` | Types simples et tables écrites sur place, pas de struct | Une struct n'a pas le nom de ses champs à l'exécution. L'ajouter coûterait de la mémoire à toutes. |
 | `type(x)` | Une fonction, bien que `type` soit un mot-clé | Même écriture qu'en Lua. Elle distingue `int` et `float`, que Lua appelle `number`. |
 | `#x` pour une table `any` | Nombre de clés | Même règle que pour un dictionnaire. Pour une liste sans trou, c'est aussi la réponse de Lua. |
+| Retours à la ligne et `azur fmt` | Il garde ceux de l'auteur | Couper les lignes demande beaucoup de règles, et change la présentation choisie pour une table. |
+| `azur fmt` travaille sur | Les jetons, pas l'arbre | L'arbre n'a ni les commentaires ni les parenthèses. |
+| Sûreté de `azur fmt` | Il relit son résultat, et s'arrête si un jeton ou un commentaire a changé | Un bug de présentation ne doit jamais abîmer un source. |

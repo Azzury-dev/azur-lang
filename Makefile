@@ -13,7 +13,7 @@ SANITIZERS = -fsanitize=address,undefined -fno-sanitize-recover=all
 
 # Un nouveau fichier de src/ s'ajoute ici (sauf main.c, absent des tests C).
 SOURCES = src/lexer.c src/memory.c src/ast.c src/types.c src/parser.c src/modules.c \
-          src/checker.c \
+          src/checker.c src/format.c \
           src/codegen.c src/diagnostic.c
 OBJECTS = $(SOURCES:src/%.c=build/%.o)
 
@@ -51,6 +51,7 @@ test: build/azur build/test_lexer
 	tests/run_programs.sh build/azur
 	tests/run_depth.sh build/azur
 	tests/run_build.sh build/azur
+	tests/run_format.sh build/azur
 	tests/run_guide.sh build/azur
 	tests/run_leaks.sh build/azur
 
@@ -65,6 +66,7 @@ asan: build/runtime.o build/prelude.azr | build
 	tests/run_programs.sh build/azur_asan
 	tests/run_depth.sh build/azur_asan
 	tests/run_build.sh build/azur_asan
+	tests/run_format.sh build/azur_asan
 
 clean:
 	rm -rf build

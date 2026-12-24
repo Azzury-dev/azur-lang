@@ -15,4 +15,8 @@
 bool modules_load(Diagnostics *diagnostics, Program *program, const char *prelude_path,
                   const char *main_path);
 
+// Lit un seul fichier, sans le prélude ni ses imports : assez pour azur fmt, pas pour
+// checker_check.
+bool modules_load_alone(Diagnostics *diagnostics, Program *program, const char *path);
+
 #endif

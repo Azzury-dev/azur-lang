@@ -8,11 +8,9 @@
 #include "ast.h"
 
 #include <stdbool.h>
-#include <stddef.h>
 
-// Lit module->source, qui contient length octets. Renvoie false si le texte est mal
-// écrit : module est alors incomplet. types reçoit les types créés.
-bool parser_parse(Diagnostics *diagnostics, size_t length, Module *module,
-                  TypeList *types);
+// Lit module->source. Renvoie false si le texte est mal écrit : module est alors
+// incomplet. types reçoit les types créés.
+bool parser_parse(Diagnostics *diagnostics, Module *module, TypeList *types);
 
 #endif

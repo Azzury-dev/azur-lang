@@ -1,16 +1,18 @@
 // Rôle : point d'entrée du compilateur, enchaîne les étapes et lance le linker.
-// Reçoit : une commande (build, run, check, --tree, --llvm) et un fichier .azr. Avec run,
+// Reçoit : une commande (build, run, check, fmt, --tree, --llvm) et un fichier .azr. Avec run,
 //          la suite de la ligne de commande est donnée au programme.
-// Produit : selon la commande, un exécutable, son exécution ou du texte.
+// Produit : selon la commande, un exécutable, son exécution, du texte ou le
+//           fichier mis en forme.
 //           Code de sortie 0 si tout va bien, 1 en cas d'erreur. Avec run,
 //           c'est celui du programme.
 
-// Rend visibles les fonctions système de Linux : fork, execvp, mkdtemp...
-#define _POSIX_C_SOURCE 200809L
+// Rend visibles les fonctions système de Linux : fork, execvp, mkdtemp, realpath...
+#define _XOPEN_SOURCE 700
 
 #include "checker.h"
 #include "codegen.h"
 #include "diagnostic.h"
+#include "format.h"
 #include "memory.h"
 #include "modules.h"
 
@@ -22,6 +24,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -203,6 +206,41 @@ static bool link_program(const Program *program, char *object, char *output) {
     return success;
 }
 
+// --- Remplacement d'un fichier ---
+
+static bool write_all(int descriptor, const FormattedText *text) {
+    FILE *stream = fdopen(descriptor, "wb");
+    if (stream == NULL) {
+        close(descriptor);
+        return false;
+    }
+    bool success = fwrite(text->bytes, 1, text->length, stream) == text->length;
+    return fclose(stream) == 0 && success; // Un disque plein peut n'apparaître qu'ici.
+}
+
+// Écrit d'abord un fichier voisin, qui prend ensuite la place de path : si l'écriture
+// échoue, le source de l'auteur est intact. path ne doit pas être un lien.
+static bool replace_file(const char *path, const FormattedText *text) {
+    struct stat status;
+    if (stat(path, &status) != 0 || access(path, W_OK) != 0) {
+        return false;
+    }
+    char *temporary = join(path, "-XXXXXX");
+    set_signals_delayed(true);
+    int descriptor = mkstemp(temporary);
+    bool success = false;
+    if (descriptor >= 0) {
+        success = fchmod(descriptor, status.st_mode) == 0; // Mêmes droits qu'avant.
+        success = write_all(descriptor, text) && success && rename(temporary, path) == 0;
+        if (!success) {
+            unlink(temporary);
+        }
+    }
+    set_signals_delayed(false);
+    free(temporary);
+    return success;
+}
+
 // --- Commandes ---
 
 static bool build(char **arguments, Program *program) {
@@ -273,6 +311,25 @@ static bool check(char **arguments, Program *program) {
     return true;
 }
 
+static bool format(char **arguments, Program *program) {
+    const Module *module = ast_main_module(program);
+    FormattedText text = format_source(module->source, module->length);
+    bool is_same = text.length == module->length &&
+                   memcmp(text.bytes, module->source, text.length) == 0;
+    bool success = true;
+    if (!is_same) {
+        // Le vrai fichier, si l'auteur a donné un lien.
+        char *path = realpath(arguments[0], NULL);
+        success = path != NULL && replace_file(path, &text);
+        free(path);
+    }
+    if (!success) {
+        diagnostic_report_tool(DIAG_CANNOT_WRITE_FILE, arguments[0]);
+    }
+    free(text.bytes);
+    return success;
+}
+
 typedef struct {
     const char *name;
     bool needs_check; // --tree s'en passe : il sert à comprendre une erreur.
@@ -284,6 +341,7 @@ static const Command commands[] = {
     {"build", true, build},
     {"run", true, run},
     {"check", true, check},
+    {"fmt", false, format},
     {"--tree", false, show_tree},
     {"--llvm", true, show_llvm},
 };
@@ -297,15 +355,24 @@ static const Command *find_command(const char *name) {
     return NULL;
 }
 
+static bool load(const Command *command, Diagnostics *diagnostics, Program *program,
+                 const char *path) {
+    if (command->execute == format) { // Un import introuvable ne doit pas l'arrêter.
+        return modules_load_alone(diagnostics, program, path);
+    }
+    char *prelude = path_beside_compiler("prelude.azr");
+    bool success = modules_load(diagnostics, program, prelude, path);
+    free(prelude);
+    return success;
+}
+
 static bool compile(const Command *command, Diagnostics *diagnostics, char **arguments) {
     Program program = {0};
-    char *prelude = path_beside_compiler("prelude.azr");
-    bool success = modules_load(diagnostics, &program, prelude, arguments[0]) &&
+    bool success = load(command, diagnostics, &program, arguments[0]) &&
                    (!command->needs_check || checker_check(diagnostics, &program,
                                                           command->execute != check)) &&
                    command->execute(arguments, &program);
     ast_free_program(&program);
-    free(prelude);
     return success;
 }
 

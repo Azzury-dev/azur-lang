@@ -144,6 +144,16 @@ contient l'adresse de cet objet et non celle de la struct : `field_content` la p
 - Une table `any` est un `Dictionary` de type `type_any_table`. `x.nom` suit donc le même
   chemin que `d["nom"]` : `generate_lookup`.
 
+## azur fmt
+
+- `format.c` ne suit pas le trajet habituel : `modules_load_alone` lit un seul fichier et le
+  parser vérifie qu'il est bien écrit, puis `format_source` repart des jetons.
+- `token_indent` choisit le retrait d'une ligne, `needs_space` l'espace entre deux jetons.
+  Aucune des deux ne regarde les espaces de départ : relancer `azur fmt` ne change donc rien.
+- Un nouveau mot-clé qui ouvre un bloc s'ajoute dans `is_opener`, et un nouvel opérateur entre
+  `TOKEN_PLUS` et `TOKEN_ASSIGN` n'a besoin de rien.
+- `replace_file` (`main.c`) écrit un fichier voisin, puis le renomme.
+
 ## Les modules
 
 - `load_import` (`modules.c`) charge un fichier juste avant celui qui l'importe.

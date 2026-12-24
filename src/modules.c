@@ -110,11 +110,10 @@ static Module *find_module(const Program *program, const char *path) {
 static bool load_imports(Diagnostics *diagnostics, Program *program, Module *module);
 
 // Lit module, qui contient son source, puis tout ce qu'il importe.
-static bool parse_module(Diagnostics *diagnostics, Program *program, Module *module,
-                         size_t length) {
+static bool parse_module(Diagnostics *diagnostics, Program *program, Module *module) {
     diagnostics->file = module->file;
     module->is_loading = true;
-    bool success = parser_parse(diagnostics, length, module, &program->types) &&
+    bool success = parser_parse(diagnostics, module, &program->types) &&
                    load_imports(diagnostics, program, module);
     module->is_loading = false;
     return success;
@@ -142,7 +141,8 @@ static bool load_import(Diagnostics *diagnostics, Program *program, Module *impo
         return false;
     }
     import->module = ast_new_module(program, path, source.text, importer);
-    return parse_module(diagnostics, program, import->module, source.length);
+    import->module->length = source.length;
+    return parse_module(diagnostics, program, import->module);
 }
 
 static bool load_imports(Diagnostics *diagnostics, Program *program, Module *module) {
@@ -154,24 +154,39 @@ static bool load_imports(Diagnostics *diagnostics, Program *program, Module *mod
     return true;
 }
 
-// Charge un fichier que personne n'importe, à la fin du programme.
-static bool load_file(Diagnostics *diagnostics, Program *program, const char *path,
-                      bool is_prelude) {
+// Ajoute à la fin du programme un fichier que personne n'importe, sans analyser son
+// texte. Renvoie NULL s'il est illisible.
+static Module *add_file(Diagnostics *diagnostics, Program *program, const char *path) {
     diagnostics->file = path;
     Source source;
     if (!read_file(path, &source)) {
         diagnostic_report_unreadable_file(diagnostics);
-        return false;
+        return NULL;
     }
     char *copy = allocate(strlen(path) + 1); // Le module libérera la sienne.
     strcpy(copy, path);
     Module *module = ast_new_module(program, copy, source.text, NULL);
+    module->length = source.length;
+    return module;
+}
+
+static bool load_file(Diagnostics *diagnostics, Program *program, const char *path,
+                      bool is_prelude) {
+    Module *module = add_file(diagnostics, program, path);
+    if (module == NULL) {
+        return false;
+    }
     module->is_prelude = is_prelude;
-    return parse_module(diagnostics, program, module, source.length);
+    return parse_module(diagnostics, program, module);
 }
 
 bool modules_load(Diagnostics *diagnostics, Program *program, const char *prelude_path,
                   const char *main_path) {
     return load_file(diagnostics, program, prelude_path, true) &&
            load_file(diagnostics, program, main_path, false);
+}
+
+bool modules_load_alone(Diagnostics *diagnostics, Program *program, const char *path) {
+    Module *module = add_file(diagnostics, program, path);
+    return module != NULL && parser_parse(diagnostics, module, &program->types);
 }
