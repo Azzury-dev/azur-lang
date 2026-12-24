@@ -19,8 +19,8 @@ this file. `git log` gives the detail of what is done.
 ## In progress
 
 v0.5. Done: the project in English, `+= -= *= ..=`, strings with values, `x or value`,
-`continue`, functions as values, library without import
-(`sort`, `contains`, `trim`...). Next: `std/json`, `std/file`, `std/math`, `std/time`.
+`continue`, functions as values, the library (`sort`, `contains`, `trim`...), `std/json`,
+`std/file`, `std/math`, `std/time`. Next: review, then tag.
 
 ## To do
 

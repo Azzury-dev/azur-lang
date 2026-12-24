@@ -1,0 +1,25 @@
+false
+16 two true
+true false
+B a.txt
+cannot read "/missing/x": No such file or directory
+cannot read "FOLDER": Is a directory
+cannot read "FOLDER/a.txtNUL": Invalid argument
+cannot write "/proc/no": No such file or directory
+cannot write "/dev/full": No space left on device
+cannot create the folder "FOLDER": File exists
+false
+cannot list "FOLDER": No such file or directory
+2 -3 -2 3 -2
+3 -3 0 -1
+4.0 1024.0 1.0 0.0
+3 3.5 2 7 1.5 0.5
+true
+6 1 6 true
+5
+random: 2 is greater than 1
+2026-01-01 00:00:00
+true
+sleep: -1.0 is not a possible duration
+true
+[code 0]

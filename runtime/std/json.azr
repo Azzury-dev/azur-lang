@@ -1,0 +1,364 @@
+-- Role: std/json, to read and write JSON.
+-- Receives: a JSON text, or an any.
+-- Produces: an any made of tables, or a JSON text. A badly written JSON calls error, with
+--           the position of the fault in bytes.
+--
+-- null becomes nil: in a table, the key is therefore absent.
+
+extern "azur" function azur_rt_byte(text: string, index: int): int
+extern "azur" function azur_rt_sub(text: string, first: int, last: int): string
+
+-- What remains to be read starts at position.
+type Reader = { text: string, position: int, depth: int }
+
+-- Each table inside another uses the stack: without a limit, a hostile text could fill it.
+function check_depth(depth: int)
+  if depth > 500 then
+    error("json: more than 500 tables inside one another")
+  end
+end
+
+-- --- Reading ---
+
+export function decode(text: string): any
+  local reader: Reader = { text = text, position = 1, depth = 0 }
+  local value = reader:value()
+  reader:skip_spaces()
+  if reader.position <= #text then
+    reader:fail("end of the text")
+  end
+  return value
+end
+
+function Reader.fail(self: Reader, expected: string)
+  local found = "the end of the text"
+  if self.position <= #self.text then
+    found = `"{azur_rt_sub(self.text, self.position, self.position)}"`
+  end
+  error(`json: expected {expected} at position {self.position}, got {found}`)
+end
+
+-- The byte at the current position, -1 at the end.
+function Reader.peek(self: Reader): int
+  return azur_rt_byte(self.text, self.position)
+end
+
+function Reader.skip_spaces(self: Reader)
+  local byte = self:peek()
+  while byte == 32 or byte == 9 or byte == 10 or byte == 13 do
+    self.position += 1
+    byte = self:peek()
+  end
+end
+
+-- Goes past byte if it is the next one.
+function Reader.match(self: Reader, byte: int): bool
+  self:skip_spaces()
+  if self:peek() ~= byte then return false end
+  self.position += 1
+  return true
+end
+
+function Reader.expect(self: Reader, byte: int)
+  if not self:match(byte) then self:fail(`"{char(byte)}"`) end
+end
+
+function Reader.value(self: Reader): any
+  self:skip_spaces()
+  local byte = self:peek()
+  if byte == 123 then -- {
+    return self:object()
+  elseif byte == 91 then -- [
+    return self:array()
+  elseif byte == 34 then -- "
+    return self:string()
+  elseif byte == 45 or is_digit(byte) then -- -
+    return self:number()
+  elseif byte == 116 then -- t
+    self:word("true")
+    return true
+  elseif byte == 102 then -- f
+    self:word("false")
+    return false
+  elseif byte == 110 then -- n
+    self:word("null")
+    return nil
+  end
+  self:fail("a value")
+  return nil
+end
+
+function Reader.word(self: Reader, word: string)
+  local last = self.position + #word - 1
+  if azur_rt_sub(self.text, self.position, last) ~= word then
+    self:fail(word)
+  end
+  self.position += #word
+end
+
+function Reader.object(self: Reader): any
+  local object: any = {}
+  self.depth += 1
+  check_depth(self.depth)
+  self:expect(123) -- {
+  if not self:match(125) then -- }
+    self:entry(object)
+    while self:match(44) do self:entry(object) end -- ,
+    self:expect(125)
+  end
+  self.depth -= 1
+  return object
+end
+
+function Reader.entry(self: Reader, object: any)
+  self:skip_spaces()
+  if self:peek() ~= 34 then self:fail("a key between quotes") end
+  local key = self:string()
+  self:expect(58) -- :
+  object[key] = self:value()
+end
+
+function Reader.array(self: Reader): any
+  local array: any = {}
+  self.depth += 1
+  check_depth(self.depth)
+  self:expect(91) -- [
+  if not self:match(93) then -- ]
+    local length = 1
+    array[length] = self:value()
+    while self:match(44) do -- ,
+      length += 1
+      array[length] = self:value()
+    end
+    self:expect(93)
+  end
+  self.depth -= 1
+  return array
+end
+
+function is_digit(byte: int): bool
+  return byte >= 48 and byte <= 57
+end
+
+-- At least one digit.
+function Reader.digits(self: Reader)
+  if not is_digit(self:peek()) then self:fail("a digit") end
+  while is_digit(self:peek()) do self.position += 1 end
+end
+
+-- An int if there is neither point nor exponent, and if it is not too large.
+function Reader.number(self: Reader): any
+  local first = self.position
+  local is_float = false
+  if self:peek() == 45 then self.position += 1 end -- -
+  if self:peek() == 48 then -- 0 is never followed by another digit.
+    self.position += 1
+  else
+    self:digits()
+  end
+  if self:peek() == 46 then -- .
+    is_float = true
+    self.position += 1
+    self:digits()
+  end
+  if self:peek() == 101 or self:peek() == 69 then -- e E
+    is_float = true
+    self.position += 1
+    if self:peek() == 43 or self:peek() == 45 then self.position += 1 end -- + -
+    self:digits()
+  end
+  local text = azur_rt_sub(self.text, first, self.position - 1)
+  local whole = text:to_int()
+  if whole ~= nil and not is_float then return whole end
+  return text:to_float() or 0.0
+end
+
+-- The parts without \ are copied at once.
+function Reader.string(self: Reader): string
+  self.position += 1
+  local parts: {string} = {}
+  local first = self.position
+  while true do
+    local byte = self:peek()
+    if byte == 34 then break end -- "
+    if byte < 32 then self:fail("a character of a string or its closing quote") end
+    if byte == 92 then -- \
+      parts[#parts + 1] = azur_rt_sub(self.text, first, self.position - 1)
+      parts[#parts + 1] = self:escape()
+      first = self.position
+    else
+      self.position += 1
+    end
+  end
+  local rest = azur_rt_sub(self.text, first, self.position - 1)
+  self.position += 1
+  if #parts == 0 then return rest end
+  parts[#parts + 1] = rest
+  return parts:join("")
+end
+
+function Reader.escape(self: Reader): string
+  self.position += 1
+  local letters = "\"\\/bfnrt"
+  local meanings = "\"\\/" .. char(8) .. char(12) .. "\n\r\t"
+  if self:peek() == 117 then -- u
+    self.position += 1
+    return self:unicode()
+  end
+  local letter = letters:find(azur_rt_sub(self.text, self.position, self.position))
+  if letter == nil or self:peek() == -1 then
+    self:fail("a letter after \\")
+    return ""
+  end
+  self.position += 1
+  return azur_rt_sub(meanings, letter, letter)
+end
+
+-- After \u. Two \u in a row can give a single character: 😀 for example.
+function Reader.unicode(self: Reader): string
+  local code = self:four_digits()
+  if code >= 55296 and code <= 56319 and
+    azur_rt_sub(self.text, self.position, self.position + 1) == "\\u" then
+    local start = self.position
+    self.position += 2
+    local low = self:four_digits()
+    if low >= 56320 and low <= 57343 then
+      return utf8(65536 + (code - 55296) * 1024 + low - 56320)
+    end
+    self.position = start
+  end
+  if code >= 55296 and code <= 57343 then
+    return utf8(65533) -- Half a character: replaced by the usual sign, �.
+  end
+  return utf8(code)
+end
+
+-- Four hexadecimal digits.
+function Reader.four_digits(self: Reader): int
+  local code = 0
+  for i = 1, 4 do
+    local byte = self:peek()
+    if is_digit(byte) then
+      code = code * 16 + byte - 48
+    elseif byte >= 97 and byte <= 102 then
+      code = code * 16 + byte - 87
+    elseif byte >= 65 and byte <= 70 then
+      code = code * 16 + byte - 55
+    else
+      self:fail("a hexadecimal digit")
+    end
+    self.position += 1
+  end
+  return code
+end
+
+-- The bytes of a character.
+function utf8(code: int): string
+  if code < 128 then
+    return char(code)
+  elseif code < 2048 then
+    return char(192 + code // 64) .. char(128 + code % 64)
+  elseif code < 65536 then
+    return char(224 + code // 4096) .. char(128 + code // 64 % 64) .. char(128 + code % 64)
+  end
+  return char(240 + code // 262144) .. char(128 + code // 4096 % 64) ..
+    char(128 + code // 64 % 64) .. char(128 + code % 64)
+end
+
+-- --- Writing ---
+
+-- The JSON text of value, without spaces. A table is an array if its keys are 1, 2, 3...
+-- An empty table gives [].
+export function encode(value: any): string
+  local parts: {string} = {}
+  add_value(parts, value, 0)
+  return parts:join("")
+end
+
+function add_value(parts: {string}, value: any, depth: int)
+  local kind = type(value)
+  if kind == "table" then
+    check_depth(depth)
+    if is_array(value) then
+      add_array(parts, value, depth)
+    else
+      add_object(parts, value, depth)
+    end
+  elseif kind == "string" then
+    add_string(parts, value)
+  elseif kind == "nil" then
+    parts[#parts + 1] = "null"
+  elseif kind == "float" then
+    add_float(parts, value)
+  else
+    parts[#parts + 1] = string(value)
+  end
+end
+
+function add_float(parts: {string}, value: float)
+  if value - value ~= 0.0 then -- True only for an infinity or NaN.
+    error(`json: {value} does not exist in JSON`)
+  end
+  parts[#parts + 1] = string(value)
+end
+
+function is_array(table: any): bool
+  local length = 0
+  for i in ipairs(table) do length = i end
+  return length == #table
+end
+
+function add_array(parts: {string}, array: any, depth: int)
+  parts[#parts + 1] = "["
+  for i, value in ipairs(array) do
+    if i > 1 then parts[#parts + 1] = "," end
+    add_value(parts, value, depth + 1)
+  end
+  parts[#parts + 1] = "]"
+end
+
+-- The keys are always strings in JSON: 7 becomes "7".
+function add_object(parts: {string}, object: any, depth: int)
+  local separator = "{"
+  for key, value in pairs(object) do
+    parts[#parts + 1] = separator
+    add_string(parts, string(key))
+    parts[#parts + 1] = ":"
+    add_value(parts, value, depth + 1)
+    separator = ","
+  end
+  parts[#parts + 1] = "}"
+end
+
+function add_string(parts: {string}, text: string)
+  parts[#parts + 1] = "\""
+  local first = 1
+  for i = 1, #text do
+    local byte = azur_rt_byte(text, i)
+    if byte < 32 or byte == 34 or byte == 92 then
+      parts[#parts + 1] = azur_rt_sub(text, first, i - 1)
+      parts[#parts + 1] = escaped(byte)
+      first = i + 1
+    end
+  end
+  parts[#parts + 1] = azur_rt_sub(text, first, -1)
+  parts[#parts + 1] = "\""
+end
+
+function escaped(byte: int): string
+  if byte == 34 then
+    return "\\\""
+  elseif byte == 92 then
+    return "\\\\"
+  elseif byte == 10 then
+    return "\\n"
+  elseif byte == 13 then
+    return "\\r"
+  elseif byte == 9 then
+    return "\\t"
+  end
+  local digits = "0123456789abcdef"
+  local high = byte // 16 + 1
+  local low = byte % 16 + 1
+  return "\\u00" .. azur_rt_sub(digits, high, high) .. azur_rt_sub(digits, low, low)
+end

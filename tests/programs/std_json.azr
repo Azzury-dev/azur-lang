@@ -1,0 +1,47 @@
+import "std/json" as json
+
+function round_trip(text: string)
+  print(json.encode(json.decode(text)))
+end
+
+function refuse(text: string)
+  local ok, value, message = pcall(json.decode, text)
+  print(message or `accepted: {text}`)
+end
+
+function nested(count: int): string
+  return ("["):rep(count) .. ("]"):rep(count)
+end
+
+function main()
+  local data = json.decode(" { \"name\" : \"Bob\", \"hp\": 20, \"tags\": [\"a\", \"b\"], \"none\": null } ")
+  print(`{data.name} {data.hp} {data.tags[2]} {data.none == nil}`)
+  round_trip("[1, -2.5, 1e3, 0, -0, true, false, null, \"x\"]")
+  round_trip("{\"a\":{\"b\":[[],[1,[2]]]},\"c\":\"\"}")
+  round_trip("\"\\\"\\\\\\/\\b\\f\\n\\r\\t \\u00e9 \\u20AC \\ud83d\\ude00 \\ud83d é\"")
+  round_trip("[9223372036854775807, 9223372036854775808, 0.1]")
+  round_trip("{\"a\":1,\"a\":2}")
+  round_trip("null")
+  print(json.encode({ name = "Léa \"L\"", scores = { 1, 2 }, x = 1.5 }))
+  local by_id: any = {}
+  by_id[7] = "seven"
+  print(json.encode(by_id) .. json.encode({}) .. json.encode(nil))
+  for i, text in ipairs({
+    "", "[", "[1", "[1,]", "[1 2]", "{", "{a:1}", "{\"a\"}", "{\"a\":}", "{\"a\":1,}", "tru", "nul",
+    "01", "-", "1.", ".5", "1e", "+1", "\"a", "\"\\x\"", "\"\\", "\"\\u12g4\"", "\"a\nb\"", "1 2", "'a'",
+    "[1]]", "NaN"
+  }) do
+    refuse(text)
+  end
+  refuse(nested(501))
+  print(#json.encode(json.decode(nested(500))))
+  refuse(nested(1000000))
+  local infinite = 1.0 / 0.0
+  local ok, text, message = pcall(function() return json.encode({ x = infinite }) end)
+  print(message or "")
+  local deep: any = {}
+  deep["self"] = deep
+  local ok2, text2, message2 = pcall(json.encode, deep)
+  print(message2 or "")
+  deep["self"] = nil
+end

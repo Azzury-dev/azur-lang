@@ -9,6 +9,8 @@
 // Makes the Linux functions visible: memmem, getline, sigaltstack...
 #define _GNU_SOURCE
 
+#include "runtime.h"
+
 #include <errno.h>
 #include <inttypes.h>
 #include <math.h>
@@ -20,28 +22,6 @@
 #include <string.h>
 #include <sys/resource.h>
 #include <unistd.h>
-
-// A counted object. references is the number of places that own it. A negative value
-// marks a constant of the program, never counted nor freed. destroy releases the objects
-// owned by this one with azur_rt_drop, or is NULL if it holds none. Those of structs are
-// created by codegen.c.
-typedef struct Object Object;
-typedef void Destroy(Object *object, Object **dead);
-struct Object {
-    union {
-        int64_t references;
-        Object *next_dead; // Once dead: see azur_rt_drop.
-    };
-    Destroy *destroy;
-};
-
-// codegen.c creates constants of this shape (generate_string). bytes ends with a '\0',
-// not counted in length, so that it also works as a C string.
-typedef struct {
-    Object object;
-    int64_t length;
-    char bytes[];
-} String;
 
 // A struct that weak fields may point to has a third hidden field. Those fields do not hold
 // its address but the address of weak, an object counted like the others, which forgets the
@@ -56,14 +36,6 @@ struct Weak {
     Object object;
     WeakTarget *target; // NULL once the struct is freed.
 };
-
-// Array. codegen.c reads these fields directly (array_layout).
-typedef struct {
-    Object object;
-    int64_t length;
-    int64_t capacity; // Number of elements reserved in data.
-    char *data;       // The values, one after the other.
-} Array;
 
 // A dictionary key and its value.
 typedef struct {
@@ -135,7 +107,6 @@ void azur_rt_contract(const char *file, int64_t line, int64_t column, const char
 void azur_rt_begin_pcall(void);
 String *azur_rt_end_pcall(void);
 void azur_rt_c_int(const char *file, int64_t line, int64_t column);
-Array *azur_rt_new_array(int64_t length, int64_t element_size, bool has_objects);
 void azur_rt_array_append(const char *file, int64_t line, int64_t column, Array *array,
                           int64_t index, int64_t element_size);
 void azur_rt_array_remove(const char *file, int64_t line, int64_t column, Array *array,
@@ -212,7 +183,6 @@ void azur_start(void);
 
 // --- Errors ---
 
-static String *copy_bytes(const char *bytes, size_t length);
 static void *check_memory(void *memory);
 
 // True between a catchable error and the end of the pcall that catches it. The generated
@@ -226,7 +196,7 @@ static String *error_message; // Only when azur_rt_has_failed is true.
 static void raise_error(const char *file, int64_t line, int64_t column, const char *code,
                         const char *message, size_t length) {
     if (pcall_depth > 0) {
-        error_message = copy_bytes(message, length);
+        error_message = azur_rt_copy_bytes(message, length);
         azur_rt_has_failed = true;
         return;
     }
@@ -830,7 +800,7 @@ bool azur_rt_any_is_true(const Any *any) {
 }
 
 String *azur_rt_any_type(const Any *any) {
-    return copy_bytes(any_type_name(any), strlen(any_type_name(any)));
+    return azur_rt_copy_bytes(any_type_name(any), strlen(any_type_name(any)));
 }
 
 // A table only gives "table".
@@ -894,14 +864,14 @@ static String *new_string(size_t length) {
     return string;
 }
 
-static String *copy_bytes(const char *bytes, size_t length) {
+String *azur_rt_copy_bytes(const char *bytes, size_t length) {
     String *string = new_string(length);
     memcpy(string->bytes, bytes, length);
     return string;
 }
 
 static String *copy_text(const char *text) {
-    return copy_bytes(text, strlen(text));
+    return azur_rt_copy_bytes(text, strlen(text));
 }
 
 // Copies a string coming from C, which keeps it: Azur never frees it.
@@ -925,7 +895,7 @@ String *azur_rt_string_from_int(int64_t value) {
         start--;
         *start = '-';
     }
-    return copy_bytes(start, (size_t)(end - start));
+    return azur_rt_copy_bytes(start, (size_t)(end - start));
 }
 
 String *azur_rt_string_from_float(double value) {
@@ -985,7 +955,7 @@ String *azur_rt_sub(const String *text, int64_t first, int64_t last) {
         last = text->length;
     }
     size_t length = first <= last ? (size_t)(last - first + 1) : 0;
-    return copy_bytes(length > 0 ? text->bytes + first - 1 : "", length);
+    return azur_rt_copy_bytes(length > 0 ? text->bytes + first - 1 : "", length);
 }
 
 // Returns 0 if searched is not found.
@@ -1014,7 +984,7 @@ int64_t azur_rt_byte(const String *text, int64_t index) {
 
 // Adds difference to each byte between first and last: from 'a' to 'A', for example.
 static String *shift_bytes(const String *text, char first, char last, int difference) {
-    String *result = copy_bytes(text->bytes, (size_t)text->length);
+    String *result = azur_rt_copy_bytes(text->bytes, (size_t)text->length);
     for (int64_t i = 0; i < result->length; i++) {
         char byte = result->bytes[i];
         if (byte >= first && byte <= last) {
@@ -1034,7 +1004,7 @@ String *azur_rt_lower(const String *text) {
 
 String *azur_rt_char(int64_t byte) {
     char text = (char)byte;
-    return copy_bytes(&text, 1);
+    return azur_rt_copy_bytes(&text, 1);
 }
 
 String *azur_rt_format(double value, int64_t decimals) {
@@ -1045,7 +1015,7 @@ String *azur_rt_format(double value, int64_t decimals) {
 }
 
 // Adds a string at the end of an array of string, which then owns it.
-static void append_string(Array *array, String *string) {
+void azur_rt_append_string(Array *array, String *string) {
     grow_array(array, sizeof(String *));
     ((String **)array->data)[array->length] = string;
     array->length++;
@@ -1058,7 +1028,7 @@ Array *azur_rt_split(const String *text, const String *separator) {
     const char *end = text->bytes + text->length;
     if (separator->length == 0) {
         for (; start < end; start++) {
-            append_string(parts, copy_bytes(start, 1));
+            azur_rt_append_string(parts, azur_rt_copy_bytes(start, 1));
         }
         return parts;
     }
@@ -1066,10 +1036,10 @@ Array *azur_rt_split(const String *text, const String *separator) {
     const char *found;
     while ((found = memmem(start, (size_t)(end - start), separator->bytes,
                            (size_t)separator->length)) != NULL) {
-        append_string(parts, copy_bytes(start, (size_t)(found - start)));
+        azur_rt_append_string(parts, azur_rt_copy_bytes(start, (size_t)(found - start)));
         start = found + separator->length;
     }
-    append_string(parts, copy_bytes(start, (size_t)(end - start)));
+    azur_rt_append_string(parts, azur_rt_copy_bytes(start, (size_t)(end - start)));
     return parts;
 }
 
@@ -1152,7 +1122,7 @@ String *azur_rt_read_line(void) {
         if (length > 0 && line[length - 1] == '\n') {
             length--;
         }
-        result = copy_bytes(line, (size_t)length);
+        result = azur_rt_copy_bytes(line, (size_t)length);
     }
     free(line);
     return result;
@@ -1165,7 +1135,7 @@ static char **argument_texts;
 Array *azur_rt_program_args(void) {
     Array *arguments = azur_rt_new_array(0, sizeof(String *), true);
     for (int i = 1; i < argument_count; i++) {
-        append_string(arguments, copy_text(argument_texts[i]));
+        azur_rt_append_string(arguments, copy_text(argument_texts[i]));
     }
     return arguments;
 }

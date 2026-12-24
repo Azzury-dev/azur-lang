@@ -449,10 +449,24 @@ v0.1 extends some of these rules to `float` and `string`: see the next section.
 | `{int}`, `{float}`, `{string}` | `t:sort()`, from the smallest to the largest |
 | Any dictionary | `d:keys()`, in insertion order |
 | `string` | `s:contains(x)`, `s:starts_with(x)`, `s:ends_with(x)`, `s:trim()`, `s:replace(old, new)`, `s:upper()`, `s:lower()`, `s:rep(n)`, `s:pad_left(length, fill?)`, `s:pad_right(length, fill?)` |
+| `int` and `float` | `x:abs()`, `x:min(y)`, `x:max(y)` |
 | `float` | `x:format(decimals)` |
 | Others | `char(byte)`, `read_lines()` |
 
 `sort` changes the array itself, and two equal elements keep their order. `find` and `contains` compare like `==`: two tables are equal if they are the same one. `insert` and `remove` stop the program outside of the array (error E0211). A program cannot give a method of this table to an array or a dictionary.
+
+`import "std/..."` gives the rest. `std/` is reserved: it always designates the library, never a folder of the project (written `"./std/..."`). `pkg/` is reserved for packages.
+
+| Import | Provided |
+| --- | --- |
+| `std/json` | `decode(text): any`, `encode(value: any): string` |
+| `std/file` | `read(path): string`, `write(path, text)`, `append(path, text)`, `exists(path): bool`, `is_folder(path): bool`, `list(path): {string}`, `create_folder(path)`, `remove(path)` |
+| `std/math` | `sqrt`, `pow`, `exp`, `log`, `log2`, `log10`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `pi()`, `floor(x): int`, `ceil(x): int`, `round(x): int`, `random(first, last): int`, `random_float(): float`, `seed(n)` |
+| `std/time` | `now(): float`, `clock(): float`, `sleep(seconds)`, `format(seconds, pattern): string`, `format_utc(seconds, pattern): string` |
+
+- **Failures**: they call `error`, with the reason: `cannot read "a.txt": No such file or directory`. `pcall` catches them.
+- **JSON**: `null` becomes `nil`, so the key is absent, and an array that contains `null` keeps a hole: written again, it is an object. A number without point nor exponent is an `int`, or a `float` if it is too large. An empty table is written `[]`. More than 500 tables inside one another are refused.
+- **`random`**: good for a game, not for a secret.
 
 ### Comparative test at v0.2
 

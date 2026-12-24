@@ -17,17 +17,23 @@ SOURCES = src/lexer.c src/memory.c src/ast.c src/types.c src/parser.c src/module
           src/codegen.c src/diagnostic.c
 OBJECTS = $(SOURCES:src/%.c=build/%.o)
 
+# The C part of the compiled programs.
+RUNTIME = build/runtime.o build/library.o
+
+# The files provided by Azur: the prelude, and those imported with "std/...".
+LIBRARY = build/prelude.azr $(patsubst runtime/%,build/%,$(wildcard runtime/std/*.azr))
+
 # The lexer alone does not need LLVM.
 LEXER_SOURCES = src/lexer.c src/memory.c src/ast.c src/types.c src/diagnostic.c
 
 all: build/azur
 
-# runtime.o is not in azur: azur links it into each compiled program.
-build/azur: build/main.o $(OBJECTS) build/runtime.o build/prelude.azr
+# RUNTIME is not in azur: azur links it into each compiled program.
+build/azur: build/main.o $(OBJECTS) $(RUNTIME) $(LIBRARY)
 	$(CC) build/main.o $(OBJECTS) $(LLVM_LIBS) -o $@
 
 # The functions provided by Azur and written in Azur, read on each compilation.
-build/prelude.azr: runtime/prelude.azr | build
+build/%.azr: runtime/%.azr | build/std
 	cp $< $@
 
 build/test_lexer: build/test_lexer.o $(LEXER_SOURCES:src/%.c=build/%.o)
@@ -44,8 +50,8 @@ build/%.o: runtime/%.c | build
 build/%.o: tests/%.c | build
 	$(CC) $(CFLAGS) -Isrc -MMD -c $< -o $@
 
-build:
-	mkdir -p build
+build build/std:
+	mkdir -p $@
 
 test: build/azur build/test_lexer
 	build/test_lexer
@@ -60,7 +66,7 @@ valgrind: build/azur build/test_lexer
 	tests/run_valgrind.sh
 
 # Built separately: the normal .o files do not contain these checks.
-asan: build/runtime.o build/prelude.azr | build
+asan: $(RUNTIME) $(LIBRARY) | build
 	$(CC) $(CFLAGS) $(SANITIZERS) src/main.c $(SOURCES) $(LLVM_LIBS) -o build/azur_asan
 	$(CC) $(CFLAGS) $(SANITIZERS) -Isrc tests/test_lexer.c $(LEXER_SOURCES) -o build/test_lexer_asan
 	build/test_lexer_asan

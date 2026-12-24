@@ -27,7 +27,9 @@ understand, not the cleverest one.
   - format.c: azur fmt, tidies up a source file.
   - diagnostic.c: every error message.
 - runtime/prelude.azr: functions provided by Azur, written in Azur.
+- runtime/std/*.azr: what `import "std/..."` gives: json, file, math, time.
 - runtime/runtime.c: linked into every Azur program (print, runtime errors).
+- runtime/library.c: the C part of runtime/std (files, time, random numbers).
 - Makefile: build, tests, Valgrind.
 - examples/: programs to try. benchmarks/: comparison programs and their results.
 - Short functions (aim for 40 lines at most), one job each.

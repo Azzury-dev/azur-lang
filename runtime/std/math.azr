@@ -1,0 +1,65 @@
+-- Role: std/math, mathematical functions and random numbers.
+-- Receives: numbers. Angles are in radians.
+-- Produces: numbers. abs, min and max are methods that need no import: see prelude.azr.
+
+export extern "m" function sqrt(x: float): float
+export extern "m" function pow(x: float, exponent: float): float
+export extern "m" function exp(x: float): float
+export extern "m" function log(x: float): float
+export extern "m" function log2(x: float): float
+export extern "m" function log10(x: float): float
+export extern "m" function sin(x: float): float
+export extern "m" function cos(x: float): float
+export extern "m" function tan(x: float): float
+export extern "m" function asin(x: float): float
+export extern "m" function acos(x: float): float
+export extern "m" function atan(x: float): float
+export extern "m" function atan2(y: float, x: float): float
+
+extern "azur" function azur_rt_random(first: int, last: int): int
+extern "azur" function azur_rt_seed(seed: int)
+
+export function pi(): float
+  return 3.141592653589793
+end
+
+-- The int just below, or equal.
+export function floor(x: float): int
+  local n = int(x)
+  if float(n) > x then n -= 1 end
+  return n
+end
+
+-- The int just above, or equal.
+export function ceil(x: float): int
+  local n = int(x)
+  if float(n) < x then n += 1 end
+  return n
+end
+
+-- The nearest int. 0.5 goes away from zero: 3 for 2.5, and -3 for -2.5.
+export function round(x: float): int
+  local n = int(x)
+  local rest = x - float(n)
+  if rest >= 0.5 then n += 1 end
+  if rest <= -0.5 then n -= 1 end
+  return n
+end
+
+-- An int from first to last included. Do not use for passwords or secrets.
+export function random(first: int, last: int): int
+  if first > last then
+    error(`random: {first} is greater than {last}`)
+  end
+  return azur_rt_random(first, last)
+end
+
+-- A float from 0.0 to 1.0, 1.0 excluded.
+export function random_float(): float
+  return float(azur_rt_random(0, 9007199254740991)) / 9007199254740992.0
+end
+
+-- The same seed always gives the same following numbers.
+export function seed(value: int)
+  azur_rt_seed(value)
+end

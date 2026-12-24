@@ -1,0 +1,1 @@
+tests/errors/std.azr:2:8: error E0156: module not found (path without .azr, from the folder of this file): '"std/nothing"'

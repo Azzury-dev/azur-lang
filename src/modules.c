@@ -1,5 +1,5 @@
 // Role: load all the files of a program.
-// Receives: the path of the main file and that of the prelude.
+// Receives: the path of the main file and that of the library.
 // Produces: a Program where each Module is read, in the order they must be processed.
 //
 // Each import of a file is loaded just before it in the list, with the same
@@ -69,11 +69,25 @@ static bool read_file(const char *path, Source *source) {
 
 // --- Imports ---
 
-// Path of the imported file: the one that is written, starting from the directory of importer, with
-// .azr at the end. The caller must free the result.
-static char *import_path(const Module *importer, const Import *import) {
+#define LIBRARY_PREFIX "std/"
+
+static bool is_library_import(const Import *import) {
+    size_t length = strlen(LIBRARY_PREFIX);
+    return import->path.length > length + 2 && // The two quotes.
+           memcmp(import->path.start + 1, LIBRARY_PREFIX, length) == 0;
+}
+
+// Path of the imported file: the one that is written, with .azr at the end. It starts from the
+// folder of the importer, or from the library for std/. The caller must free the result.
+static char *import_path(const Program *program, const Module *importer,
+                         const Import *import) {
     const char *slash = strrchr(importer->file, '/');
+    const char *start = importer->file;
     size_t directory = slash != NULL ? (size_t)(slash - importer->file) + 1 : 0;
+    if (is_library_import(import)) {
+        start = program->library;
+        directory = strlen(program->library);
+    }
     char *path = allocate(directory + import->path.length + strlen(".azr") + 1);
 
     char *name = path + directory;
@@ -83,7 +97,7 @@ static char *import_path(const Module *importer, const Import *import) {
         memmove(path, name, length);
         name = path;
     } else {
-        memcpy(path, importer->file, directory);
+        memcpy(path, start, directory);
     }
     strcpy(name + length, ".azr");
     return path;
@@ -123,7 +137,7 @@ static bool load_import(Diagnostics *diagnostics, Program *program, Module *impo
                         Import *import) {
     diagnostics->file = importer->file; // Another import may have changed it.
     SourcePosition position = {diagnostics, import->path.line, import->path.column};
-    char *path = import_path(importer, import);
+    char *path = import_path(program, importer, import);
     import->module = find_module(program, path);
     if (import->module != NULL) {
         free(path);
@@ -142,6 +156,7 @@ static bool load_import(Diagnostics *diagnostics, Program *program, Module *impo
     }
     import->module = ast_new_module(program, path, source.text, importer);
     import->module->length = source.length;
+    import->module->is_library = is_library_import(import);
     return parse_module(diagnostics, program, import->module);
 }
 
@@ -170,21 +185,29 @@ static Module *add_file(Diagnostics *diagnostics, Program *program, const char *
     return module;
 }
 
-static bool load_file(Diagnostics *diagnostics, Program *program, const char *path,
-                      bool is_prelude) {
+static bool load_prelude(Diagnostics *diagnostics, Program *program) {
+    const char *name = "prelude.azr";
+    char *path = allocate(strlen(program->library) + strlen(name) + 1);
+    strcpy(path, program->library);
+    strcat(path, name);
     Module *module = add_file(diagnostics, program, path);
+    free(path);
     if (module == NULL) {
         return false;
     }
-    module->is_prelude = is_prelude;
-    module->is_library = is_prelude;
+    module->is_prelude = true;
+    module->is_library = true;
     return parse_module(diagnostics, program, module);
 }
 
-bool modules_load(Diagnostics *diagnostics, Program *program, const char *prelude_path,
+bool modules_load(Diagnostics *diagnostics, Program *program, const char *library,
                   const char *main_path) {
-    return load_file(diagnostics, program, prelude_path, true) &&
-           load_file(diagnostics, program, main_path, false);
+    program->library = library;
+    if (!load_prelude(diagnostics, program)) {
+        return false;
+    }
+    Module *module = add_file(diagnostics, program, main_path);
+    return module != NULL && parse_module(diagnostics, program, module);
 }
 
 bool modules_load_alone(Diagnostics *diagnostics, Program *program, const char *path) {

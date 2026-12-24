@@ -1,7 +1,7 @@
 tests/errors/import_use.azr:3:21: error E0163: another file declares this C function with other types: 'abs'
 tests/errors/import_use.azr:7:18: error E0151: this type already has this method, provided by Azur or by an imported module: 'double'
 tests/errors/import_use.azr:12:5: error E0160: private to its file, declare it with export: 'secret'
-tests/errors/import_use.azr:13:5: error E0161: not in this module: 'nothing'
+tests/errors/import_use.azr:13:5: error E0161: not in this module: 'b.nothing'
 tests/errors/import_use.azr:14:14: error E0161: not in this module: 'Nothing'
 tests/errors/import_use.azr:15:22: error E0111: wrong type for variable 'p': expected Point, got Point (two different types with the same name, declared in two files)
 tests/errors/import_use.azr:16:21: error E0160: private to its file, declare it with export: 'hidden'

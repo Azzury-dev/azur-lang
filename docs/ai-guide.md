@@ -113,8 +113,8 @@ end
   `require`, no returned table.
 - **Cycles**: two tables that refer to each other are never freed. Write `weak parent: Node?`
   in the child's `type`: the field becomes `nil` when the parent dies.
-- **Math**: declare the C function, for example
-  `extern "m" function sqrt(x: float): float`, then call `sqrt(2.0)`.
+- **Math**: `a:max(b)`, `a:min(b)`, `x:abs()`. The rest is in `std/math`, see below. For a C function:
+  `extern "m" function cbrt(x: float): float`.
 - **Loops**: `for i = 1, n do` and `for i = n, 1, -1 do`, with `int`s. `while`. `break`,
   `continue` and `return` are always last in their block. No `repeat`, no `goto`.
 - **Shortcuts**: `+= -= *= ..=`.
@@ -177,8 +177,18 @@ end
 | `s:byte(i)` | Value of the byte, `int?`: `nil` out of bounds |
 | `s:to_int()`, `s:to_float()` | `int?`, `float?`, or `nil`. Spaces and sign allowed. `"1.5"` is not an `int` |
 | `read_line()` | Next line without its line break, `string?`, `nil` at the end |
+| `a:max(b)`, `a:min(b)`, `x:abs()` | On two `int`s or two `float`s |
 | `read_lines()` | All the remaining lines, `{string}` |
 | `program_args()` | Arguments of the program, `{string}` |
+
+With an import at the top of the file, for example `import "std/json" as json`:
+
+| Import | Functions |
+| --- | --- |
+| `std/json` | `json.decode(text)` gives an `any`, `json.encode({ name = p.name })` a `string` |
+| `std/file` | `file.read(path)`, `file.write(path, text)`, `file.append(path, text)`, `file.exists(path)`, `file.is_folder(path)`, `file.list(path)`, `file.create_folder(path)`, `file.remove(path)`. A failure calls `error` |
+| `std/math` | `math.floor(x)`, `math.ceil(x)`, `math.round(x)` give an `int`. `math.sqrt(x)`, `math.pow(x, y)`, `math.sin(x)`, `math.log(x)`..., `math.pi()` with its parentheses. `math.random(1, 6)`, `math.random_float()`, `math.seed(n)` |
+| `std/time` | `time.now()`, `time.clock()`, `time.sleep(0.5)`, `time.format(time.now(), "%Y-%m-%d")`. In `float` seconds |
 
 ```lua
 function main()

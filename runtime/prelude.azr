@@ -138,6 +138,38 @@ export function string.pad_right(self: string, length: int, fill: string?): stri
   return self .. (fill or " "):rep(length - #self)
 end
 
+-- --- Numbers ---
+
+export function int.abs(self: int): int
+  if self < 0 then return -self end
+  return self
+end
+
+export function int.min(self: int, other: int): int
+  if other < self then return other end
+  return self
+end
+
+export function int.max(self: int, other: int): int
+  if other > self then return other end
+  return self
+end
+
+export function float.abs(self: float): float
+  if self <= 0.0 then return 0.0 - self end -- <= because -0.0 must give 0.0.
+  return self
+end
+
+export function float.min(self: float, other: float): float
+  if other < self then return other end
+  return self
+end
+
+export function float.max(self: float, other: float): float
+  if other > self then return other end
+  return self
+end
+
 -- (3.14159):format(2) gives "3.14".
 export function float.format(self: float, decimals: int): string
   if decimals < 0 or decimals > 100 then

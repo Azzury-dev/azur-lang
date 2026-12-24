@@ -274,6 +274,10 @@ checked nor translated. When `find_or_create_method` meets a new receiver, for e
 function, placed just after the generic one: the next calls find it like any other. A program
 cannot write one: `T` would be an unknown type there.
 
+The files of `runtime/std/` are ordinary modules, read only if a program imports them
+(`is_library_import` in `modules.c`). `library.c` is their C part. The linker leaves out of the
+executable the functions of `runtime.c` and `library.c` that nobody calls (`--gc-sections`).
+
 ## How to add a provided function
 
 1. `runtime/prelude.azr`: write it in Azur, with `export`. A method is added as in a program.

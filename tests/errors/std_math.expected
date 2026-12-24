@@ -1,0 +1,6 @@
+tests/errors/std_math.azr:4:14: error E0161: not in this module: 'math.max' (in Azur: a:max(b))
+tests/errors/std_math.azr:5:14: error E0161: not in this module: 'math.sqr', did you mean 'sqrt'?
+tests/errors/std_math.azr:6:14: error E0160: private to its file, declare it with export: 'azur_rt_random'
+tests/errors/std_math.azr:7:20: error E0112: wrong type for an argument of 'floor': expected float, got int
+tests/errors/std_math.azr:8:9: error E0101: unknown variable: 'time' (in Azur: import "std/time" as time, at the top of the file)
+tests/errors/std_math.azr:10:9: error E0023: this Lua function does not exist in Azur: 'os.time' (in Azur: import "std/time" as time, then time.now())

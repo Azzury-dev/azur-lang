@@ -1,0 +1,43 @@
+Bob 20 b true
+{"1":1,"2":-2.5,"3":1000.0,"4":0,"5":0,"6":true,"7":false,"9":"x"}
+{"a":{"b":[[],[1,[2]]]},"c":""}
+"\"\\/\u0008\u000c\n\r\t é € 😀 � é"
+[9223372036854775807,9.223372036854776e+18,0.1]
+{"a":2}
+null
+{"name":"Léa \"L\"","scores":[1,2],"x":1.5}
+{"7":"seven"}[]null
+json: expected a value at position 1, got the end of the text
+json: expected a value at position 2, got the end of the text
+json: expected "]" at position 3, got the end of the text
+json: expected a value at position 4, got "]"
+json: expected "]" at position 4, got "2"
+json: expected a key between quotes at position 2, got the end of the text
+json: expected a key between quotes at position 2, got "a"
+json: expected ":" at position 5, got "}"
+json: expected a value at position 6, got "}"
+json: expected a key between quotes at position 8, got "}"
+json: expected true at position 1, got "t"
+json: expected null at position 1, got "n"
+json: expected end of the text at position 2, got "1"
+json: expected a digit at position 2, got the end of the text
+json: expected a digit at position 3, got the end of the text
+json: expected a value at position 1, got "."
+json: expected a digit at position 3, got the end of the text
+json: expected a value at position 1, got "+"
+json: expected a character of a string or its closing quote at position 3, got the end of the text
+json: expected a letter after \ at position 3, got "x"
+json: expected a letter after \ at position 3, got the end of the text
+json: expected a hexadecimal digit at position 6, got "g"
+json: expected a character of a string or its closing quote at position 3, got "
+"
+json: expected end of the text at position 3, got "2"
+json: expected a value at position 1, got "'"
+json: expected end of the text at position 4, got "]"
+json: expected a value at position 1, got "N"
+json: more than 500 tables inside one another
+1000
+json: more than 500 tables inside one another
+json: inf does not exist in JSON
+json: more than 500 tables inside one another
+[code 0]

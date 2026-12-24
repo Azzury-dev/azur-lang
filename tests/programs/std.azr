@@ -1,0 +1,64 @@
+import "std/file" as file
+import "std/math" as math
+import "std/time" as time
+
+function main()
+  local folder = `/tmp/azur-test-{int(time.now() * 1000.0)}`
+  file.create_folder(folder)
+  local path = folder .. "/a.txt"
+  print(file.exists(path))
+  file.write(path, "one\ntwo")
+  file.append(path, "\nthree" .. char(0) .. "é")
+  print(`{#file.read(path)} {file.read(path):split("\n")[2]} {file.exists(path)}`)
+  print(`{file.is_folder(folder)} {file.is_folder(path)}`)
+  file.write(folder .. "/B", "")
+  print(file.list(folder):join(" "))
+  for i, name in ipairs({ "/missing/x", folder, folder .. "/a.txt" .. char(0) }) do
+    local ok, text, message = pcall(file.read, name)
+    print((message or "read"):replace(folder, "FOLDER"):replace(char(0), "NUL"))
+  end
+  local ok, message = pcall(file.write, "/proc/no", "x")
+  print(message or "written")
+  local full, message2 = pcall(file.write, "/dev/full", "x")
+  print(message2 or "written")
+  local ok3, message3 = pcall(file.create_folder, folder)
+  print((message3 or "created"):replace(folder, "FOLDER"))
+  file.remove(path)
+  file.remove(folder .. "/B")
+  file.remove(folder)
+  print(file.exists(folder))
+  local ok4, names, message4 = pcall(file.list, folder)
+  print((message4 or "listed"):replace(folder, "FOLDER"))
+
+  print(`{math.floor(2.5)} {math.floor(-2.5)} {math.floor(-2.0)} {math.ceil(2.1)} {math.ceil(-2.9)}`)
+  print(`{math.round(2.5)} {math.round(-2.5)} {math.round(0.49999999999999994)} {math.round(-1.2)}`)
+  print(`{math.sqrt(16.0)} {math.pow(2.0, 10.0)} {math.cos(0.0)} {math.atan2(0.0, 1.0)}`)
+  print(`{(-3):abs()} {(-3.5):abs()} {(3):min(2)} {(3):max(7)} {(1.5):max(0.5)} {(1.5):min(0.5)}`)
+  math.seed(42)
+  local first = math.random(1, 6)
+  math.seed(42)
+  print(first == math.random(1, 6))
+  local counts: {[int]: int} = {}
+  for i = 1, 6000 do
+    local n = math.random(1, 6)
+    counts[n] = (counts[n] or 0) + 1
+    local x = math.random_float()
+    if x < 0.0 or x >= 1.0 then print("wrong float") end
+  end
+  local faces = counts:keys()
+  faces:sort()
+  print(`{#faces} {faces[1]} {faces[6]} {(counts[3] or 0) > 800}`)
+  print(math.random(5, 5))
+  local wide = math.random(-9223372036854775807 - 1, 9223372036854775807)
+  local ok5, value5, message5 = pcall(math.random, 2, 1)
+  print(message5 or "")
+
+  print(time.format_utc(1767225600.0, "%Y-%m-%d %H:%M:%S"))
+  local start = time.clock()
+  time.sleep(0.02)
+  local spent = time.clock() - start
+  print(spent >= 0.02 and spent < 1.0)
+  local ok6, message6 = pcall(time.sleep, -1.0)
+  print(message6 or "")
+  print(time.format(0.0, "") == "")
+end

@@ -60,7 +60,7 @@ static char *output_path(const char *source_path) {
     return path;
 }
 
-// Path of a file stored beside the compiler: runtime.o or prelude.azr. The caller
+// Path of a file stored beside the compiler, or of its folder if name is empty. The caller
 // must free the result.
 static char *path_beside_compiler(const char *name) {
     char compiler[PATH_MAX];
@@ -148,13 +148,20 @@ static bool run_command(char **arguments) {
     return WIFEXITED(status) && WEXITSTATUS(status) == 0;
 }
 
-// The library's extern functions are in runtime.o, already given to the linker.
-static size_t count_externs(const Program *program) {
+// The functions of the library "azur" are in runtime.o, already given to the linker.
+static bool needs_option(const Function *function) {
+    const char *runtime = "\"azur\"";
+    return ast_is_extern(function) && (!function->module->is_library || function->is_called) &&
+           !(function->library.length == strlen(runtime) &&
+             memcmp(function->library.start, runtime, strlen(runtime)) == 0);
+}
+
+static size_t count_options(const Program *program) {
     size_t count = 0;
     for (const Module *module = program->modules; module != NULL; module = module->next) {
         for (const Function *function = module->functions; function != NULL;
              function = function->next) {
-            count += ast_is_extern(function) && !module->is_library ? 1 : 0;
+            count += needs_option(function) ? 1 : 0;
         }
     }
     return count;
@@ -175,7 +182,7 @@ static void add_libraries(const Program *program, char **arguments) {
     for (const Module *module = program->modules; module != NULL; module = module->next) {
         for (const Function *function = module->functions; function != NULL;
              function = function->next) {
-            if (ast_is_extern(function) && !module->is_library) {
+            if (needs_option(function)) {
                 *arguments = library_option(function->library);
                 arguments++;
             }
@@ -187,10 +194,12 @@ static void add_libraries(const Program *program, char **arguments) {
 // which we would otherwise have to look for ourselves to call ld.
 static bool link_program(const Program *program, char *object, char *output) {
     char *runtime = path_beside_compiler("runtime.o");
-    // --gc-sections leaves out the functions of the runtime that the program does not use.
-    char *start[] = {"cc", "-Wl,--gc-sections", object, runtime, "-o", output};
+    char *library = path_beside_compiler("library.o");
+    // Leaves out the functions of the runtime that the program does not use.
+    char *start[] = {"cc", "-Wl,--gc-sections,--strip-debug", object, runtime, library,
+                     "-o", output};
     size_t start_count = sizeof(start) / sizeof(start[0]);
-    size_t count = start_count + count_externs(program);
+    size_t count = start_count + count_options(program);
     char **arguments = allocate((count + 1) * sizeof(char *)); // The last one stays NULL.
     memcpy(arguments, start, sizeof(start));
     add_libraries(program, arguments + start_count);
@@ -203,6 +212,7 @@ static bool link_program(const Program *program, char *object, char *output) {
         free(arguments[i]);
     }
     free(arguments);
+    free(library);
     free(runtime);
     return success;
 }
@@ -361,9 +371,9 @@ static bool load(const Command *command, Diagnostics *diagnostics, Program *prog
     if (command->execute == format) { // A missing import must not stop it.
         return modules_load_alone(diagnostics, program, path);
     }
-    char *prelude = path_beside_compiler("prelude.azr");
-    bool success = modules_load(diagnostics, program, prelude, path);
-    free(prelude);
+    char *library = path_beside_compiler("");
+    bool success = modules_load(diagnostics, program, library, path);
+    free(library);
     return success;
 }
 

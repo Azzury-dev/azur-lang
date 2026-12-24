@@ -1,0 +1,11 @@
+import "std/math" as math
+
+function main()
+  print(math.max(1, 2))
+  print(math.sqr(4.0))
+  print(math.azur_rt_random(1, 2))
+  print(math.floor(1))
+  print(time.now())
+  local angle = math.pi
+  print(os.time())
+end

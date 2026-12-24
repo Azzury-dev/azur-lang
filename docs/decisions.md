@@ -145,6 +145,12 @@ So the priorities are the library and `x or value`, before the shortcuts.
 | `s:replace` | Without patterns | Like `find` and `split`. |
 | `x:format(2)` | Only on a `float` | An `int` is written with `string(n)` and aligned with `pad_left`. |
 | `export` in the prelude | Required for a visible function | Its internal functions no longer take names from the programs. |
+| `abs`, `min`, `max` | Methods, `a:max(b)` | `math.max` would need one name for `int` and another for `float`. An error message gives the new writing. |
+| `std/file` | A failure calls `error` | A `bool` result would be forgotten, and the failure silent. |
+| `std/json` | Works on `any`, not on structs | A struct would need code generated for each type. To see again after v1. |
+| `null` in JSON | `nil`, so an absent key | A special value would have to be tested everywhere. |
+| `math.pi()` | A function | A module does not export its `local`s. |
+| Executables | Without debug information nor unused functions | An empty program goes from 110 KB to 17 KB. |
 | `print` as a value | Refused, E0176 | It accepts several types: no function type describes it. |
 | E0021 and E0023 | Reported by the checker | `p.on_hit(5)` is now valid if the field is a function. |
 | E0027 | Not used anymore | Anonymous functions exist. The number will not be reused. |

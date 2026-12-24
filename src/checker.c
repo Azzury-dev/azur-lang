@@ -837,14 +837,32 @@ static const Type *check_function_call(Checker *checker, Expression *call,
     return call->type;
 }
 
+static void report_unknown_in_module(Checker *checker, const Module *module, Token owner,
+                                     Token name) {
+    Suggestion suggestion = start_suggestion(name);
+    for (const Function *function = module->functions; function != NULL;
+         function = function->next) {
+        if (function->receiver == NULL && function->is_exported) {
+            consider_name(&suggestion, function->name);
+        }
+    }
+    const char *end = name.start + name.length;
+    SourceText full_name = {owner.start, (size_t)(end - owner.start)};
+    diagnostic_report_unknown(error_at(checker, name), DIAG_UNKNOWN_IN_MODULE, full_name,
+                              token_text(suggestion.best));
+}
+
 // Function designated by player.create. Returns NULL after reporting an error.
 static Function *find_imported_function(Checker *checker, const Expression *name) {
     // The parser only fills module for an imported module.
     const Module *module = find_import(checker, name->module);
     Function *function = find_module_function(module, name->token);
-    if (function == NULL || !function->is_exported) {
-        diagnostic_report_source(error_at(checker, name->token),
-                                 function == NULL ? DIAG_UNKNOWN_IN_MODULE : DIAG_PRIVATE,
+    if (function == NULL) {
+        report_unknown_in_module(checker, module, name->module, name->token);
+        return NULL;
+    }
+    if (!function->is_exported) {
+        diagnostic_report_source(error_at(checker, name->token), DIAG_PRIVATE,
                                  token_text(name->token));
         return NULL;
     }

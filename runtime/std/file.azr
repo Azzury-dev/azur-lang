@@ -1,0 +1,67 @@
+-- Role: std/file, to read and write files.
+-- Receives: paths, relative to the folder where the program is started.
+-- Produces: a failure calls error, so nothing goes wrong silently. pcall catches it.
+
+extern "azur" function azur_rt_file_error(): string
+extern "azur" function azur_rt_read_file(path: string): string
+extern "azur" function azur_rt_write_file(path: string, text: string, at_end: bool)
+extern "azur" function azur_rt_file_exists(path: string): bool
+extern "azur" function azur_rt_is_folder(path: string): bool
+extern "azur" function azur_rt_list_folder(path: string): {string}
+extern "azur" function azur_rt_create_folder(path: string)
+extern "azur" function azur_rt_remove_file(path: string)
+
+-- To call after each operation.
+function check(action: string, path: string)
+  local reason = azur_rt_file_error()
+  if reason ~= "" then
+    error(`cannot {action} "{path}": {reason}`)
+  end
+end
+
+-- The whole content of the file.
+export function read(path: string): string
+  local text = azur_rt_read_file(path)
+  check("read", path)
+  return text
+end
+
+-- Creates the file, or replaces its content.
+export function write(path: string, text: string)
+  azur_rt_write_file(path, text, false)
+  check("write", path)
+end
+
+-- Adds text at the end of the file, created if needed.
+export function append(path: string, text: string)
+  azur_rt_write_file(path, text, true)
+  check("write", path)
+end
+
+-- A file or a folder.
+export function exists(path: string): bool
+  return azur_rt_file_exists(path)
+end
+
+export function is_folder(path: string): bool
+  return azur_rt_is_folder(path)
+end
+
+-- The names of what the folder contains, sorted.
+export function list(path: string): {string}
+  local names = azur_rt_list_folder(path)
+  check("list", path)
+  names:sort()
+  return names
+end
+
+export function create_folder(path: string)
+  azur_rt_create_folder(path)
+  check("create the folder", path)
+end
+
+-- Removes a file or an empty folder.
+export function remove(path: string)
+  azur_rt_remove_file(path)
+  check("remove", path)
+end

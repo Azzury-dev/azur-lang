@@ -236,6 +236,7 @@ struct Module {
 
 typedef struct {
     Module *modules; // The prelude, the imported files, then the main file.
+    const char *library; // Folder of prelude.azr and std, with its final /. Not owned.
     bool has_pcall; // [checker] A pcall is written somewhere.
     TypeList types; // All the types written in the program or inferred.
 } Program;

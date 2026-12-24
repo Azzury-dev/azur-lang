@@ -1,0 +1,38 @@
+-- Role: std/time, dates and waiting.
+-- Receives: times in seconds.
+-- Produces: times in seconds, and dates written as text.
+
+extern "azur" function azur_rt_now(): float
+extern "azur" function azur_rt_clock(): float
+extern "azur" function azur_rt_sleep(seconds: float)
+extern "azur" function azur_rt_format_time(seconds: int, pattern: string, is_utc: bool): string
+
+-- Seconds since January 1, 1970, UTC.
+export function now(): float
+  return azur_rt_now()
+end
+
+-- To measure a duration: the difference between two calls. Unlike now, changing the date
+-- of the computer does not disturb it.
+export function clock(): float
+  return azur_rt_clock()
+end
+
+-- Stops the program during this time.
+export function sleep(seconds: float)
+  if not (seconds >= 0.0 and seconds <= 1000000000.0) then
+    error(`sleep: {seconds} is not a possible duration`)
+  end
+  azur_rt_sleep(seconds)
+end
+
+-- Date in the time zone of the computer. The pattern is that of C and Lua:
+-- "%Y-%m-%d %H:%M:%S" gives "2026-01-31 18:05:00".
+export function format(seconds: float, pattern: string): string
+  return azur_rt_format_time(int(seconds), pattern, false)
+end
+
+-- The same date, in UTC.
+export function format_utc(seconds: float, pattern: string): string
+  return azur_rt_format_time(int(seconds), pattern, true)
+end
