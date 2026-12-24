@@ -1,0 +1,33 @@
+function greet(name: string): string
+  return "Bonjour " .. name .. " !"
+end
+
+function repeat_text(text: string, count: int): string
+  local result = ""
+  for i = 1, count do
+    result = result .. text
+  end
+  return result
+end
+
+function same(a: string, b: string)
+  print(a == b)
+  print(a ~= b)
+end
+
+function main()
+  print("salut")
+  print("")
+  print("a\tb\n\"c\" \\")
+  print(greet("Zoé"))
+  print(#"été")
+  print(#"")
+  print(#(greet("x") .. "y"))
+  same("ab", "a" .. "b")
+  same("ab", "abc")
+  same("", "")
+  print(repeat_text("ab", 3))
+  print(string(42) .. " " .. string(-1.5) .. " " .. string(3.0) .. " " .. string(true))
+  print(#string(-9223372036854775807 - 1))
+  print(true)
+end

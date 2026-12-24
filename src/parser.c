@@ -176,7 +176,7 @@ static void update_height(Parser *parser, Expression *expression) {
 static Expression *parse_expression(Parser *parser);
 
 // Plus le nombre est grand, plus l'opérateur est prioritaire. 0 : ce jeton
-// n'est pas un opérateur binaire. not et le moins unaire passent avant tous
+// n'est pas un opérateur binaire. not, # et le moins unaire passent avant tous
 // ceux-ci : voir parse_unary.
 static int binary_precedence(TokenKind kind) {
     switch (kind) {
@@ -191,14 +191,16 @@ static int binary_precedence(TokenKind kind) {
     case TOKEN_GREATER:
     case TOKEN_GREATER_EQUAL:
         return 3;
+    case TOKEN_DOT_DOT:
+        return 4;
     case TOKEN_PLUS:
     case TOKEN_MINUS:
-        return 4;
+        return 5;
     case TOKEN_STAR:
     case TOKEN_SLASH:
     case TOKEN_SLASH_SLASH:
     case TOKEN_PERCENT:
-        return 5;
+        return 6;
     default:
         return 0;
     }
@@ -226,7 +228,7 @@ static Expression *parse_call(Parser *parser, Token name) {
     return call;
 }
 
-// primaire = ENTIER | FLOAT | "true" | "false" | NOM | appel | "(" expression ")"
+// primaire = ENTIER | FLOAT | TEXTE | "true" | "false" | NOM | appel | "(" expression ")"
 // Renvoie NULL en cas d'erreur.
 static Expression *parse_primary(Parser *parser) {
     Token token = parser->current;
@@ -238,6 +240,9 @@ static Expression *parse_primary(Parser *parser) {
     case TOKEN_FLOAT:
         advance(parser);
         return ast_new_expression(EXPRESSION_FLOAT, token);
+    case TOKEN_STRING:
+        advance(parser);
+        return ast_new_expression(EXPRESSION_STRING, token);
     case TOKEN_TRUE:
     case TOKEN_FALSE:
         advance(parser);
@@ -261,14 +266,15 @@ static Expression *parse_primary(Parser *parser) {
     }
 }
 
-// unaire = ("not" | "-") unaire | primaire
+// unaire = ("not" | "-" | "#") unaire | primaire
 static Expression *parse_unary(Parser *parser) {
     Expression *expression;
 
     // Toute expression imbriquée passe par ici : un seul contrôle suffit.
     enter_level(parser);
     Token operator = parser->current;
-    if (match(parser, TOKEN_NOT) || match(parser, TOKEN_MINUS)) {
+    if (match(parser, TOKEN_NOT) || match(parser, TOKEN_MINUS) ||
+        match(parser, TOKEN_HASH)) {
         expression = ast_new_expression(EXPRESSION_UNARY, operator);
         expression->right = parse_unary(parser);
         update_height(parser, expression);

@@ -1,0 +1,17 @@
+tests/errors/strings.azr:3:19: erreur E0109 : mauvais type pour l'opérateur '..' : string attendu, int reçu
+tests/errors/strings.azr:4:14: erreur E0109 : mauvais type pour l'opérateur '..' : string attendu, float reçu
+tests/errors/strings.azr:5:14: erreur E0109 : mauvais type pour l'opérateur '+' : int attendu, string reçu
+tests/errors/strings.azr:5:18: erreur E0109 : mauvais type pour l'opérateur '+' : int attendu, string reçu
+tests/errors/strings.azr:6:14: erreur E0109 : mauvais type pour l'opérateur '<' : int attendu, string reçu
+tests/errors/strings.azr:6:18: erreur E0109 : mauvais type pour l'opérateur '<' : int attendu, string reçu
+tests/errors/strings.azr:7:19: erreur E0109 : mauvais type pour l'opérateur '==' : string attendu, int reçu
+tests/errors/strings.azr:8:15: erreur E0109 : mauvais type pour l'opérateur '#' : string attendu, int reçu
+tests/errors/strings.azr:9:15: erreur E0109 : mauvais type pour l'opérateur '-' : int attendu, string reçu
+tests/errors/strings.azr:10:19: erreur E0111 : mauvais type pour la variable 'r8' : int attendu, string reçu
+tests/errors/strings.azr:11:7: erreur E0111 : mauvais type pour la variable 's' : string attendu, int reçu
+tests/errors/strings.azr:12:16: erreur E0112 : mauvais type pour un argument de 'string' : int, float ou bool attendu, string reçu
+tests/errors/strings.azr:13:6: erreur E0110 : mauvais type pour la condition de 'if' : bool attendu, string reçu
+tests/errors/strings.azr:15:6: erreur E0119 : 'not' s'applique seulement à 's' : écris plutôt not (s == "b") ou s ~= "b"
+tests/errors/strings.azr:17:10: erreur E0109 : mauvais type pour l'opérateur 'not' : bool attendu, string reçu
+tests/errors/strings.azr:17:14: erreur E0109 : mauvais type pour l'opérateur '<' : int attendu, string reçu
+tests/errors/strings.azr:19:9: erreur E0120 : ce nom est déjà celui d'une fonction : 'string'

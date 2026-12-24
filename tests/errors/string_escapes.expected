@@ -1,0 +1,2 @@
+tests/errors/string_escapes.azr:2:11: erreur E0007 : échappement inconnu (possibles : \n \t \" \\) : '\q'
+tests/errors/string_escapes.azr:3:9: erreur E0006 : texte non fermé avant la fin de la ligne : '"abc)'

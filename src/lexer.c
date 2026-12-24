@@ -35,6 +35,7 @@ static const char *const token_names[TOKEN_KIND_COUNT] = {
     [TOKEN_IDENTIFIER] = "identifier",
     [TOKEN_INTEGER] = "integer",
     [TOKEN_FLOAT] = "float",
+    [TOKEN_STRING] = "string",
     [TOKEN_AND] = "and",
     [TOKEN_BREAK] = "break",
     [TOKEN_DO] = "do",
@@ -58,6 +59,8 @@ static const char *const token_names[TOKEN_KIND_COUNT] = {
     [TOKEN_SLASH] = "/",
     [TOKEN_SLASH_SLASH] = "//",
     [TOKEN_PERCENT] = "%",
+    [TOKEN_DOT_DOT] = "..",
+    [TOKEN_HASH] = "#",
     [TOKEN_EQUAL_EQUAL] = "==",
     [TOKEN_NOT_EQUAL] = "~=",
     [TOKEN_LESS] = "<",
@@ -284,6 +287,82 @@ static Token scan_number(Lexer *lexer, Token token) {
     return is_float ? finish_float(lexer, token) : finish_integer(lexer, token);
 }
 
+// Caractère désigné par un échappement comme \n, ou '\0' s'il n'existe pas.
+static char escaped_character(char letter) {
+    switch (letter) {
+    case 'n':
+        return '\n';
+    case 't':
+        return '\t';
+    case '"':
+    case '\\':
+        return letter;
+    default:
+        return '\0';
+    }
+}
+
+// Lit un caractère d'un texte, échappement compris. Renvoie false s'il est
+// invalide.
+static bool scan_string_character(Lexer *lexer, DiagnosticKind *error) {
+    if (*lexer->current == '\\') {
+        advance(lexer);
+        *error = DIAG_UNKNOWN_ESCAPE;
+        if (is_at_end(lexer) || *lexer->current == '\n') {
+            return false; // Le texte n'est pas fermé : scan_string le signalera.
+        }
+    } else {
+        *error = DIAG_INVALID_CHARACTER;
+    }
+
+    bool is_escape = *error == DIAG_UNKNOWN_ESCAPE;
+    char c = *lexer->current;
+    SourceText rest = {lexer->current, (size_t)(lexer->end - lexer->current)};
+    size_t length = utf8_length(rest);
+    for (size_t i = 0; i < (length > 0 ? length : 1); i++) {
+        advance(lexer);
+    }
+    // L'octet nul est refusé, car il marque la fin d'un texte en C.
+    return is_escape ? escaped_character(c) != '\0' : length > 0 && c != '\0';
+}
+
+// Un caractère invalide ne coupe pas la lecture : reprendre au milieu du texte
+// donnerait d'autres erreurs sans rapport.
+static Token scan_string(Lexer *lexer, Token token) {
+    Token first_error = {0};
+    advance(lexer);
+
+    while (!is_at_end(lexer) && *lexer->current != '"' && *lexer->current != '\n') {
+        Token character = begin_token(lexer);
+        DiagnosticKind error;
+        bool valid = scan_string_character(lexer, &error);
+        if (!valid && first_error.start == NULL) {
+            first_error = finish_error(lexer, character, error);
+        }
+    }
+    if (!match(lexer, '"')) {
+        return finish_error(lexer, token, DIAG_UNTERMINATED_STRING);
+    }
+    return first_error.start != NULL ? first_error
+                                     : finish_token(lexer, token, TOKEN_STRING);
+}
+
+size_t decode_string(Token token, char *output) {
+    const char *end = token.start + token.length - 1; // Le guillemet fermant.
+    size_t length = 0;
+
+    for (const char *c = token.start + 1; c < end; c++) {
+        if (*c == '\\') {
+            c++;
+            output[length] = escaped_character(*c);
+        } else {
+            output[length] = *c;
+        }
+        length++;
+    }
+    return length;
+}
+
 static Token scan_unexpected(Lexer *lexer, Token token) {
     // On prend le caractère UTF-8 entier, pour l'afficher correctement.
     while (is_utf8_continuation(peek(lexer, 0))) {
@@ -301,10 +380,16 @@ static Token scan_symbol(Lexer *lexer, Token token) {
     case '-': return finish_token(lexer, token, TOKEN_MINUS);
     case '*': return finish_token(lexer, token, TOKEN_STAR);
     case '%': return finish_token(lexer, token, TOKEN_PERCENT);
+    case '#': return finish_token(lexer, token, TOKEN_HASH);
     case '(': return finish_token(lexer, token, TOKEN_LEFT_PAREN);
     case ')': return finish_token(lexer, token, TOKEN_RIGHT_PAREN);
     case ',': return finish_token(lexer, token, TOKEN_COMMA);
     case ':': return finish_token(lexer, token, TOKEN_COLON);
+    case '.':
+        if (match(lexer, '.')) {
+            return finish_token(lexer, token, TOKEN_DOT_DOT);
+        }
+        return scan_unexpected(lexer, token);
     case '/':
         if (match(lexer, '/')) {
             return finish_token(lexer, token, TOKEN_SLASH_SLASH);
@@ -359,6 +444,9 @@ Token lexer_next(Lexer *lexer) {
     }
     if (is_digit(c)) {
         return scan_number(lexer, token);
+    }
+    if (c == '"') {
+        return scan_string(lexer, token);
     }
     return scan_symbol(lexer, token);
 }

@@ -88,13 +88,15 @@ static int test_identifiers(void) {
 
 static int test_symbols(void) {
     int failures = check_kinds(
-        "+ - * / // % == ~= < <= > >= = ( ) , :",
+        "+ - * / // % .. # == ~= < <= > >= = ( ) , :",
         (TokenKind[]){TOKEN_PLUS, TOKEN_MINUS, TOKEN_STAR, TOKEN_SLASH,
-                      TOKEN_SLASH_SLASH, TOKEN_PERCENT, TOKEN_EQUAL_EQUAL, TOKEN_NOT_EQUAL, TOKEN_LESS, TOKEN_LESS_EQUAL,
+                      TOKEN_SLASH_SLASH, TOKEN_PERCENT, TOKEN_DOT_DOT, TOKEN_HASH, TOKEN_EQUAL_EQUAL, TOKEN_NOT_EQUAL, TOKEN_LESS, TOKEN_LESS_EQUAL,
                       TOKEN_GREATER, TOKEN_GREATER_EQUAL, TOKEN_ASSIGN,
                       TOKEN_LEFT_PAREN, TOKEN_RIGHT_PAREN, TOKEN_COMMA, TOKEN_COLON,
                       TOKEN_END_OF_FILE});
     // Sans espaces : le symbole le plus long gagne, le moins reste séparé.
+    failures += check_kinds("1..2", (TokenKind[]){TOKEN_INTEGER, TOKEN_DOT_DOT,
+                                                  TOKEN_INTEGER, TOKEN_END_OF_FILE});
     failures += check_kinds(
         "a<=-7//2",
         (TokenKind[]){TOKEN_IDENTIFIER, TOKEN_LESS_EQUAL, TOKEN_MINUS, TOKEN_INTEGER,
@@ -139,6 +141,38 @@ static int test_floats(void) {
     failures += check_float("1e9", 1e9);
     failures += check_float("1E+3", 1000.0);
     failures += check_float("2.5e-3", 0.0025);
+    return failures;
+}
+
+static int check_string(const char *source, const char *expected) {
+    Lexer lexer = lexer_create(source, strlen(source));
+    Token token = lexer_next(&lexer);
+    char content[64];
+
+    if (token.kind != TOKEN_STRING) {
+        return fail(source, "string", token_kind_name(token.kind));
+    }
+    content[decode_string(token, content)] = '\0';
+    return strcmp(content, expected) == 0 ? 0 : fail(source, expected, content);
+}
+
+static int test_strings(void) {
+    int failures = 0;
+    failures += check_string("\"\"", "");
+    failures += check_string("\"été -- // 'x'\"", "été -- // 'x'");
+    failures += check_string("\"a\\n\\t\\\"\\\\b\" c", "a\n\t\"\\b");
+    failures += check_error("\"abc", DIAG_UNTERMINATED_STRING, 4);
+    failures += check_error("\"abc\\\"", DIAG_UNTERMINATED_STRING, 6);
+    failures += check_error("\"abc\\", DIAG_UNTERMINATED_STRING, 5);
+    failures += check_error("\"ab\ncd\"", DIAG_UNTERMINATED_STRING, 3);
+    failures += check_error("\"a\\qb\"", DIAG_UNKNOWN_ESCAPE, 2);
+    failures += check_error("\"a\xFF\"", DIAG_INVALID_CHARACTER, 1);
+    // Un demi-code UTF-16 et une écriture trop longue : interdits en UTF-8.
+    failures += check_error("\"\xED\xA0\x80\"", DIAG_INVALID_CHARACTER, 1);
+    failures += check_error("\"\xC0\xAF\"", DIAG_INVALID_CHARACTER, 1);
+    // La lecture reprend après le texte fautif, pas au milieu.
+    failures += check_kinds("\"\\q\\w\" 1", (TokenKind[]){TOKEN_ERROR, TOKEN_INTEGER,
+                                                        TOKEN_END_OF_FILE});
     return failures;
 }
 
@@ -200,6 +234,7 @@ int main(void) {
     failures += test_spaces_and_comments();
     failures += test_integers();
     failures += test_floats();
+    failures += test_strings();
     failures += test_errors();
     failures += test_null_byte();
     failures += test_positions();

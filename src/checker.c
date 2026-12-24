@@ -100,6 +100,7 @@ static const BuiltinName builtin_names[] = {
     {{.start = "print", .length = 5}, BUILTIN_PRINT},
     {{.start = "int", .length = 3}, BUILTIN_INT},
     {{.start = "float", .length = 5}, BUILTIN_FLOAT},
+    {{.start = "string", .length = 6}, BUILTIN_STRING},
 };
 static const size_t builtin_count = sizeof(builtin_names) / sizeof(builtin_names[0]);
 
@@ -159,6 +160,7 @@ static void declare_variable(Checker *checker, Variable *variable, Token name,
     variable->name = name;
     variable->type = type;
     variable->block_depth = checker->block_depth;
+    variable->is_assigned = false;
     variable->previous = checker->variables;
     checker->variables = variable;
 }
@@ -194,6 +196,7 @@ static Type resolve_type(Checker *checker, Token name) {
         {{.start = "int", .length = 3}, TYPE_INT},
         {{.start = "float", .length = 5}, TYPE_FLOAT},
         {{.start = "bool", .length = 4}, TYPE_BOOL},
+        {{.start = "string", .length = 6}, TYPE_STRING},
     };
     Suggestion suggestion = start_suggestion(name);
 
@@ -296,6 +299,13 @@ static Type check_builtin_call(Checker *checker, const Expression *call) {
             expect_type(checker, argument, TYPE_INT, DIAG_WRONG_ARGUMENT, call->token);
         }
         return TYPE_FLOAT;
+    case BUILTIN_STRING:
+        if (valid && argument->type == TYPE_STRING) {
+            diagnostic_report_type(error_at(checker, argument->token),
+                                   DIAG_WRONG_ARGUMENT, token_text(call->token),
+                                   "int, float ou bool", ast_type_name(argument->type));
+        }
+        return TYPE_STRING;
     case BUILTIN_PRINT: // Accepte tous les types.
     case BUILTIN_NONE:
         break;
@@ -335,6 +345,10 @@ static Type number_type(Type type) {
 }
 
 static Type unary_result(Checker *checker, const Expression *unary) {
+    if (unary->token.kind == TOKEN_HASH) {
+        expect_type(checker, unary->right, TYPE_STRING, DIAG_WRONG_OPERAND, unary->token);
+        return TYPE_INT;
+    }
     Type type = unary->token.kind == TOKEN_NOT ? TYPE_BOOL
                                                : number_type(unary->right->type);
     bool valid = expect_type(checker, unary->right, type, DIAG_WRONG_OPERAND,
@@ -373,6 +387,8 @@ static Type binary_result(Checker *checker, const Expression *binary) {
     case TOKEN_GREATER:
     case TOKEN_GREATER_EQUAL:
         return expect_operands(checker, binary, number, TYPE_BOOL);
+    case TOKEN_DOT_DOT:
+        return expect_operands(checker, binary, TYPE_STRING, TYPE_STRING);
     case TOKEN_AND:
     case TOKEN_OR:
         return expect_operands(checker, binary, TYPE_BOOL, TYPE_BOOL);
@@ -398,7 +414,7 @@ static TokenKind opposite_comparison(TokenKind kind) {
     }
 }
 
-// not a == b se lit (not a) == b. Avec des nombres, l'auteur voulait sûrement nier
+// not a == b se lit (not a) == b. Quand a == b a un sens, l'auteur voulait sûrement nier
 // la comparaison : on le lui dit, plutôt que « bool attendu ».
 static Type check_comparison_after_not(Checker *checker, Expression *binary) {
     Expression *negation = binary->left;
@@ -406,14 +422,15 @@ static Type check_comparison_after_not(Checker *checker, Expression *binary) {
     Type left_type = check_value(checker, left);
     Type right_type = check_value(checker, binary->right);
 
-    bool are_numbers = left_type == TYPE_INT || left_type == TYPE_FLOAT;
-    if (left_type == right_type && are_numbers) {
-        TokenKind comparison = binary->token.kind;
+    TokenKind comparison = binary->token.kind;
+    bool is_equality = comparison == TOKEN_EQUAL_EQUAL || comparison == TOKEN_NOT_EQUAL;
+    bool comparable = left_type == TYPE_INT || left_type == TYPE_FLOAT ||
+                      (left_type == TYPE_STRING && is_equality);
+    if (left_type == right_type && comparable) {
         const char *opposite = token_kind_name(opposite_comparison(comparison));
         // Avec NaN, toute comparaison d'ordre est fausse : not (a < b) est vrai mais
         // a >= b ne l'est pas. Seuls == et ~= restent contraires pour des float.
-        if (left_type == TYPE_FLOAT && comparison != TOKEN_EQUAL_EQUAL &&
-            comparison != TOKEN_NOT_EQUAL) {
+        if (left_type == TYPE_FLOAT && !is_equality) {
             opposite = NULL;
         }
         diagnostic_report_misplaced_not(error_at(checker, negation->token), left,
@@ -457,6 +474,9 @@ static Type check_value(Checker *checker, Expression *expression) {
         break;
     case EXPRESSION_FLOAT:
         type = TYPE_FLOAT;
+        break;
+    case EXPRESSION_STRING:
+        type = TYPE_STRING;
         break;
     case EXPRESSION_BOOLEAN:
         type = TYPE_BOOL;
@@ -514,6 +534,7 @@ static void check_assign(Checker *checker, Statement *statement) {
                          TYPE_UNKNOWN);
         return;
     }
+    statement->target->is_assigned = true;
     if (statement->target->is_counter) {
         diagnostic_report_source(error_at(checker, statement->token),
                                  DIAG_COUNTER_ASSIGNED, token_text(statement->token));

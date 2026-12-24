@@ -1,0 +1,20 @@
+function main()
+  local s = "a"
+  local r1 = s .. 1
+  local r2 = 1.5 .. s
+  local r3 = s + s
+  local r4 = s < s
+  local r5 = s == 1
+  local r6 = #5
+  local r7 = -s
+  local r8: int = s
+  s = 3
+  print(string(s))
+  if s then
+  end
+  if not s == "b" then
+  end
+  if not s < s then
+  end
+  local string = 1
+end

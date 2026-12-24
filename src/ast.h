@@ -23,6 +23,7 @@ typedef enum {
     TYPE_INT,
     TYPE_FLOAT,
     TYPE_BOOL,
+    TYPE_STRING,
 } Type;
 
 // Fonctions fournies par Azur.
@@ -31,6 +32,7 @@ typedef enum {
     BUILTIN_PRINT,
     BUILTIN_INT,   // int(x) : conversion
     BUILTIN_FLOAT, // float(n) : conversion
+    BUILTIN_STRING, // string(x) : conversion
 } Builtin;
 
 // Une variable déclarée par un local ou un paramètre. Elle est rangée dans le
@@ -40,8 +42,10 @@ struct Variable {
     Token name;
     Type type;
     bool is_counter;    // Compteur d'un for : non modifiable.
+    bool is_assigned;   // Modifiée au moins une fois après sa déclaration.
     int block_depth;    // Sert seulement pendant la vérification.
-    Variable *previous; // Sert seulement pendant la vérification.
+    Variable *previous; // Variable visible déclarée juste avant, ou NULL.
+    bool is_lent;       // [codegen] Paramètre dont l'appelant garde l'objet.
     void *storage;      // [codegen] Sa case en mémoire. void * et non un type de
                         // LLVM, qui doit rester dans codegen.c.
 };
@@ -54,6 +58,7 @@ struct Variable {
 typedef enum {
     EXPRESSION_INTEGER,  // token : l'entier, sa valeur est token.int_value
     EXPRESSION_FLOAT,    // token : le nombre, sa valeur est token.float_value
+    EXPRESSION_STRING,   // token : le texte, guillemets compris
     EXPRESSION_BOOLEAN,  // token : true ou false
     EXPRESSION_VARIABLE, // token : le nom
     EXPRESSION_UNARY,    // token : l'opérateur ; right

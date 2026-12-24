@@ -1,7 +1,7 @@
 // Rôle : le code C présent dans chaque programme Azur compilé.
 // Reçoit : les appels produits par codegen.c.
-// Produit : l'affichage de print et l'arrêt sur erreur, avec le code de
-//           sortie 1.
+// Produit : l'affichage de print, les objets en mémoire et l'arrêt sur erreur,
+//           avec le code de sortie 1.
 //
 // codegen.c déclare ces fonctions à la main (declare_runtime) : leurs
 // paramètres doivent rester identiques des deux côtés.
@@ -14,6 +14,33 @@
 #include <stdlib.h>
 #include <string.h>
 
+// Un objet compté. references est le nombre d'endroits qui le possèdent. Une
+// valeur négative désigne une constante du programme, jamais comptée ni libérée.
+// destroy libère ce que l'objet contient, ou NULL s'il ne contient aucun objet.
+typedef struct Object Object;
+struct Object {
+    int64_t references;
+    void (*destroy)(Object *object);
+};
+
+// codegen.c crée des constantes de cette forme (generate_string). bytes finit par
+// un '\0', non compté dans length, pour servir aussi de texte en C.
+typedef struct {
+    Object object;
+    int64_t length;
+    char bytes[];
+} String;
+
+void azur_rt_retain(Object *object);
+void azur_rt_release(Object *object);
+String *azur_rt_string_from_int(int64_t value);
+String *azur_rt_string_from_float(double value);
+String *azur_rt_string_from_bool(bool value);
+int64_t azur_rt_string_length(const String *string);
+bool azur_rt_string_equal(const String *left, const String *right);
+String *azur_rt_concatenate(const String *left, const String *right);
+
+void azur_rt_print_string(const String *string);
 void azur_rt_print_int(int64_t value);
 void azur_rt_print_float(double value);
 void azur_rt_print_bool(bool value);
@@ -34,6 +61,7 @@ void azur_fn_main(void);
 #define STEP_MESSAGE "E0204 : le pas d'un for ne peut pas être 0"
 #define CONVERSION_MESSAGE "E0205 : ce float ne tient pas dans un int"
 #define OUTPUT_MESSAGE "azur: erreur E0203 : écriture de la sortie impossible\n"
+#define MEMORY_MESSAGE "azur: erreur E0206 : mémoire insuffisante\n"
 
 // --- Erreurs ---
 
@@ -62,6 +90,40 @@ _Noreturn void azur_rt_conversion(const char *file, int64_t line, int64_t column
     stop_with_error(file, line, column, CONVERSION_MESSAGE);
 }
 
+// --- Objets ---
+
+// Mémoire non initialisée. L'objet appartient à l'appelant.
+static Object *new_object(size_t size, void (*destroy)(Object *object)) {
+    Object *object = malloc(size);
+    if (object == NULL) {
+        fflush(stdout);
+        fputs(MEMORY_MESSAGE, stderr);
+        exit(EXIT_FAILURE);
+    }
+    object->references = 1;
+    object->destroy = destroy;
+    return object;
+}
+
+void azur_rt_retain(Object *object) {
+    if (object->references >= 0) {
+        object->references++;
+    }
+}
+
+void azur_rt_release(Object *object) {
+    if (object->references < 0) {
+        return;
+    }
+    object->references--;
+    if (object->references == 0) {
+        if (object->destroy != NULL) {
+            object->destroy(object);
+        }
+        free(object);
+    }
+}
+
 // --- Texte d'un float ---
 
 #define FLOAT_TEXT_SIZE 32
@@ -88,7 +150,62 @@ static void format_float(double value, char text[FLOAT_TEXT_SIZE]) {
     }
 }
 
+// --- Textes ---
+
+// bytes est à remplir par l'appelant, sauf le '\0' final.
+static String *new_string(size_t length) {
+    String *string = (String *)new_object(sizeof(String) + length + 1, NULL);
+    string->length = (int64_t)length;
+    string->bytes[length] = '\0';
+    return string;
+}
+
+static String *copy_text(const char *text) {
+    String *string = new_string(strlen(text));
+    memcpy(string->bytes, text, strlen(text));
+    return string;
+}
+
+String *azur_rt_string_from_int(int64_t value) {
+    char text[32];
+    snprintf(text, sizeof(text), "%" PRId64, value);
+    return copy_text(text);
+}
+
+String *azur_rt_string_from_float(double value) {
+    char text[FLOAT_TEXT_SIZE];
+    format_float(value, text);
+    return copy_text(text);
+}
+
+String *azur_rt_string_from_bool(bool value) {
+    return copy_text(value ? "true" : "false");
+}
+
+int64_t azur_rt_string_length(const String *string) {
+    return string->length;
+}
+
+bool azur_rt_string_equal(const String *left, const String *right) {
+    return left->length == right->length &&
+           memcmp(left->bytes, right->bytes, (size_t)left->length) == 0;
+}
+
+String *azur_rt_concatenate(const String *left, const String *right) {
+    size_t left_length = (size_t)left->length;
+    size_t right_length = (size_t)right->length;
+    String *result = new_string(left_length + right_length);
+    memcpy(result->bytes, left->bytes, left_length);
+    memcpy(result->bytes + left_length, right->bytes, right_length);
+    return result;
+}
+
 // --- Fonctions fournies ---
+
+void azur_rt_print_string(const String *string) {
+    fwrite(string->bytes, 1, (size_t)string->length, stdout);
+    putchar('\n');
+}
 
 void azur_rt_print_int(int64_t value) {
     printf("%" PRId64 "\n", value);

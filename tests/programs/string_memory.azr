@@ -1,0 +1,91 @@
+-- Chaque façon de sortir d'un bloc, avec des textes créés à l'exécution.
+function make(n: int): string
+  return "n" .. string(n)
+end
+
+function early_return(n: int): string
+  local a = make(n)
+  for i = 1, 10 do
+    local b = a .. make(i)
+    while true do
+      local c = b .. "!"
+      if i == n then
+        local d = c .. "?"
+        return d
+      end
+      break
+    end
+  end
+  return a
+end
+
+function no_value(n: int)
+  local a = make(n)
+  if n > 1 then
+    local b = a .. a
+    print(b)
+    return
+  end
+  print(a)
+end
+
+function identity(text: string): string
+  return text
+end
+
+-- Un paramètre remplacé ne doit rien changer chez l'appelant.
+function replace(text: string): string
+  text = text .. "+"
+  text = text .. text
+  return text
+end
+
+function replace_or_not(text: string, change: bool): int
+  if change then
+    text = "remplacé"
+  end
+  return #text
+end
+
+function main()
+  print(early_return(3))
+  print(early_return(20))
+  no_value(1)
+  no_value(2)
+
+  local a = make(7)
+  local b = a
+  a = a
+  a = identity(a)
+  print(replace(a))
+  print(a .. b)
+  print(replace_or_not(make(1), true) + replace_or_not(a, false))
+
+  -- Résultats ignorés et textes temporaires.
+  make(8)
+  identity(make(9))
+  print(#identity(make(10)))
+  print(make(1) == make(1) and make(1) ~= make(2) or make(3) == make(4))
+
+  while true do
+    local inside = make(11)
+    a = inside
+    if a == "n11" then
+      local deeper = inside .. a
+      print(deeper)
+      break
+    end
+  end
+  print(a)
+
+  -- Même nom dans un bloc intérieur.
+  if true then
+    local a = a .. "x"
+    a = a .. "y"
+    print(a)
+  end
+  for i = 1, #a do
+    a = a .. string(i)
+  end
+  print(a)
+end

@@ -323,8 +323,13 @@ Chaque version doit compiler de vrais programmes avant de passer à la suivante.
 - **`/`** : donne toujours un `float`, même avec deux `int` : `6 / 2` donne `3.0`. Diviser par zéro donne `inf`, `-inf` ou `nan`, sans erreur, comme en Lua.
 - **Conversions** : `float(n)` prend un `int`. `int(x)` prend un `float` et coupe vers zéro : `int(-3.9)` donne `-3`. S’il ne tient pas dans un `int`, le programme s’arrête avec l’erreur E0205.
 - **NaN** : toute comparaison avec NaN est fausse, sauf `~=`. `not (a < b)` n’équivaut donc pas à `a >= b` pour des `float`.
-- **`print`** : un seul argument, `int`, `float` ou `bool`. Un `float` est affiché avec assez de chiffres pour être relu sans perte, et toujours avec un point ou un exposant : `3.0`, `1e+20`.
-- **Noms réservés** : `print`, `int` et `float` ne peuvent nommer ni fonction ni variable.
+- **`print`** : un seul argument, `int`, `float`, `bool` ou `string`. Un `float` est affiché avec assez de chiffres pour être relu sans perte, et toujours avec un point ou un exposant : `3.0`, `1e+20`.
+- **`string`** : texte UTF-8 non modifiable, entre guillemets doubles, sur une seule ligne. Échappements : `\n`, `\t`, `\"` et `\\`. L’octet nul est interdit.
+- **Opérations sur les textes** : `..` colle deux `string`, `#s` donne le nombre d’octets (et non de lettres : `#"é"` vaut `2`), `==` et `~=` comparent le contenu. `<` et les autres comparaisons sont refusées.
+- **`string(x)`** : convertit un `int`, un `float` ou un `bool`, avec le même texte que `print`.
+- **Priorité de `..`** : entre les comparaisons et `+ -`, comme en Lua. **Priorité de `#`** : celle de `not`.
+- **Mémoire** : un `string` créé à l’exécution est libéré dès que plus rien ne le désigne. Ceux écrits dans le code ne sont jamais comptés.
+- **Noms réservés** : `print`, `int`, `float` et `string` ne peuvent nommer ni fonction ni variable.
 
 ### Test comparatif à la v0.2
 

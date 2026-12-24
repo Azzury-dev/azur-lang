@@ -31,6 +31,9 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_MALFORMED_NUMBER] = {"E0003", "nombre mal écrit"},
     // E0004 a servi pendant la v0 : ne pas le réutiliser.
     [DIAG_FLOAT_TOO_LARGE] = {"E0005", "nombre trop grand pour un float"},
+    [DIAG_UNTERMINATED_STRING] = {"E0006", "texte non fermé avant la fin de la ligne"},
+    [DIAG_UNKNOWN_ESCAPE] = {"E0007", "échappement inconnu (possibles : \\n \\t \\\" \\\\)"},
+    [DIAG_INVALID_CHARACTER] = {"E0008", "caractère invalide dans un texte (UTF-8 attendu)"},
     // Ceux du parser sont suivis de « avant ... » : voir finish_syntax_report.
     [DIAG_EXPECTED_SYMBOL] = {"E0010", ""}, // Le message commence par le symbole.
     [DIAG_EXPECTED_NAME] = {"E0011", "nom attendu"},

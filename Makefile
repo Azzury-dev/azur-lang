@@ -46,6 +46,7 @@ test: build/azur build/test_lexer
 	tests/run_programs.sh build/azur
 	tests/run_depth.sh build/azur
 	tests/run_build.sh build/azur
+	tests/run_leaks.sh build/azur
 
 valgrind: build/azur build/test_lexer
 	tests/run_valgrind.sh

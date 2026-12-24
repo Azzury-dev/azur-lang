@@ -17,6 +17,7 @@ typedef enum {
     TOKEN_IDENTIFIER,
     TOKEN_INTEGER,
     TOKEN_FLOAT,
+    TOKEN_STRING, // Guillemets compris. Voir decode_string.
 
     // Mots-clés
     TOKEN_AND,
@@ -44,6 +45,8 @@ typedef enum {
     TOKEN_SLASH,
     TOKEN_SLASH_SLASH,
     TOKEN_PERCENT,
+    TOKEN_DOT_DOT,
+    TOKEN_HASH,
     TOKEN_EQUAL_EQUAL,
     TOKEN_NOT_EQUAL,
     TOKEN_LESS,
@@ -93,6 +96,11 @@ size_t utf8_length(SourceText text);
 
 // Texte du jeton dans le source, pour les messages d'erreur.
 SourceText token_text(Token token);
+
+// Écrit dans output le contenu d'un TOKEN_STRING : sans guillemets, avec les
+// échappements remplacés. output doit avoir token.length octets. Renvoie la
+// longueur du contenu.
+size_t decode_string(Token token, char *output);
 
 // Nom d'un genre de jeton, pour l'affichage et les tests.
 const char *token_kind_name(TokenKind kind);

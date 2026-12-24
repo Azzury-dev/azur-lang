@@ -13,3 +13,8 @@ proche de Lua, compatible avec un futur transpileur Luau.
 | `1 / 0` | Donne `inf`, sans erreur | Comme en Lua et Luau : `/` est une opération sur des `float`. |
 | `int(n)` avec un `int`, `float(x)` avec un `float` | Erreur de compilation | Une conversion inutile cache souvent une faute. |
 | `1.` et `.5` | Refusés | Une seule façon d'écrire un nombre, et `1..2` reste lisible. |
+| `a .. b .. c` | Se lit de gauche à droite (de droite à gauche en Lua) | Le résultat est le même, et le parser reste uniforme. |
+| `<` sur des `string` | Refusé | Non demandé, et l'ordre des lettres accentuées mérite une vraie décision. |
+| `string("a")` | Erreur de compilation | Conversion inutile, comme `int(n)`. |
+| Texte sur plusieurs lignes | Refusé | Un guillemet oublié est alors signalé sur la bonne ligne. |
+| Octet nul dans un texte | Refusé | Les textes peuvent ainsi être donnés tels quels aux bibliothèques C. |

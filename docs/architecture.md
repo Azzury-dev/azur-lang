@@ -61,7 +61,7 @@ opération est entre parenthèses : `1 + 2 * 3` s'affiche `(1 + (2 * 3))`. Un
 - Deux passages : les signatures de toutes les fonctions, puis leurs corps. Une
   fonction peut donc être appelée avant sa définition. Les erreurs de signature
   sortent en premier.
-- `print`, `int` et `float` sont dans `builtin_names`, et leurs règles dans
+- `print`, `int`, `float` et `string` sont dans `builtin_names`, et leurs règles dans
   `check_builtin_call`. Le générateur les traduit dans `generate_builtin_call`.
 - Ce qui est fautif reçoit `TYPE_UNKNOWN`, que toutes les règles acceptent en
   silence. C'est ce qui évite les erreurs en cascade : une nouvelle règle doit
@@ -88,6 +88,24 @@ sur un petit programme en lisant `codegen.c`.
   runtime `azur_rt_...`. Aucun nom ne peut donc gêner ceux du C.
 - Une « erreur interne du compilateur » (E0904) est une faute de `codegen.c`, pas
   du programme Azur.
+
+## La mémoire
+
+Un `string` créé à l'exécution est un objet compté : `Object` dans `runtime.c`. Son
+compteur donne le nombre d'endroits qui le possèdent. Le code du générateur suit
+trois règles :
+
+1. Lire une variable **prête** son objet, sans toucher au compteur.
+2. Toute autre expression donne un objet **possédé** : il faut le ranger, ou
+   appeler `release_temporary` quand il ne sert plus.
+3. Pour ranger ou renvoyer une valeur, utilise `generate_owned`, qui possède
+   toujours le résultat.
+
+`release_variables` libère les variables d'un bloc. Un `return` libère toutes celles
+de la fonction, un `break` celles de la boucle. Les arguments sont prêtés pendant
+l'appel, donc un paramètre n'est pas libéré, sauf s'il est modifié dans la fonction.
+
+Les textes écrits dans le code ont un compteur négatif, et ne sont jamais libérés.
 
 ## Le runtime
 
@@ -146,6 +164,8 @@ la fonction `diagnostic_report_...` dont la forme convient.
     affiche, puis `[code N]`, son code de sortie.
   - `tests/json/NOM.azr` : vérifié avec `--json`, même format de `NOM.expected`.
 - `tests/run_depth.sh` : fabrique des programmes très profonds et vérifie E0019.
+- `tests/run_leaks.sh` : lance `tests/programs/` sous Valgrind. Toute nouvelle
+  valeur comptée a besoin d'un programme ici, avec `return` et `break`.
 - `tests/run_build.sh` : noms de fichiers difficiles, fichiers temporaires.
 
 ## Comment ajouter un mot-clé

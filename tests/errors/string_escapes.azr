@@ -1,0 +1,5 @@
+function main()
+  print("a\qb")
+  print("abc)
+  print("ok")
+end
