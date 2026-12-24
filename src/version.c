@@ -6,14 +6,15 @@
 
 bool version_parse(const char *text, int numbers[3]) {
     for (int i = 0; i < 3; i++) {
-        int digits = 0;
+        const char *start = text;
         numbers[i] = 0;
-        while (*text >= '0' && *text <= '9') {
+        // More than 8 digits could overflow an int.
+        while (*text >= '0' && *text <= '9' && text - start < 8) {
             numbers[i] = 10 * numbers[i] + (*text - '0');
-            digits++;
             text++;
         }
-        if (digits == 0 || digits > 8) { // More than 8 digits could overflow an int.
+        // 1.02.0 would become 1.2.0, which is not the name of the tag.
+        if (text == start || (*start == '0' && text - start > 1)) {
             return false;
         }
         if (i < 2) {

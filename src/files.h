@@ -27,7 +27,8 @@ char *create_unique_folder(const char *prefix);
 bool make_folder(const char *path);
 bool is_folder(const char *path); // A link does not count.
 
-// Deletes a file, or a folder with everything it contains. Links are not followed.
+// Deletes a file, or a folder with everything it contains, even read-only. Links are not
+// followed. Succeeds if there is nothing there.
 bool remove_tree(const char *path);
 
 // Copies the files and folders of from into to, which must not exist. .git and pkg are left
@@ -37,6 +38,9 @@ bool copy_tree(const char *from, const char *to);
 // Fingerprint of the names and contents of a folder: "sha256:...". NULL if something in it
 // is unreadable, or is neither a file nor a folder. The caller must free the result.
 char *hash_tree(const char *path);
+
+// Is it a file that we can replace? Not a link: what it designates would not change.
+bool is_replaceable(const char *path);
 
 // Delays Ctrl-C and the other stop requests, as long as temporary files exist.
 void set_signals_delayed(bool delayed);

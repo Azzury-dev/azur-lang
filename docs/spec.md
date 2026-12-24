@@ -455,7 +455,7 @@ v0.1 extends some of these rules to `float` and `string`: see the next section.
 
 `sort` changes the array itself, and two equal elements keep their order. `find` and `contains` compare like `==`: two tables are equal if they are the same one. `insert` and `remove` stop the program outside of the array (error E0211). A program cannot give a method of this table to an array or a dictionary.
 
-`import "std/..."` gives the rest. `std/` is reserved: it always designates the library, never a folder of the project (written `"./std/..."`). `pkg/` is reserved for packages.
+`import "std/..."` gives the rest. `std/` is reserved: it always designates the library, never a folder of the project (written `"./std/..."`), and cannot contain `..`. `pkg/` is reserved for packages.
 
 | Import | Provided |
 | --- | --- |
@@ -478,7 +478,8 @@ v0.1 extends some of these rules to `float` and `string`: see the next section.
 - **Choice of versions**: the highest one asked for, if all are compatible: same first number, and same second number before 1.0.0. Otherwise, error E0914 says who asks for what. A version that nobody asks for is never chosen, except by `azur update`.
 - **`azur.lock`**: name, address, version, commit and SHA-256 fingerprint of each package. Different files are refused, by `azur install` as by the compilation.
 - **Dependency of a dependency**: visible in `pkg/` like the others. A package from git cannot depend on a folder of the computer.
-- **Safety**: nothing is run during the installation. No file is written outside of `pkg/`, `azur.toml` and `azur.lock`. A package can only import its own files, `std/` and `pkg/`, and must declare its C libraries.
+- **Choice of the versions**: the highest version asked for by the packages kept. The order of the dependencies does not matter.
+- **Safety**: nothing is run during the installation. An installation that fails changes nothing. No file is written outside of `pkg/`, `azur.toml` and `azur.lock`. A package can only import its own files, `std/` and `pkg/`, and must declare its C libraries.
 
 ### Comparative test at v0.2
 

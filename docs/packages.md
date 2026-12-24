@@ -26,6 +26,7 @@ import "pkg/colors" as colors
 - `https://example.com/bob/colors.git@1.2.0` or `git@example.com:bob/colors@1.2.0`: any git
   repository, even a private one if `git clone` works without a question.
 - `bob/colors@main`: a branch, or a full commit. `azur update` reads the branch again.
+  Its name cannot contain spaces or accents.
 - `../colors`: a folder of your computer. It is copied: after a change, `azur update colors`.
 
 ## The files
@@ -62,6 +63,9 @@ games asks for https://github.com/bob/colors 2.0.0, but shapes asks for 1.2.0
 ```
 
 A branch or a commit is only compatible with itself.
+
+The files of a version must never change: `azur.lock` keeps the commit, even if the author
+moves the tag. The order of the dependencies in `azur.toml` changes nothing.
 
 ## Creating a package in 5 minutes
 
@@ -116,6 +120,7 @@ library with `extern "curl"`, its `azur.toml` must say it, before `[dependencies
 - Nothing of a package runs during the installation: neither script nor git hook.
 - azur only writes in `pkg/`, `azur.toml` and `azur.lock`. Links are never followed.
 - Files that do not match `azur.lock` are refused, during the installation and the compilation.
+- An installation that fails, or that you stop, leaves the project as it was.
 - A package cannot import files outside of its folder.
 
 But a package is a program: once compiled into yours, it can do everything that yours can.

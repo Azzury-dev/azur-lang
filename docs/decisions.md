@@ -170,4 +170,7 @@ So the priorities are the library and `x or value`, before the shortcuts.
 | `http://` | Refused | Anyone on the way could replace the package. |
 | Files modified in `pkg/` | Compilation refused | Otherwise the program would work on a single computer. |
 | C libraries of a package | Declared in its `azur.toml` | Whoever installs it knows what to install, and that it calls C. |
+| Choice of the versions | In rounds, until nothing changes | The order of the dependencies does not matter, and what an abandoned version asked for is forgotten. |
+| `azur update` and a version like `1.2.0` | Its commit in `azur.lock` is kept | A tag that moves is a mistake or an attack. Only branches and folders are read again. |
+| Installation | Everything is prepared aside, then renamed; undone on failure | Never a project half changed. |
 | Unknown setting in `azur.toml` | Error | It is a typing mistake. A new setting will increase `format`. |

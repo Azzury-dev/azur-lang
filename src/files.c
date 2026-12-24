@@ -75,6 +75,11 @@ char *read_file(const char *path, size_t *length) {
     return text;
 }
 
+static bool is_regular_file(const char *path) {
+    struct stat status;
+    return lstat(path, &status) == 0 && S_ISREG(status.st_mode);
+}
+
 static bool write_all(int descriptor, const char *text, size_t length) {
     FILE *stream = fdopen(descriptor, "wb");
     if (stream == NULL) {
@@ -85,14 +90,36 @@ static bool write_all(int descriptor, const char *text, size_t length) {
     return fclose(stream) == 0 && success; // A full disk may only show up here.
 }
 
+static sigset_t stop_signals(void) {
+    sigset_t signals;
+    sigemptyset(&signals);
+    sigaddset(&signals, SIGINT);
+    sigaddset(&signals, SIGTERM);
+    sigaddset(&signals, SIGHUP);
+    return signals;
+}
+
+// Permissions of a new file, according to the settings of the user.
+static mode_t default_mode(void) {
+    mode_t mask = umask(0); // The only way to read it is to change it.
+    umask(mask);
+    return 0666 & ~mask;
+}
+
+bool is_replaceable(const char *path) {
+    return is_regular_file(path) && access(path, W_OK) == 0;
+}
+
 // path must not be a link: the link would be replaced, not the file it designates.
 bool replace_file(const char *path, const char *text, size_t length) {
-    struct stat status = {.st_mode = 0644}; // For a new file.
+    struct stat status = {.st_mode = default_mode()};
     if (stat(path, &status) == 0 && access(path, W_OK) != 0) {
         return false;
     }
     char *temporary = format_text("%s-XXXXXX", path);
-    set_signals_delayed(true);
+    sigset_t signals = stop_signals();
+    sigset_t previous; // The caller may already delay them: that must not end here.
+    sigprocmask(SIG_BLOCK, &signals, &previous);
     int descriptor = mkstemp(temporary);
     bool success = false;
     if (descriptor >= 0) {
@@ -103,7 +130,7 @@ bool replace_file(const char *path, const char *text, size_t length) {
             unlink(temporary);
         }
     }
-    set_signals_delayed(false);
+    sigprocmask(SIG_SETMASK, &previous, NULL);
     free(temporary);
     return success;
 }
@@ -126,11 +153,6 @@ bool make_folder(const char *path) {
 bool is_folder(const char *path) {
     struct stat status;
     return lstat(path, &status) == 0 && S_ISDIR(status.st_mode);
-}
-
-static bool is_regular_file(const char *path) {
-    struct stat status;
-    return lstat(path, &status) == 0 && S_ISREG(status.st_mode);
 }
 
 static int is_not_dots(const struct dirent *entry) {
@@ -163,17 +185,28 @@ static bool for_each_in(const char *folder, Action *act, void *context) {
     return success;
 }
 
-static bool remove_element(const char *path, const char *name, void *context) {
-    (void)name;
-    (void)context;
-    return remove_tree(path);
+// name starts from the open folder parent: a whole path could exceed the limit of Linux.
+static bool remove_at(int parent, const char *name) {
+    if (unlinkat(parent, name, 0) == 0 || errno == ENOENT) {
+        return true;
+    }
+    fchmodat(parent, name, 0700, 0); // To be able to empty a read-only folder.
+    int descriptor = openat(parent, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    DIR *folder = descriptor >= 0 ? fdopendir(descriptor) : NULL;
+    if (folder == NULL) {
+        return false;
+    }
+    bool success = true;
+    const struct dirent *entry;
+    while ((entry = readdir(folder)) != NULL) {
+        success = (!is_not_dots(entry) || remove_at(descriptor, entry->d_name)) && success;
+    }
+    closedir(folder);
+    return success && unlinkat(parent, name, AT_REMOVEDIR) == 0;
 }
 
 bool remove_tree(const char *path) {
-    if (is_folder(path)) {
-        return for_each_in(path, remove_element, NULL) && rmdir(path) == 0;
-    }
-    return unlink(path) == 0 || errno == ENOENT;
+    return remove_at(AT_FDCWD, path);
 }
 
 static bool copy_element(const char *path, const char *name, void *context) {
@@ -205,7 +238,7 @@ typedef struct {
     size_t root_length; // Where the path inside the hashed folder starts.
 } TreeHash;
 
-// The length of the content separates it from what follows: two different folders cannot
+// The lengths separate the name, the content and what follows: two different folders cannot
 // give the same bytes.
 static bool hash_element(const char *path, const char *name, void *context) {
     (void)name;
@@ -218,7 +251,8 @@ static bool hash_element(const char *path, const char *name, void *context) {
     if (text == NULL) {
         return false;
     }
-    char *header = format_text("%s\n%zu\n", path + hash->root_length, length);
+    const char *inner_path = path + hash->root_length;
+    char *header = format_text("%zu %s %zu ", strlen(inner_path), inner_path, length);
     sha256_add(&hash->sha, header, strlen(header));
     sha256_add(&hash->sha, text, length);
     free(header);
@@ -240,11 +274,7 @@ char *hash_tree(const char *path) {
 // --- Other programs ---
 
 void set_signals_delayed(bool delayed) {
-    sigset_t signals;
-    sigemptyset(&signals);
-    sigaddset(&signals, SIGINT);
-    sigaddset(&signals, SIGTERM);
-    sigaddset(&signals, SIGHUP);
+    sigset_t signals = stop_signals();
     sigprocmask(delayed ? SIG_BLOCK : SIG_UNBLOCK, &signals, NULL);
 }
 

@@ -55,19 +55,20 @@ struct LockedPackage {
 // never leave the folder pkg/.
 bool project_is_name(const char *name);
 
-// Reads folder/azur.toml. Returns false after reporting an error. The caller must call
-// project_free in every case.
-bool project_read(const char *folder, Project *project);
+// Reads folder/azur.toml. shown is what the errors print in place of folder. Returns false
+// after reporting an error. The caller must call project_free in every case.
+bool project_read(const char *folder, const char *shown, Project *project);
 void project_free(Project *project);
 
-// Writes name = "text" in the [dependencies] of folder/azur.toml, or removes the line if text
-// is NULL. The rest of the file, comments included, does not change. Returns false after
-// reporting an error.
-bool project_set_dependency(const char *folder, const char *name, const char *text);
+// Text of folder/azur.toml with these [dependencies] in place of its own. The rest, comments
+// included, does not change. Returns NULL if the file is unreadable. The caller must free the
+// result.
+char *project_replace_dependencies(const char *folder, const Dependency *dependencies);
 
-// An absent file gives an empty list. Same rules as project_read.
+// An absent file gives an empty list. The caller must call lock_free in every case.
 bool lock_read(const char *folder, LockedPackage **packages);
-bool lock_write(const char *folder, const LockedPackage *packages);
+// Text of the file azur.lock. The caller must free it.
+char *lock_text(const LockedPackage *packages);
 const LockedPackage *lock_find(const LockedPackage *packages, const char *name);
 void lock_free(LockedPackage *packages);
 

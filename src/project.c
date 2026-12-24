@@ -223,13 +223,17 @@ static bool check_format(const char *path, const Setting *first) {
     return true;
 }
 
-static bool read_settings(const char *path, Setting **settings) {
-    char *text = read_file(path, NULL);
+// shown is what the errors print in place of path.
+static bool read_settings(const char *path, const char *shown, Setting **settings) {
+    size_t length;
+    char *text = read_file(path, &length);
     if (text == NULL) {
-        diagnostic_report_tool(DIAG_CANNOT_READ_FILE, path);
+        diagnostic_report_tool(DIAG_CANNOT_READ_FILE, shown);
         return false;
     }
-    bool success = parse_settings(path, text, settings) && check_format(path, *settings);
+    bool success = strlen(text) == length || fail_at(shown, 1, "this is not a text file");
+    success = success && parse_settings(shown, text, settings) &&
+              check_format(shown, *settings);
     free(text);
     return success;
 }
@@ -288,8 +292,10 @@ static bool use_setting(const char *path, Project *project, const Setting *setti
                  {"version", &project->version},
                  {"azur", &project->azur}};
     for (size_t i = 0; i < sizeof(texts) / sizeof(texts[0]); i++) {
-        if (setting->section[0] == '\0' && strcmp(setting->name, texts[i].name) == 0 &&
-            setting->kind == SETTING_TEXT) {
+        if (setting->section[0] == '\0' && strcmp(setting->name, texts[i].name) == 0) {
+            if (setting->kind != SETTING_TEXT) {
+                return fail_at(path, setting->line, "expected a text between double quotes");
+            }
             *texts[i].place = strdup(setting->value);
             return true;
         }
@@ -325,17 +331,19 @@ static bool check_project(const char *path, const Project *project) {
     return true;
 }
 
-bool project_read(const char *folder, Project *project) {
+bool project_read(const char *folder, const char *shown, Project *project) {
     memset(project, 0, sizeof(*project));
     char *path = format_text("%s/%s", folder, PROJECT_FILE);
+    char *shown_path = format_text("%s/%s", shown, PROJECT_FILE);
     Setting *settings = NULL;
-    bool success = read_settings(path, &settings);
+    bool success = read_settings(path, shown_path, &settings);
     const Setting *setting = settings != NULL ? settings->next : NULL; // Without format.
     for (; success && setting != NULL; setting = setting->next) {
-        success = use_setting(path, project, setting);
+        success = use_setting(shown_path, project, setting);
     }
-    success = success && check_project(path, project);
+    success = success && check_project(shown_path, project);
     free_settings(settings);
+    free(shown_path);
     free(path);
     return success;
 }
@@ -359,20 +367,12 @@ void project_free(Project *project) {
     free(project->azur);
 }
 
-// --- Changing a dependency ---
+// --- Changing the dependencies ---
 
-// Does this line give a value to name?
-static bool defines(const char *line, const char *name) {
+// The name defined by this line of [dependencies], or NULL. The caller must free it.
+static char *defined_name(const char *line) {
     Reader reader = {.next = line};
-    char *found = read_name(&reader);
-    bool result = found != NULL && strcmp(found, name) == 0;
-    free(found);
-    return result;
-}
-
-static bool is_dependencies_line(const char *line) {
-    Reader reader = {.next = line};
-    return match(&reader, '[') && defines(reader.next, "dependencies");
+    return read_name(&reader);
 }
 
 static bool is_section_line(const char *line) {
@@ -380,11 +380,47 @@ static bool is_section_line(const char *line) {
     return match(&reader, '[');
 }
 
-// Copies text into output with the new dependency, just under [dependencies].
-static void copy_with_dependency(char *text, FILE *output, const char *name,
-                                 const char *value) {
+static bool is_dependencies_line(const char *line) {
+    Reader reader = {.next = line};
+    char *name = match(&reader, '[') ? read_name(&reader) : NULL;
+    bool result = name != NULL && strcmp(name, "dependencies") == 0;
+    free(name);
+    return result;
+}
+
+// Copies a line name = "text" # comment with its new text, or drops it if the dependency no
+// longer exists. The file has already been read: its lines are well written.
+static void copy_dependency(FILE *output, const char *line, const char *name,
+                            const Dependency *dependencies) {
+    while (dependencies != NULL && strcmp(dependencies->name, name) != 0) {
+        dependencies = dependencies->next;
+    }
+    if (dependencies == NULL) {
+        return;
+    }
+    const char *start = strchr(line, '"') + 1;
+    const char *end = strchr(start, '"');
+    fprintf(output, "%.*s%s%s\n", (int)(start - line), line, dependencies->text, end);
+}
+
+static void write_new_dependencies(FILE *output, const Dependency *dependency,
+                                   const Dependency *old) {
+    for (; dependency != NULL; dependency = dependency->next) {
+        const Dependency *same = old;
+        while (same != NULL && strcmp(same->name, dependency->name) != 0) {
+            same = same->next;
+        }
+        if (same == NULL) {
+            fprintf(output, "%s = \"%s\"\n", dependency->name, dependency->text);
+        }
+    }
+}
+
+// The new dependencies go just under [dependencies], the others stay where they are.
+static void copy_with_dependencies(char *text, FILE *output, const Dependency *dependencies,
+                                   const Dependency *old) {
     bool in_dependencies = false;
-    bool is_written = value == NULL;
+    bool has_section = false;
     char *line = text;
     while (*line != '\0') {
         char *end = strchrnul(line, '\n');
@@ -392,39 +428,40 @@ static void copy_with_dependency(char *text, FILE *output, const char *name,
         *end = '\0';
         bool is_section = is_section_line(line);
         in_dependencies = is_section ? is_dependencies_line(line) : in_dependencies;
-        if (is_section || !in_dependencies || !defines(line, name)) {
+        char *name = in_dependencies && !is_section ? defined_name(line) : NULL;
+        if (name != NULL) {
+            copy_dependency(output, line, name, dependencies);
+        } else {
             fprintf(output, "%s\n", line);
         }
-        if (in_dependencies && !is_written) {
-            fprintf(output, "%s = \"%s\"\n", name, value);
-            is_written = true;
+        free(name);
+        if (is_section && in_dependencies && !has_section) {
+            write_new_dependencies(output, dependencies, old);
+            has_section = true;
         }
         line = next;
     }
-    if (!is_written) {
-        fprintf(output, "\n[dependencies]\n%s = \"%s\"\n", name, value);
+    if (!has_section && dependencies != NULL) {
+        fputs("\n[dependencies]\n", output);
+        write_new_dependencies(output, dependencies, old);
     }
 }
 
-bool project_set_dependency(const char *folder, const char *name, const char *text) {
+char *project_replace_dependencies(const char *folder, const Dependency *dependencies) {
+    Project old;
     char *path = format_text("%s/%s", folder, PROJECT_FILE);
-    char *old = read_file(path, NULL);
-    bool success = false;
-    if (old != NULL) {
-        char *new = NULL;
+    char *text = project_read(folder, folder, &old) ? read_file(path, NULL) : NULL;
+    char *new_text = NULL;
+    if (text != NULL) {
         size_t length = 0;
-        FILE *output = open_memstream(&new, &length);
-        copy_with_dependency(old, output, name, text);
+        FILE *output = open_memstream(&new_text, &length);
+        copy_with_dependencies(text, output, dependencies, old.dependencies);
         fclose(output);
-        success = replace_file(path, new, length);
-        free(new);
     }
-    if (!success) {
-        diagnostic_report_tool(DIAG_CANNOT_WRITE_FILE, path);
-    }
-    free(old);
+    project_free(&old);
+    free(text);
     free(path);
-    return success;
+    return new_text;
 }
 
 // --- azur.lock ---
@@ -476,7 +513,7 @@ bool lock_read(const char *folder, LockedPackage **packages) {
         return true;
     }
     Setting *settings = NULL;
-    bool success = read_settings(path, &settings);
+    bool success = read_settings(path, path, &settings);
     const Setting *setting = settings != NULL ? settings->next : NULL; // Without format.
     for (; success && setting != NULL; setting = setting->next) {
         success = use_locked_setting(path, packages, setting);
@@ -490,8 +527,7 @@ bool lock_read(const char *folder, LockedPackage **packages) {
     return success;
 }
 
-bool lock_write(const char *folder, const LockedPackage *packages) {
-    char *path = format_text("%s/%s", folder, LOCK_FILE);
+char *lock_text(const LockedPackage *packages) {
     char *text = NULL;
     size_t length = 0;
     FILE *output = open_memstream(&text, &length);
@@ -504,13 +540,7 @@ bool lock_write(const char *folder, const LockedPackage *packages) {
                 package->hash);
     }
     fclose(output);
-    bool success = replace_file(path, text, length);
-    if (!success) {
-        diagnostic_report_tool(DIAG_CANNOT_WRITE_FILE, path);
-    }
-    free(text);
-    free(path);
-    return success;
+    return text;
 }
 
 const LockedPackage *lock_find(const LockedPackage *packages, const char *name) {

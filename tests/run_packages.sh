@@ -257,7 +257,7 @@ sed -i '1i extern "curl" function curl_version(): c_string' ../evil_library/evil
 "$compiler" add ../evil_library >/dev/null
 refuse "hidden C library" E0182 "$compiler" check main.azr
 echo 'c_libraries = ["ssl", "curl"]' >>../evil_library/azur.toml
-expect "declared C library" "$("$compiler" update evil | tail -n 1)" \
+expect "declared C library" "$("$compiler" update evil | grep "^evil")" \
     "evil 1.0.0, which needs these C libraries: curl ssl"
 "$compiler" check main.azr || fail "declared C library"
 "$compiler" remove evil >/dev/null
@@ -288,6 +288,189 @@ cd ../fifth || exit 1
 printf '[dependencies]\nhelper = "../helper"\n' >>../evil_git/azur.toml
 git -C ../evil_git commit -q -a -m local && git -C ../evil_git tag v1.1.0
 refuse "local dependency of a git package" E0911 "$compiler" add ../evil_git@1.1.0
+
+# "std/" must not open a door out of the package, nor hide a C library.
+evil library_path
+printf 'extern "curl" function curl_version(): c_string\n' >../evil_library_path/hidden.azr
+sed -i '1i import "std/../../../../../../../../../proc/self/cwd/pkg/evil/hidden" as h' \
+    ../evil_library_path/evil.azr
+"$compiler" add ../evil_library_path >/dev/null
+echo 'import "pkg/evil" as evil function main() end' >main.azr
+refuse "std/.. in a package" E0156 "$compiler" check main.azr
+
+# --- The choice of versions does not depend on the order ---
+
+# resolve NAME LINES PACKAGE...: installs these dependencies, then prints the versions.
+resolve() {
+    rm -rf "$directory/order"
+    new_project order
+    printf 'format = 1\nname = "order"\nversion = "1.0.0"\n[dependencies]\n%b' "$1" >azur.toml
+    shift
+    "$compiler" install >/dev/null || fail "resolve $*"
+    show "$@"
+}
+publish paint 1.0.0
+publish paint 1.1.0
+publish paint 1.5.0
+publish paint 2.0.0
+# A cycle that asks for a higher version of a package being followed.
+publish left 1.0.0 'right = "bob/right@1.0.0"'
+publish left 1.1.0 'right = "bob/right@1.0.0"'
+publish right 1.0.0 'left = "bob/left@1.1.0"
+paint = "bob/paint@1.0.0"'
+expect "cycle" "$(resolve 'left = "bob/left@1.0.0"\n' left right paint)" \
+    "left 1.1.0;right 1.0.0;paint 1.0.0;"
+publish itself 1.1.0
+publish itself 1.0.0 'itself = "bob/itself@1.1.0"'
+expect "package that asks for itself" "$(resolve 'itself = "bob/itself@1.0.0"\n' itself)" \
+    "itself 1.1.0;"
+publish up 1.0.0 'down = "bob/down@1.0.0"'
+publish up 1.1.0
+publish down 1.0.0 'up = "bob/up@1.1.0"'
+expect "higher version that drops who asked for it" "$(resolve 'up = "bob/up@1.0.0"\n' up)" \
+    "up 1.1.0;"
+# What the abandoned version 1.0.0 asked for does not count: neither conflict nor paint 1.5.0.
+publish brush 1.0.0 'paint = "bob/paint@1.5.0"'
+publish brush 1.1.0 'paint = "bob/paint@1.0.0"'
+publish artist 1.0.0 'brush = "bob/brush@1.1.0"'
+publish pen 1.0.0 'paint = "bob/paint@1.0.0"'
+publish pen 1.1.0 'paint = "bob/paint@2.0.0"'
+publish writer 1.0.0 'pen = "bob/pen@1.1.0"'
+for name in "brush artist" "pen writer"; do
+    first=${name% *} second=${name#* }
+    one="$first = \"bob/$first@1.0.0\"\n"
+    two="$second = \"bob/$second@1.0.0\"\n"
+    paint=1.0.0
+    [ "$first" = pen ] && paint=2.0.0
+    expect "$name" "$(resolve "$one$two" "$first" paint)" "$first 1.1.0;paint $paint;"
+    expect "$second before $first" "$(resolve "$two$one" "$first" paint)" \
+        "$first 1.1.0;paint $paint;"
+done
+
+# --- A failure changes nothing ---
+
+new_project failure
+for name in one two; do
+    mkdir "../$name"
+    printf 'format = 1\nname = "%s"\nversion = "1.0.0"\n' "$name" >"../$name/azur.toml"
+    printf 'export function version(): string return "old" end\n' >"../$name/$name.azr"
+    "$compiler" add "../$name" >/dev/null || fail "add $name"
+done
+sed -i 's/old/new/' ../one/one.azr ../two/two.azr
+rm -rf ../copy && cp -r . ../copy
+
+# unchanged NAME: the project must be as before, and nothing announced as installed.
+unchanged() {
+    diff -r . ../copy >/dev/null || fail "$1: the project changed"
+    case $output in
+    *"1.0.0"*) fail "$1: success printed: $output" ;;
+    esac
+}
+for path in pkg/one pkg/two; do
+    chmod 555 "$path"
+    refuse "read-only $path" E0905 "$compiler" update
+    chmod 755 "$path"
+    unchanged "read-only $path"
+done
+for path in azur.lock azur.toml; do
+    chmod 444 "$path"
+    refuse "read-only $path" E0905 "$compiler" update
+    chmod 644 "$path"
+    unchanged "read-only $path"
+done
+mv pkg/two ../kept && ln -s /nonexistent pkg/two
+refuse "link in place of a package" E0916 "$compiler" update
+rm pkg/two && mv ../kept pkg/two
+unchanged "link in place of a package"
+
+# A git that is slow and gets a stop request: everything is installed, or nothing.
+mkdir ../slow
+printf '#!/bin/sh\ncase "$*" in *" fetch "*) sleep 1 ;; esac\nexec %s "$@"\n' "$(command -v git)" \
+    >../slow/git
+chmod +x ../slow/git
+PATH="$directory/slow:$PATH" "$compiler" add bob/paint@1.0.0 >/dev/null 2>&1 &
+sleep 0.5
+kill -TERM $!
+wait $!
+if [ -d pkg/paint ]; then
+    grep -q paint azur.toml && grep -q paint azur.lock || fail "stopped: half installed"
+else
+    unchanged "stopped"
+fi
+
+# --- Update, more cases ---
+
+"$compiler" add ../tools >/dev/null
+sed -i 's/"one"/"two"/' ../helper/helper.azr
+"$compiler" update helper >/dev/null || fail "update a dependency of a dependency"
+expect "update a dependency of a dependency" "$(show tools)" "two+changed;"
+sed -i 's/"two"/"three"/' ../helper/helper.azr
+"$compiler" update >/dev/null || fail "update everything"
+expect "update everything" "$(show tools)" "three+changed;"
+
+new_project comments
+cat >azur.toml <<'END'
+format = 1
+name = "comments"
+version = "1.0.0"
+[dependencies]
+# drawing
+brush = "bob/brush@1.0.0" # see issue 3
+# sound
+one = "../one"
+END
+sed 's/brush@1.0.0/brush@1.1.0/' azur.toml >../wanted.toml
+"$compiler" update >/dev/null || fail "update with comments"
+cmp -s azur.toml ../wanted.toml || fail "update: order or comments changed"
+# The files of a version never change: a tag that moved is not followed.
+git -C ../github/bob/brush tag -f v1.1.0 v1.0.0 >/dev/null
+cp azur.lock ../lock
+"$compiler" update >/dev/null || fail "update after a moved tag"
+cmp -s azur.lock ../lock || fail "update followed a tag that moved"
+
+# --- Names, versions and configuration ---
+
+new_project details
+"$compiler" add bob/colors@v1.0.0 >/dev/null || fail "version with v"
+expect "version with v" "$(grep '^version' azur.lock)" 'version = "1.0.0"'
+printf 'colours = "bob/colors@1.0.0"\n' >>azur.toml
+refuse "two names for a package" E0915 "$compiler" install
+sed -i '/colours/d' azur.toml
+git -C ../github/bob/colors tag v99999999999.0.0
+git -C ../github/bob/colors tag v2024.01.15
+"$compiler" add bob/colors >/dev/null || fail "unusual tags"
+expect "unusual tags" "$(grep '^version' azur.lock)" 'version = "2.0.0"'
+publish my-lib 1.0.0
+expect "suggested import" "$("$compiler" add bob/my-lib | tail -n 1)" \
+    'In the program: import "pkg/my-lib" as my_lib'
+mkdir -p "$HOME/.config/git"
+echo '* text eol=crlf' >"$HOME/.config/git/attributes"
+rm -rf pkg
+GIT_OBJECT_DIRECTORY="$directory/stolen" "$compiler" install >/dev/null ||
+    fail "configuration of the user"
+[ ! -e "$directory/stolen" ] || fail "files written in GIT_OBJECT_DIRECTORY"
+rm "$HOME/.config/git/attributes"
+git config --global init.defaultObjectFormat sha256
+rm -rf pkg
+"$compiler" install >/dev/null || fail "sha256 by default"
+git config --global --unset init.defaultObjectFormat
+git clone -q --bare ../github/bob/paint ../paint.git
+"$compiler" add ../paint.git@1.0.0 >/dev/null || fail "bare local repository"
+printf 'format = 1\nname = "a"\nversion = "1"\n\0hidden' >azur.toml
+refuse "zero byte in azur.toml" E0909 "$compiler" install
+printf 'format = 1\nname = "a"\nversion = "1"\n' >azur.toml
+refuse "password in an address" E0911 "$compiler" add "https://bob:secret@example.com/a@1.0.0"
+mkdir -p ../empty/pkg && cd ../empty && refuse "no project" E0910 "$compiler" install
+[ -d pkg ] || fail "a folder of the user was deleted"
+
+# Two different folders, one of whose names imitates the separators of the fingerprint.
+new_project fingerprint
+"$compiler" add ../one >/dev/null
+content=$(cat pkg/one/one.azr)
+rm pkg/one/one.azr
+mv pkg/one/azur.toml "pkg/one/azur.toml
+$content"
+refuse "imitated fingerprint" E0916 "$compiler" install
 
 expect "no temporary folder" "$(find "$directory" -name '.new*')" ""
 

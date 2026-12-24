@@ -52,7 +52,7 @@ static char *find_project_folder(const char *main_path) {
 // Is the program made for this version of azur?
 static bool check_project(const char *folder) {
     Project project;
-    bool success = project_read(folder, &project);
+    bool success = project_read(folder, folder, &project);
     project_free(&project);
     return success;
 }
@@ -138,6 +138,11 @@ static bool locate_import(SourcePosition position, const Program *program,
     decode_string(import->path, text);
     bool success = true;
     if (starts_with(text, LIBRARY_PREFIX)) {
+        if (strstr(text, "..") != NULL) { // Everything is allowed to a file of the library.
+            diagnostic_report_source(position, DIAG_IMPORT_NOT_FOUND,
+                                     token_text(import->path));
+            success = false;
+        }
         location->is_library = true;
         location->path = format_text("%s%s.azr", program->library, text);
     } else if (starts_with(text, PACKAGE_PREFIX)) {
@@ -203,7 +208,7 @@ static bool declares_library(const Project *project, Token library) {
 static bool check_libraries(Diagnostics *diagnostics, const Module *module) {
     Project project = {0};
     bool success = module->package_folder == NULL ||
-                   project_read(module->package_folder, &project);
+                   project_read(module->package_folder, module->package_folder, &project);
     for (const Function *function = module->functions;
          success && module->package_folder != NULL && function != NULL;
          function = function->next) {

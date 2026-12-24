@@ -16,6 +16,7 @@ this file. `git log` gives the detail of what is done.
 - v0.3 (tag `v0.3`): `error`, `pcall`, contracts, `--release`, modules.
 - v0.4 (tag `v0.4`): dictionaries, `pairs`, `ipairs`, `weak`, `any`, `type(x)`, `azur fmt`.
 - v0.5 (tag `v0.5`): project in English, functions as values, library, shorthands.
+- v0.6 (tag `v0.6`): packages.
 
 ## Summary of v0.5
 
@@ -31,10 +32,24 @@ this file. `git log` gives the detail of what is done.
    changed by a closure, and a parameter changed by a contract.
 10. No slowdown measured on the five programs of `benchmarks/`.
 
+## Summary of v0.6
+
+1. `azur init`, `add`, `remove`, `install` and `update`. Guide: `docs/packages.md`.
+2. A package comes from `user/repo`, a git address or a folder, with `@version`.
+3. `azur.toml` describes the project, `azur.lock` notes the commit and a fingerprint.
+4. `import "pkg/colors" as colors`. `std/` and `pkg/` are reserved.
+5. One version per package, the highest asked for. A conflict says who asks for what.
+6. Nothing runs during the installation, and nothing is written elsewhere. Files that differ
+   from `azur.lock` are refused, a package cannot leave its folder nor hide a C library.
+7. After `azur install`, everything compiles offline.
+8. `source.c` is the only file that knows where packages come from.
+9. The review found a crash with a cycle of packages, a way out through `std/..` and projects
+   left half changed. The choice of versions and the installation were rewritten.
+10. No slowdown measured on the five programs of `benchmarks/`.
+
 ## In progress
 
-v0.6. Done: `azur init`, `add`, `remove`, `install`, `update`, `import "pkg/..."`,
-`docs/packages.md`. Next: review, then tag.
+v0.7: network and coroutines.
 
 ## To do
 

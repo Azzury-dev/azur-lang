@@ -3,10 +3,13 @@
 // Produces: the folder pkg/, with one folder per package, and azur.lock up to date.
 //
 // add, remove, install and update do the same thing with a different list of dependencies:
-// 1. require follows the dependencies, then theirs, and gets each package in a temporary
-//    folder, pkg/.new-XXXXXX. A package has a single version: the highest one asked for.
-// 2. install_all puts them in their place, all at once, and writes azur.lock.
-// An error in step 1 therefore changes nothing.
+// 1. resolve chooses the versions, in rounds. A round follows the dependencies of the project,
+//    then those of the packages found, with the versions chosen by the previous round. It
+//    gives the highest version asked for each address. When a round changes nothing, the
+//    choice is final. The order of the dependencies therefore does not matter.
+// 2. install puts the packages in their place, then the two files, by renaming. If a step
+//    fails, it undoes the previous ones.
+// Everything is prepared in a temporary folder, pkg/.new-XXXXXX, deleted at the end.
 
 // Makes strdup and getcwd visible.
 #define _POSIX_C_SOURCE 200809L
@@ -25,31 +28,56 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #define THIS_PROJECT "this project"
 // Each package can ask for others: without a limit, a hostile one would never stop.
 #define MAX_PACKAGES 200
+// See keep_choices.
+#define FREE_ROUNDS 50
 
+// A package whose files we have. It stays until the end, even if another version is chosen.
 typedef struct Package Package;
 struct Package {
     Source source;
     Project project; // What its azur.toml says.
     char *commit;
     char *hash;
-    char *asked_by; // Who wants this version, for the errors.
-    char *folder;   // pkg/NAME if it is already installed, otherwise in the temporary folder.
+    char *folder; // pkg/NAME if it is already installed, otherwise in the temporary folder.
     bool is_new;
-    bool is_needed; // Reached from the project, once all the versions are chosen.
+    bool is_needed;  // Reached by the current round.
+    bool is_visited; // Its dependencies were followed by the current round.
     Package *next;
+};
+
+// The version asked for an address, and by whom.
+typedef struct Choice Choice;
+struct Choice {
+    char *address;
+    char *version;
+    char *asked_by;
+    Choice *next;
+};
+
+// A file or folder that was renamed, to be able to undo it.
+typedef struct Move Move;
+struct Move {
+    char *from;
+    char *to;
+    Move *next;
 };
 
 typedef struct {
     Project project;
     LockedPackage *locked;
-    char *temporary; // NULL as long as nothing was downloaded.
+    char *temporary; // NULL as long as it is not needed.
     int count;       // Number of packages obtained.
     Package *packages;
+    Choice *choices; // Those of the previous round.
+    Choice *asked;   // Those of the current round.
+    char *conflict;  // Two incompatible versions asked by the current round, or NULL.
+    Move *moves;     // The most recent first.
 } Resolution;
 
 static bool fail(DiagnosticKind kind, char *detail) {
@@ -60,21 +88,17 @@ static bool fail(DiagnosticKind kind, char *detail) {
 
 // --- Obtaining a package ---
 
-static void clear_package(Package *package) {
-    source_free(&package->source);
-    project_free(&package->project);
-    free(package->commit);
-    free(package->hash);
-    free(package->asked_by);
-    free(package->folder);
-}
-
-static Package *find_package(const Resolution *resolution, const char *address) {
-    Package *package = resolution->packages;
-    while (package != NULL && strcmp(package->source.address, address) != 0) {
-        package = package->next;
+static void free_packages(Package *package) {
+    while (package != NULL) {
+        Package *next = package->next;
+        source_free(&package->source);
+        project_free(&package->project);
+        free(package->commit);
+        free(package->hash);
+        free(package->folder);
+        free(package);
+        package = next;
     }
-    return package;
 }
 
 // What azur.lock says of this source, unless its version changed.
@@ -138,34 +162,16 @@ static bool download(Resolution *resolution, Package *package, const LockedPacka
     }
     if (locked != NULL && strcmp(package->hash, locked->hash) != 0) {
         return fail(DIAG_PACKAGE_CHANGED,
-                    format_text("%s %s has other files than before (azur update %s accepts "
-                                "them)", package->source.address, package->source.version,
-                                locked->name));
-    }
-    return true;
-}
-
-// Two packages would need the same folder.
-static bool check_name(const Resolution *resolution, const Package *package,
-                       const char *wanted) {
-    const char *name = package->project.name;
-    if (wanted != NULL && strcmp(name, wanted) != 0) {
-        return fail(DIAG_PACKAGE_NAME,
-                    format_text("%s is called \"%s\" in its azur.toml, not \"%s\"",
-                                package->source.address, name, wanted));
-    }
-    for (const Package *other = resolution->packages; other != NULL; other = other->next) {
-        if (other != package && strcmp(other->project.name, name) == 0) {
-            return fail(DIAG_PACKAGE_NAME, format_text("%s and %s are both called \"%s\"",
-                                                       other->source.address,
-                                                       package->source.address, name));
-        }
+                    format_text("%s %s has other files than before (to accept them, remove "
+                                "[%s] from azur.lock)", package->source.address,
+                                package->source.version, locked->name));
     }
     return true;
 }
 
 // Fills package, which only has its source.
-static bool obtain(Resolution *resolution, Package *package, const char *wanted) {
+static bool obtain(Resolution *resolution, Package *package) {
+    const char *address = package->source.address;
     const LockedPackage *locked = find_locked(resolution, &package->source);
     resolution->count++;
     if (resolution->count > MAX_PACKAGES) {
@@ -174,26 +180,95 @@ static bool obtain(Resolution *resolution, Package *package, const char *wanted)
     if (locked != NULL && !use_installed(package, locked)) {
         return false;
     }
-    return (package->folder != NULL || download(resolution, package, locked)) &&
-           project_read(package->folder, &package->project) &&
-           check_name(resolution, package, wanted);
+    if (package->folder == NULL && !download(resolution, package, locked)) {
+        return false;
+    }
+    char *file = format_text("%s/%s", package->folder, PROJECT_FILE);
+    bool is_package = access(file, F_OK) == 0;
+    free(file);
+    if (!is_package) {
+        return fail(DIAG_CANNOT_FETCH,
+                    format_text("%s has no " PROJECT_FILE ", it is not a package", address));
+    }
+    return project_read(package->folder, address, &package->project);
 }
 
-// --- Following the dependencies ---
-
-typedef enum { KEEP_VERSION, TAKE_NEWER, CONFLICT } Choice;
-
-static Choice choose_version(const char *current, const char *asked) {
-    int left[3];
-    int right[3];
-    if (strcmp(current, asked) == 0) {
-        return KEEP_VERSION;
+// The package at this address, with this version. Returns NULL after reporting an error.
+static Package *find_or_obtain(Resolution *resolution, const Source *source,
+                               const char *version) {
+    Package **place = &resolution->packages;
+    for (; *place != NULL; place = &(*place)->next) {
+        if (strcmp((*place)->source.address, source->address) == 0 &&
+            strcmp((*place)->source.version, version) == 0) {
+            return *place;
+        }
     }
-    if (!version_parse(current, left) || !version_parse(asked, right) ||
-        !version_is_compatible(left, right)) {
-        return CONFLICT;
+    // At the end: the errors then follow the order of azur.toml.
+    Package *package = allocate(sizeof(Package));
+    package->source = (Source){strdup(source->address), strdup(version), source->is_folder};
+    *place = package;
+    return obtain(resolution, package) ? package : NULL;
+}
+
+// --- Choosing the versions ---
+
+static void free_choices(Choice *choice) {
+    while (choice != NULL) {
+        Choice *next = choice->next;
+        free(choice->address);
+        free(choice->version);
+        free(choice->asked_by);
+        free(choice);
+        choice = next;
     }
-    return version_compare(right, left) > 0 ? TAKE_NEWER : KEEP_VERSION;
+}
+
+static Choice *find_choice(Choice *choice, const char *address) {
+    while (choice != NULL && strcmp(choice->address, address) != 0) {
+        choice = choice->next;
+    }
+    return choice;
+}
+
+static bool are_compatible(const char *left, const char *right) {
+    int left_numbers[3];
+    int right_numbers[3];
+    return strcmp(left, right) == 0 ||
+           (version_parse(left, left_numbers) && version_parse(right, right_numbers) &&
+            version_is_compatible(left_numbers, right_numbers));
+}
+
+static bool is_higher(const char *left, const char *right) {
+    int left_numbers[3];
+    int right_numbers[3];
+    return version_parse(left, left_numbers) && version_parse(right, right_numbers) &&
+           version_compare(left_numbers, right_numbers) > 0;
+}
+
+// who asks for source. A conflict is only reported at the end: one of the two may be asked by
+// a version that will not be kept.
+static void ask(Resolution *resolution, const Source *source, const char *who) {
+    Choice *choice = find_choice(resolution->asked, source->address);
+    if (choice == NULL) {
+        choice = allocate(sizeof(Choice));
+        choice->address = strdup(source->address);
+        choice->version = strdup(source->version);
+        choice->asked_by = strdup(who);
+        choice->next = resolution->asked;
+        resolution->asked = choice;
+        return;
+    }
+    if (!are_compatible(choice->version, source->version) && resolution->conflict == NULL) {
+        resolution->conflict =
+            format_text("%s asks for %s %s, but %s asks for %s", choice->asked_by,
+                        source->address, choice->version, who, source->version);
+    }
+    if (is_higher(source->version, choice->version)) {
+        free(choice->version);
+        free(choice->asked_by);
+        choice->version = strdup(source->version);
+        choice->asked_by = strdup(who);
+    }
 }
 
 // Reads a dependency of who. base is the folder of who, or NULL if it comes from git: a path
@@ -213,162 +288,238 @@ static bool read_source(const char *text, const char *base, const char *who, Sou
     return true;
 }
 
-static const char *package_base(const Package *package) {
-    return package->source.is_folder ? package->source.address : NULL;
+// name is NULL for azur add, which does not know it yet.
+static bool check_name(const Package *package, const char *name) {
+    if (name == NULL || strcmp(package->project.name, name) == 0) {
+        return true;
+    }
+    return fail(DIAG_PACKAGE_NAME,
+                format_text("%s is called \"%s\" in its azur.toml, not \"%s\"",
+                            package->source.address, package->project.name, name));
 }
 
-static bool require(Resolution *resolution, const Dependency *dependency, const char *base,
-                    const char *who);
+// The dependencies of who. Those that the previous round did not know wait for the next one,
+// which will know their version.
+static bool follow(Resolution *resolution, const Dependency *dependency, const char *base,
+                   const char *who) {
+    bool success = true;
+    for (; success && dependency != NULL; dependency = dependency->next) {
+        Source source;
+        success = read_source(dependency->text, base, who, &source);
+        const Choice *chosen =
+            success ? find_choice(resolution->choices, source.address) : NULL;
+        if (success) {
+            ask(resolution, &source, who);
+        }
+        if (chosen != NULL) {
+            Package *package = find_or_obtain(resolution, &source, chosen->version);
+            success = package != NULL && check_name(package, dependency->name);
+            if (success) {
+                package->is_needed = true;
+            }
+        }
+        source_free(&source);
+    }
+    return success;
+}
 
-static bool require_all(Resolution *resolution, const Project *project, const char *base,
-                        const char *who) {
-    for (const Dependency *dependency = project->dependencies; dependency != NULL;
-         dependency = dependency->next) {
-        if (!require(resolution, dependency, base, who)) {
+static Package *next_to_visit(const Resolution *resolution) {
+    Package *package = resolution->packages;
+    while (package != NULL && (!package->is_needed || package->is_visited)) {
+        package = package->next;
+    }
+    return package;
+}
+
+static bool do_round(Resolution *resolution) {
+    free_choices(resolution->asked);
+    free(resolution->conflict);
+    resolution->asked = NULL;
+    resolution->conflict = NULL;
+    for (Package *package = resolution->packages; package != NULL; package = package->next) {
+        package->is_needed = false;
+        package->is_visited = false;
+    }
+    bool success = follow(resolution, resolution->project.dependencies, ".", THIS_PROJECT);
+    Package *package;
+    while (success && (package = next_to_visit(resolution)) != NULL) {
+        package->is_visited = true;
+        const char *base = package->source.is_folder ? package->source.address : NULL;
+        success = follow(resolution, package->project.dependencies, base,
+                         package->project.name);
+    }
+    return success;
+}
+
+// a 1.0.0 asks for b, which asks for a 1.1.0, which no longer needs b: nobody asks for a 1.1.0
+// any more, and the rounds would alternate forever. After FREE_ROUNDS, a version that was
+// chosen stays chosen.
+static void keep_choices(Resolution *resolution) {
+    for (const Choice *choice = resolution->choices; choice != NULL; choice = choice->next) {
+        Source source = {choice->address, choice->version, false};
+        ask(resolution, &source, choice->asked_by);
+    }
+}
+
+static bool includes(Choice *choices, const Choice *others) {
+    for (; others != NULL; others = others->next) {
+        const Choice *same = find_choice(choices, others->address);
+        if (same == NULL || strcmp(same->version, others->version) != 0) {
             return false;
         }
     }
     return true;
 }
 
-// Takes source.
-static bool obtain_and_follow(Resolution *resolution, Package *package, Source source,
-                              const char *name, const char *who) {
-    package->source = source;
-    package->asked_by = strdup(who);
-    return obtain(resolution, package, name) &&
-           require_all(resolution, &package->project, package_base(package),
-                       package->project.name);
-}
-
-// Makes sure that the dependency of who is in the list, with a version that suits it.
-static bool require(Resolution *resolution, const Dependency *dependency, const char *base,
-                    const char *who) {
-    Source source;
-    if (!read_source(dependency->text, base, who, &source)) {
-        source_free(&source);
-        return false;
+// Two packages would need the same folder.
+static bool check_unique_names(const Resolution *resolution) {
+    for (const Package *left = resolution->packages; left != NULL; left = left->next) {
+        for (const Package *right = left->next; right != NULL; right = right->next) {
+            if (left->is_needed && right->is_needed &&
+                strcmp(left->project.name, right->project.name) == 0) {
+                return fail(DIAG_PACKAGE_NAME,
+                            format_text("%s and %s are both called \"%s\"",
+                                        right->source.address, left->source.address,
+                                        left->project.name));
+            }
+        }
     }
-    Package *package = find_package(resolution, source.address);
-    if (package == NULL) {
-        package = allocate(sizeof(Package));
-        package->next = resolution->packages;
-        resolution->packages = package;
-        return obtain_and_follow(resolution, package, source, dependency->name, who);
-    }
-    switch (choose_version(package->source.version, source.version)) {
-    case TAKE_NEWER: {
-        Package *next = package->next;
-        clear_package(package);
-        memset(package, 0, sizeof(*package));
-        package->next = next;
-        return obtain_and_follow(resolution, package, source, dependency->name, who);
-    }
-    case CONFLICT:
-        fail(DIAG_PACKAGE_CONFLICT,
-             format_text("%s asks for %s %s, but %s asks for %s", package->asked_by,
-                         source.address, package->source.version, who, source.version));
-        source_free(&source);
-        return false;
-    case KEEP_VERSION:
-        break;
-    }
-    source_free(&source);
     return true;
 }
 
-// A package that only an abandoned version asked for stays unmarked.
-static void mark_needed(const Resolution *resolution, const Project *project,
-                        const char *base) {
-    for (const Dependency *dependency = project->dependencies; dependency != NULL;
-         dependency = dependency->next) {
-        Source source;
-        source_parse(dependency->text, base != NULL ? base : ".", &source);
-        Package *package = find_package(resolution, source.address);
-        if (package != NULL && !package->is_needed) {
-            package->is_needed = true;
-            mark_needed(resolution, &package->project, package_base(package));
+// The packages to install are then those marked is_needed.
+static bool resolve(Resolution *resolution) {
+    for (int round = 0; round <= MAX_PACKAGES; round++) {
+        if (!do_round(resolution)) {
+            return false;
         }
-        source_free(&source);
+        if (round >= FREE_ROUNDS) {
+            keep_choices(resolution);
+        }
+        if (includes(resolution->asked, resolution->choices) &&
+            includes(resolution->choices, resolution->asked)) {
+            if (resolution->conflict != NULL) {
+                return fail(DIAG_PACKAGE_CONFLICT, strdup(resolution->conflict));
+            }
+            return check_unique_names(resolution);
+        }
+        free_choices(resolution->choices);
+        resolution->choices = resolution->asked;
+        resolution->asked = NULL;
     }
+    return fail(DIAG_PACKAGE_CONFLICT, strdup("the packages never agree"));
 }
 
 // --- Installing ---
 
-static bool is_still_needed(const Resolution *resolution, const char *name) {
-    for (const Package *package = resolution->packages; package != NULL;
-         package = package->next) {
-        if (package->is_needed && strcmp(package->project.name, name) == 0) {
-            return true;
-        }
+// Renames, and notes it in the list of what can be undone.
+static bool move(Resolution *resolution, char *from, char *to) {
+    if (rename(from, to) != 0) {
+        diagnostic_report_tool(DIAG_CANNOT_WRITE_FILE, to);
+        free(from);
+        free(to);
+        return false;
     }
-    return false;
+    Move *move = allocate(sizeof(Move));
+    *move = (Move){from, to, resolution->moves};
+    resolution->moves = move;
+    return true;
 }
 
-// We only delete what azur installed and nobody modified.
-static bool can_delete(const Resolution *resolution, const char *name) {
-    char *folder = format_text("%s/%s", PACKAGES_FOLDER, name);
-    const LockedPackage *locked = lock_find(resolution->locked, name);
-    bool can_delete = access(folder, F_OK) != 0;
-    if (!can_delete && locked != NULL) {
-        char *hash = hash_tree(folder);
-        can_delete = hash != NULL && strcmp(hash, locked->hash) == 0;
-        free(hash);
+static void forget_moves(Resolution *resolution, bool must_undo) {
+    while (resolution->moves != NULL) {
+        Move *move = resolution->moves;
+        if (must_undo) {
+            rename(move->to, move->from);
+        }
+        resolution->moves = move->next;
+        free(move->from);
+        free(move->to);
+        free(move);
     }
-    if (!can_delete) {
+}
+
+static bool exists(const char *path) {
+    struct stat status;
+    return lstat(path, &status) == 0; // Unlike access, sees a link that leads nowhere.
+}
+
+// Puts pkg/NAME aside. We only touch what azur installed and nobody modified.
+static bool take_away(Resolution *resolution, const char *name) {
+    char *folder = format_text("%s/%s", PACKAGES_FOLDER, name);
+    if (!exists(folder)) {
+        free(folder);
+        return true;
+    }
+    const LockedPackage *locked = lock_find(resolution->locked, name);
+    char *hash = locked != NULL ? hash_tree(folder) : NULL;
+    bool is_ours = hash != NULL && strcmp(hash, locked->hash) == 0;
+    free(hash);
+    if (!is_ours) {
         fail(DIAG_PACKAGE_CHANGED, format_text("%s contains files that azur did not install "
                                                "(move or delete it)", folder));
+        free(folder);
+        return false;
     }
-    free(folder);
-    return can_delete;
+    return move(resolution, folder, format_text("%s/old-%s", resolution->temporary, name));
 }
 
-static bool can_delete_all(const Resolution *resolution) {
-    bool success = true;
-    for (const Package *package = resolution->packages; package != NULL;
-         package = package->next) {
-        if (package->is_needed && package->is_new) {
-            success = can_delete(resolution, package->project.name) && success;
-        }
+static const Package *find_needed(const Resolution *resolution, const char *name) {
+    const Package *package = resolution->packages;
+    while (package != NULL &&
+           (!package->is_needed || strcmp(package->project.name, name) != 0)) {
+        package = package->next;
     }
+    return package;
+}
+
+static bool move_packages(Resolution *resolution) {
     for (const LockedPackage *locked = resolution->locked; locked != NULL;
          locked = locked->next) {
-        if (!is_still_needed(resolution, locked->name)) {
-            success = can_delete(resolution, locked->name) && success;
+        if (find_needed(resolution, locked->name) == NULL &&
+            !take_away(resolution, locked->name)) {
+            return false;
         }
     }
-    return success;
+    for (const Package *package = resolution->packages; package != NULL;
+         package = package->next) {
+        const char *name = package->project.name;
+        if (package->is_needed && package->is_new &&
+            (!take_away(resolution, name) ||
+             !move(resolution, strdup(package->folder),
+                   format_text("%s/%s", PACKAGES_FOLDER, name)))) {
+            return false;
+        }
+    }
+    return true;
 }
 
-static bool remove_package(const char *name) {
-    char *folder = format_text("%s/%s", PACKAGES_FOLDER, name);
-    bool success = access(folder, F_OK) != 0 || remove_tree(folder);
+// Replaces azur.toml or azur.lock, or creates it. Takes text, which can be NULL after an error.
+static bool move_file(Resolution *resolution, const char *name, char *text) {
+    if (text == NULL) {
+        return false;
+    }
+    char *prepared = format_text("%s/%s", resolution->temporary, name);
+    bool is_old = exists(name);
+    bool success = true;
+    struct stat status;
+    if (is_old) {
+        success = is_replaceable(name) && stat(name, &status) == 0;
+    }
+    success = success && replace_file(prepared, text, strlen(text)) &&
+              (!is_old || chmod(prepared, status.st_mode & 07777) == 0);
+    free(text);
     if (!success) {
-        diagnostic_report_tool(DIAG_CANNOT_WRITE_FILE, folder);
+        diagnostic_report_tool(DIAG_CANNOT_WRITE_FILE, name);
+        free(prepared);
+        return false;
     }
-    free(folder);
-    return success;
-}
-
-static bool put_in_place(const Package *package) {
-    char *folder = format_text("%s/%s", PACKAGES_FOLDER, package->project.name);
-    bool success = remove_package(package->project.name) &&
-                   (rename(package->folder, folder) == 0 ||
-                    fail(DIAG_CANNOT_WRITE_FILE, strdup(folder)));
-    free(folder);
-    return success;
-}
-
-static void print_package(const Package *package) {
-    printf("%s %s", package->project.name, package->project.version);
-    if (package->project.libraries != NULL) {
-        fputs(", which needs these C libraries:", stdout);
+    if (is_old && !move(resolution, strdup(name),
+                        format_text("%s/old-%s", resolution->temporary, name))) {
+        free(prepared);
+        return false;
     }
-    for (const CLibrary *library = package->project.libraries; library != NULL;
-         library = library->next) {
-        printf(" %s", library->name);
-    }
-    putchar('\n');
+    return move(resolution, prepared, strdup(name));
 }
 
 static LockedPackage *lock_package(const Package *package) {
@@ -390,28 +541,45 @@ static void insert_sorted(LockedPackage **list, LockedPackage *locked) {
     *list = locked;
 }
 
-static bool install_all(const Resolution *resolution) {
-    if (!can_delete_all(resolution)) {
-        return false;
-    }
-    bool success = true;
-    for (const LockedPackage *locked = resolution->locked; locked != NULL;
-         locked = locked->next) {
-        if (!is_still_needed(resolution, locked->name)) {
-            success = remove_package(locked->name) && success;
-        }
-    }
+static char *new_lock_text(const Resolution *resolution) {
     LockedPackage *installed = NULL;
     for (const Package *package = resolution->packages; package != NULL;
          package = package->next) {
         if (package->is_needed) {
-            success = (!package->is_new || put_in_place(package)) && success;
             insert_sorted(&installed, lock_package(package));
+        }
+    }
+    char *text = lock_text(installed);
+    lock_free(installed);
+    return text;
+}
+
+static void print_package(const Package *package) {
+    printf("%s %s", package->project.name, package->project.version);
+    if (package->project.libraries != NULL) {
+        fputs(", which needs these C libraries:", stdout);
+    }
+    for (const CLibrary *library = package->project.libraries; library != NULL;
+         library = library->next) {
+        printf(" %s", library->name);
+    }
+    putchar('\n');
+}
+
+// Everything changes, or nothing.
+static bool install(Resolution *resolution) {
+    const Dependency *dependencies = resolution->project.dependencies;
+    bool success =
+        create_temporary(resolution) && move_packages(resolution) &&
+        move_file(resolution, LOCK_FILE, new_lock_text(resolution)) &&
+        move_file(resolution, PROJECT_FILE, project_replace_dependencies(".", dependencies));
+    forget_moves(resolution, !success);
+    for (const Package *package = resolution->packages; success && package != NULL;
+         package = package->next) {
+        if (package->is_needed) {
             print_package(package);
         }
     }
-    success = success && lock_write(".", installed);
-    lock_free(installed);
     return success;
 }
 
@@ -425,20 +593,20 @@ static bool start(Resolution *resolution) {
         return false;
     }
     set_signals_delayed(true); // Until the temporary folder is deleted.
-    return project_read(".", &resolution->project) && lock_read(".", &resolution->locked);
+    return project_read(".", ".", &resolution->project) && lock_read(".", &resolution->locked);
 }
 
 static bool finish(Resolution *resolution, bool success) {
     if (resolution->temporary != NULL) {
-        remove_tree(resolution->temporary);
+        if (!remove_tree(resolution->temporary)) {
+            diagnostic_report_tool(DIAG_CANNOT_WRITE_FILE, resolution->temporary);
+        }
+        rmdir(PACKAGES_FOLDER); // Only succeeds if it is empty.
     }
-    rmdir(PACKAGES_FOLDER); // Only succeeds if it is empty.
-    while (resolution->packages != NULL) {
-        Package *next = resolution->packages->next;
-        clear_package(resolution->packages);
-        free(resolution->packages);
-        resolution->packages = next;
-    }
+    free_packages(resolution->packages);
+    free_choices(resolution->choices);
+    free_choices(resolution->asked);
+    free(resolution->conflict);
     project_free(&resolution->project);
     lock_free(resolution->locked);
     free(resolution->temporary);
@@ -446,18 +614,10 @@ static bool finish(Resolution *resolution, bool success) {
     return success;
 }
 
-// Installs what resolution->project asks for.
-static bool resolve(Resolution *resolution) {
-    if (!require_all(resolution, &resolution->project, ".", THIS_PROJECT)) {
-        return false;
-    }
-    mark_needed(resolution, &resolution->project, ".");
-    return install_all(resolution);
-}
-
 bool packages_install(void) {
     Resolution resolution;
-    return finish(&resolution, start(&resolution) && resolve(&resolution));
+    bool success = start(&resolution) && resolve(&resolution) && install(&resolution);
+    return finish(&resolution, success);
 }
 
 static void delete_dependency(Dependency **place) {
@@ -468,30 +628,34 @@ static void delete_dependency(Dependency **place) {
     free(dependency);
 }
 
-bool packages_remove(const char *name) {
-    Resolution resolution;
-    bool success = start(&resolution);
-    Dependency **place = &resolution.project.dependencies;
+static Dependency **find_dependency(Project *project, const char *name) {
+    Dependency **place = &project->dependencies;
     while (*place != NULL && strcmp((*place)->name, name) != 0) {
         place = &(*place)->next;
     }
-    if (success && *place == NULL) {
-        diagnostic_report_tool(DIAG_UNKNOWN_PACKAGE, name);
-        success = false;
-    }
+    return place;
+}
+
+bool packages_remove(const char *name) {
+    Resolution resolution;
+    bool success = start(&resolution);
     if (success) {
-        delete_dependency(place);
-        success = resolve(&resolution) && project_set_dependency(".", name, NULL);
+        Dependency **place = find_dependency(&resolution.project, name);
+        if (*place != NULL) {
+            delete_dependency(place);
+            success = resolve(&resolution) && install(&resolution);
+        } else {
+            diagnostic_report_tool(DIAG_UNKNOWN_PACKAGE, name);
+            success = false;
+        }
     }
     return finish(&resolution, success);
 }
 
-// text without its version, followed by version.
+// text with this version in place of its own. source is what text says.
 static char *with_version(const char *text, const Source *source, const char *version) {
-    size_t length = strlen(text);
-    if (source->version[0] != '\0') {
-        length -= strlen("@") + strlen(source->version);
-    }
+    size_t length = source->version[0] != '\0' ? (size_t)(strrchr(text, '@') - text)
+                                               : strlen(text);
     return format_text("%.*s@%s", (int)length, text, version);
 }
 
@@ -514,14 +678,12 @@ static char *complete_address(const char *text) {
 }
 
 // A new version of the same package replaces the previous one.
-static void forget_address(Project *project, const char *text) {
-    Source added;
-    source_parse(text, ".", &added);
+static void forget_address(Project *project, const char *address) {
     Dependency **place = &project->dependencies;
     while (*place != NULL) {
         Source source;
         bool is_same = source_parse((*place)->text, ".", &source) &&
-                       strcmp(source.address, added.address) == 0;
+                       strcmp(source.address, address) == 0;
         source_free(&source);
         if (is_same) {
             delete_dependency(place);
@@ -529,50 +691,66 @@ static void forget_address(Project *project, const char *text) {
             place = &(*place)->next;
         }
     }
-    source_free(&added);
 }
 
-// Gets the package first: only its azur.toml says its name.
-static bool add(Resolution *resolution, const char *text) {
-    forget_address(&resolution->project, text);
-    Dependency *added = allocate(sizeof(Dependency));
-    added->text = strdup(text);
-    if (!require(resolution, added, ".", THIS_PROJECT)) {
-        free(added->text);
-        free(added);
-        return false;
+// Only the azur.toml of the package says its name: until then, the dependency has none.
+static bool name_dependency(Resolution *resolution, Dependency *added, const char *address) {
+    const Package *package = resolution->packages;
+    while (!package->is_needed || strcmp(package->source.address, address) != 0) {
+        package = package->next; // resolve has succeeded: it is there.
     }
-    Source source;
-    source_parse(text, ".", &source);
-    added->name = strdup(find_package(resolution, source.address)->project.name);
-    source_free(&source);
-    added->next = resolution->project.dependencies;
-    resolution->project.dependencies = added;
-    return resolve(resolution) && project_set_dependency(".", added->name, text);
+    const char *name = package->project.name;
+    for (const Dependency *other = added->next; other != NULL; other = other->next) {
+        if (strcmp(other->name, name) == 0) {
+            return fail(DIAG_PACKAGE_NAME,
+                        format_text("another package is already called \"%s\"", name));
+        }
+    }
+    added->name = strdup(name);
+    return true;
+}
+
+// A name can contain -, but not the name of a module in a program.
+static void print_import(const char *name) {
+    printf("In the program: import \"pkg/%s\" as ", name);
+    for (const char *c = name; *c != '\0'; c++) {
+        putchar(*c == '-' ? '_' : *c);
+    }
+    putchar('\n');
 }
 
 bool packages_add(const char *address) {
     Resolution resolution;
     bool success = start(&resolution);
     char *text = success ? complete_address(address) : NULL;
-    success = text != NULL && add(&resolution, text);
+    success = text != NULL;
     if (success) {
-        printf("In the program: import \"pkg/%s\" as %s\n",
-               resolution.project.dependencies->name, resolution.project.dependencies->name);
+        Source source;
+        source_parse(text, ".", &source);
+        forget_address(&resolution.project, source.address);
+        Dependency *added = allocate(sizeof(Dependency));
+        added->text = text;
+        added->next = resolution.project.dependencies;
+        resolution.project.dependencies = added;
+        success = resolve(&resolution) &&
+                  name_dependency(&resolution, added, source.address) && install(&resolution);
+        if (success) {
+            print_import(added->name);
+        }
+        source_free(&source);
     }
-    free(text);
     return finish(&resolution, success);
 }
 
-// Looks for the latest compatible version. A branch or a folder is simply read again.
-static bool update_dependency(Resolution *resolution, Dependency *dependency) {
+// Looks for the latest compatible version. Returns false after reporting an error.
+static bool update_dependency(Dependency *dependency) {
     Source source;
     int numbers[3];
     bool success = source_parse(dependency->text, ".", &source);
     if (success && version_parse(source.version, numbers)) {
         char *latest = source_latest(&source);
         success = latest != NULL;
-        if (success) {
+        if (success && is_higher(latest, source.version)) {
             char *text = with_version(dependency->text, &source, latest);
             free(dependency->text);
             dependency->text = text;
@@ -580,34 +758,39 @@ static bool update_dependency(Resolution *resolution, Dependency *dependency) {
         free(latest);
     }
     source_free(&source);
-    for (LockedPackage *locked = resolution->locked; locked != NULL; locked = locked->next) {
-        if (strcmp(locked->name, dependency->name) == 0) {
-            locked->is_ignored = true;
+    return success;
+}
+
+// A branch or a folder is read again. The files of a version like 1.2.0 must never change: it
+// stays locked. Returns false if azur.lock does not know this name. NULL: all of them.
+static bool unlock(LockedPackage *locked, const char *name) {
+    bool is_found = name == NULL;
+    int numbers[3];
+    for (; locked != NULL; locked = locked->next) {
+        if (name == NULL || strcmp(locked->name, name) == 0) {
+            is_found = true;
+            locked->is_ignored = !version_parse(locked->version, numbers);
         }
     }
-    return success;
+    return is_found;
 }
 
 bool packages_update(const char *name) {
     Resolution resolution;
     bool success = start(&resolution);
-    bool is_found = name == NULL;
+    bool is_found = success && unlock(resolution.locked, name);
     for (Dependency *dependency = resolution.project.dependencies;
          success && dependency != NULL; dependency = dependency->next) {
         if (name == NULL || strcmp(dependency->name, name) == 0) {
             is_found = true;
-            success = update_dependency(&resolution, dependency);
+            success = update_dependency(dependency);
         }
     }
     if (success && !is_found) {
         diagnostic_report_tool(DIAG_UNKNOWN_PACKAGE, name);
         success = false;
     }
-    success = success && resolve(&resolution);
-    for (const Dependency *dependency = resolution.project.dependencies;
-         success && dependency != NULL; dependency = dependency->next) {
-        success = project_set_dependency(".", dependency->name, dependency->text);
-    }
+    success = success && resolve(&resolution) && install(&resolution);
     return finish(&resolution, success);
 }
 

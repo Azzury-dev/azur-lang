@@ -62,9 +62,21 @@ static bool is_github(const char *address) {
            address[0] != '.' && slash[1] != '.';
 }
 
+// No @ in https://: a password would end up in azur.toml.
 static bool is_remote(const char *address) {
-    return starts_with(address, "https://") || starts_with(address, "ssh://") ||
+    return (starts_with(address, "https://") && strchr(address, '@') == NULL) || starts_with(address, "ssh://") ||
            starts_with(address, "git@");
+}
+
+// Removes the last folder of path, for "..". Returns false if there is none to remove.
+static bool go_back(char *path) {
+    char *slash = strrchr(path, '/');
+    char *last = slash != NULL ? slash + 1 : path;
+    if (last[0] == '\0' || strcmp(last, "..") == 0) {
+        return false;
+    }
+    *(slash != NULL && slash > path ? slash : last) = '\0';
+    return true;
 }
 
 // base/address without its ./ and with "a/.." removed, so that a folder has a single
@@ -74,26 +86,15 @@ static char *local_address(const char *base, const char *address) {
                      ? strdup(address)
                      : format_text("%s/%s", base, address);
     char *result = allocate(strlen(path) + 3);
-    if (path[0] == '/') {
-        strcpy(result, "/");
-    }
+    strcpy(result, path[0] == '/' ? "/" : "");
     char *rest = NULL;
     for (char *part = strtok_r(path, "/", &rest); part != NULL;
          part = strtok_r(NULL, "/", &rest)) {
-        char *last = strrchr(result, '/');
-        char *last_part = last != NULL ? last + 1 : result;
-        bool can_go_back = last_part[0] != '\0' && strcmp(last_part, "..") != 0;
-        if (strcmp(part, ".") == 0) {
-            continue;
+        bool is_done = strcmp(part, ".") == 0 || (strcmp(part, "..") == 0 && go_back(result));
+        if (!is_done) {
+            bool needs_slash = result[0] != '\0' && result[strlen(result) - 1] != '/';
+            strcat(strcat(result, needs_slash ? "/" : ""), part);
         }
-        if (strcmp(part, "..") == 0 && can_go_back) {
-            *(last != NULL && last > result ? last : last_part) = '\0';
-            continue;
-        }
-        if (result[0] != '\0' && result[strlen(result) - 1] != '/') {
-            strcat(result, "/");
-        }
-        strcat(result, part);
     }
     free(path);
     // Always recognizable as a folder: never a bare name.
@@ -128,10 +129,16 @@ static bool complete_source(const char *base, Source *source) {
         }
     }
     free(written);
-    if (!source->is_folder) {
+    if (!is_local(source->address)) {
         remove_ending(source->address);
     }
     return true;
+}
+
+// The author can write the version as the tag: v1.2.0.
+static const char *without_v(const char *version) {
+    int numbers[3];
+    return version[0] == 'v' && version_parse(version + 1, numbers) ? version + 1 : version;
 }
 
 bool source_parse(const char *text, const char *base, Source *source) {
@@ -139,7 +146,7 @@ bool source_parse(const char *text, const char *base, Source *source) {
     const char *version = find_version(text);
     size_t length = version != NULL ? (size_t)(version - text) - 1 : strlen(text);
     source->address = strndup(text, length);
-    source->version = strdup(version != NULL ? version : "");
+    source->version = strdup(version != NULL ? without_v(version) : "");
     bool success = has_safe_characters(source->address) &&
                    (version == NULL || is_safe_version(version)) &&
                    complete_source(base, source);
@@ -162,7 +169,8 @@ void source_free(Source *source) {
 static bool run_git(const char *const *arguments, char **output) {
     // Neither hook, nor link, nor unusual protocol such as ext::, which runs a command.
     const char *safe[] = {"git", "-c", "core.hooksPath=/dev/null", "-c", "core.symlinks=false",
-                          "-c", "core.fsmonitor=false", "-c", "protocol.allow=never",
+                          "-c", "core.fsmonitor=false", "-c",
+                          "core.attributesFile=/dev/null", "-c", "protocol.allow=never",
                           "-c", "protocol.https.allow=always",
                           "-c", "protocol.ssh.allow=always",
                           "-c", "protocol.file.allow=always"};
@@ -184,9 +192,13 @@ static char *git_address(const Source *source) {
 
 // If azur is started by a git hook, these variables would designate another repository.
 static void prepare_environment(void) {
-    unsetenv("GIT_DIR");
-    unsetenv("GIT_WORK_TREE");
-    unsetenv("GIT_INDEX_FILE");
+    const char *names[] = {"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR",
+                           "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+                           "GIT_NAMESPACE"};
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        unsetenv(names[i]);
+    }
+    setenv("GIT_ATTR_NOSYSTEM", "1", true); // The files must be the same for everybody.
     setenv("GIT_TERMINAL_PROMPT", "0", true); // An error rather than a question.
 }
 
@@ -201,8 +213,10 @@ static bool fetch_reference(const char *git_option, const char *address,
     return run_git(arguments, NULL);
 }
 
-// A version is a commit, a tag with or without v, or a branch.
-static bool fetch_version(const char *git_option, const char *address, const char *version) {
+// A version is a commit, a tag with or without v, or a branch. After a failure, reason can
+// receive an explanation.
+static bool fetch_version(const char *git_option, const char *address, const char *version,
+                          const char **reason) {
     if (is_commit(version)) {
         return fetch_reference(git_option, address, version);
     }
@@ -214,6 +228,9 @@ static bool fetch_version(const char *git_option, const char *address, const cha
     char *found = NULL;
     bool is_reachable = run_git(arguments, &found);
     bool success = false;
+    if (is_reachable && found[0] == '\0') {
+        *reason = "no tag and no branch has this name";
+    }
     for (size_t i = 0; i < sizeof(references) / sizeof(references[0]); i++) {
         if (is_reachable && !success && strstr(found, references[i]) != NULL) {
             success = fetch_reference(git_option, address, references[i]);
@@ -246,15 +263,17 @@ static bool check_out(const char *git_option, const char *folder, char **found) 
 }
 
 static bool fetch_from_git(const Source *source, const char *commit, const char *folder,
-                           char **found) {
+                           char **found, const char **reason) {
     char *repository = format_text("%s.git", folder);
     char *git_option = format_text("--git-dir=%s", repository);
     char *address = git_address(source);
-    const char *create[] = {"init", "--quiet", "--bare", "--", repository, NULL};
+    const char *create[] = {"init", "--quiet", "--bare", "--object-format=sha1", "--",
+                            repository, NULL};
     prepare_environment();
     bool success = run_git(create, NULL) &&
                    (commit[0] != '\0' ? fetch_reference(git_option, address, commit)
-                                      : fetch_version(git_option, address, source->version)) &&
+                                      : fetch_version(git_option, address, source->version,
+                                                      reason)) &&
                    make_folder(folder) && check_out(git_option, folder, found);
     remove_tree(repository);
     free(address);
@@ -263,19 +282,22 @@ static bool fetch_from_git(const Source *source, const char *commit, const char 
     return success;
 }
 
+static bool fetch_from_folder(const Source *source, const char *folder, char **found,
+                              const char **reason) {
+    *found = strdup("");
+    *reason = is_folder(source->address) ? "links and special files are refused"
+                                         : "there is no such folder";
+    return is_folder(source->address) && copy_tree(source->address, folder);
+}
+
 bool source_fetch(const Source *source, const char *commit, const char *folder, char **found) {
     *found = NULL;
-    bool success;
-    if (source->is_folder) {
-        *found = strdup("");
-        success = is_folder(source->address) && copy_tree(source->address, folder);
-    } else {
-        success = fetch_from_git(source, commit, folder, found);
-    }
+    const char *reason = "see the message of git above";
+    bool success = source->is_folder
+                       ? fetch_from_folder(source, folder, found, &reason)
+                       : fetch_from_git(source, commit, folder, found, &reason);
     if (!success) {
-        bool has_version = source->version[0] != '\0';
-        char *detail = format_text("%s%s%s", source->address, has_version ? "@" : "",
-                                   source->version);
+        char *detail = format_text("%s %s (%s)", source->address, source->version, reason);
         diagnostic_report_tool(DIAG_CANNOT_FETCH, detail);
         free(detail);
         free(*found);
