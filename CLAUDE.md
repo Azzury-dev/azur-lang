@@ -40,6 +40,8 @@ et le modifier seul. En cas de doute, choisis la solution la plus simple
   v0.4 (dictionnaires, any, weak, azur fmt).
 - Un commit par fonctionnalité. make test et make asan verts avant chaque
   commit, make valgrind avant chaque tag.
+- Aucune mention de Claude ni de Co-Authored-By dans les commits et les pull requests.
+  Robin est le seul auteur.
 - Tags locaux v0.2.1, v0.3 et v0.4, après relecture par un sous-agent (bugs,
   fuites, code trop compliqué). Pas de push, pas de sudo.
 - Avant chaque tag, relance benchmarks/mesurer.py et signale les ralentissements.
