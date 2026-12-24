@@ -5,4 +5,4 @@ format = 1
 address = "../../packages/discord"
 version = ""
 commit = ""
-hash = "sha256:a86bf1a35070b044666d09bb342364b5060bc0a1e0e497df232643741cff2a3d"
+hash = "sha256:dfb44511a78e8c98c2585a80b8478d4c947f669d8067dda50f88bdc99eadcbc3"

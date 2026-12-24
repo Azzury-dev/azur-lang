@@ -1,4 +1,4 @@
 format = 1
 name = "discord"
 version = "0.1.0"
-azur = "0.8.0"
+azur = "1.0.0"

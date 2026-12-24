@@ -402,7 +402,7 @@ static void answer_ping(Connection *connection) {
     // the last ping.
     if (wait_for(connection, POLLOUT, 0) &&
         !send_frame(connection, connection->control.bytes, connection->control.length,
-                    CURLWS_PONG)) {
+                    CURLWS_PONG, SEND_TIMEOUT)) {
         disconnect(connection, CLOSED_ABNORMALLY);
     }
     connection->control.length = 0;

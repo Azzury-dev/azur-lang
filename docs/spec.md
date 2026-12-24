@@ -498,7 +498,7 @@ v0.1 extends some of these rules to `float` and `string`: see the next section.
 ### Details of v0.8
 
 - **`make install`**: `azur` in `~/.local/bin`, its files in `~/.local/lib/azur`. `PREFIX` changes the folder. `azur` works from any folder.
-- **`azur --version`** prints `azur 0.8.0`, **`azur --help`** the list of commands.
+- **`azur --version`** prints `azur 1.0.0`, **`azur --help`** the list of commands.
 - **`editors/vscode`**: colors, and the errors of `azur check --json` when a file is opened or saved.
 
 ### Comparative test at v0.2

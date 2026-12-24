@@ -19,6 +19,7 @@ this file. `git log` gives the detail of what is done.
 - v0.6 (tag `v0.6`): packages.
 - v0.7 (tag `v0.7`): C pointers and callbacks, coroutines, HTTP and WebSocket.
 - v0.8 (tag `v0.8`): installation, README, VS Code, automatic tests.
+- v1.0-rc1 (tag `v1.0-rc1`): Discord package, test with AIs, full review.
 
 ## Summary of v0.5
 
@@ -78,12 +79,33 @@ this file. `git log` gives the detail of what is done.
 9. The tests run as an ordinary user: root ignores the permissions of the files.
 10. No slowdown measured on the five programs of `benchmarks/`.
 
+## Summary of v1.0-rc1
+
+1. `packages/discord`: slash commands, reconnection, limits of Discord respected.
+2. `examples/discord_bot`: the same `/ping` bot in Azur, JavaScript and Python.
+3. Tested with an imitation of Discord on this computer. The token only comes from
+   `DISCORD_TOKEN`, and is never shown nor written.
+4. Test with AIs: 8 hard exercises on several files, 1.48 times the lines of Python.
+5. Fields can be called `type`, `as`, `match`... like in JSON data.
+6. The full review found no leak nor wrong result, but a crash of `azur check` on an unknown
+   type before a method, and a check that never ended with many linked types.
+7. Also fixed: dictionaries that became very slow with some `int` keys, two `azur add` at the
+   same time, and a loss of `azur.toml` if the computer stopped at the wrong time.
+8. `checker.c` is cut in four files. One helper replaces three copies in `codegen.c`.
+9. `docs/v1-freeze.md`: what v1 freezes, and what to change before.
+10. No slowdown on the five programs of `benchmarks/`. Reading a small dictionary with `int`
+    keys costs up to 5 % more, the price of the repair in 7.
+
 ## In progress
 
-v1.0-rc1: Discord package, test with AIs on hard exercises, full review.
+Nothing. `v1.0` waits for the answers of Robin.
 
 ## To do
 
+- Decide the points of `docs/v1-freeze.md`, first `T? == T` and redefining a provided function.
+- Try the bot with the real Discord.
+- Put `packages/discord` in its own repository.
+- After v1: Windows, transpiler to Luau, compiler written in Azur.
 - Have the recent choices in `docs/decisions.md` validated.
 - Comparative test with Rust, which is not installed.
 

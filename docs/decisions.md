@@ -212,3 +212,4 @@ So the priorities are the library and `x or value`, before the shortcuts.
 | Error inside a provided function | Shows the line of the library | Showing the caller would cost time at each call. |
 | Module, function or `local` used in the wrong place | Its own message (E0185, E0152) | "Unknown variable" was false: the name exists. |
 | `checker.c` | Three independent parts have their own file | 2,800 lines were too many to read. |
+| Place of the `int` keys | One more term, for the keys above 16 million | `d[y * 1048576 + x]` was 100 times too slow. Reading a small dictionary costs 1 to 5 % more; the usual methods cost up to 40 % more on a large one. |
