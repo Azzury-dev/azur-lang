@@ -17,10 +17,13 @@ jobs:
     steps:
       - name: Install the tools
         run: pacman -Syu --noconfirm base-devel llvm curl git python valgrind debuginfod
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
+      # root ignores the permissions of the files, which some tests check.
+      - name: Create an ordinary user
+        run: useradd --create-home tester && chown -R tester .
       - name: Build
-        run: make
+        run: runuser -u tester -- env HOME=/home/tester make
       - name: Tests
-        run: make test
+        run: runuser -u tester -- env HOME=/home/tester make test
       - name: Tests with AddressSanitizer
-        run: make asan
+        run: runuser -u tester -- env HOME=/home/tester make asan
