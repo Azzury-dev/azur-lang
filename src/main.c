@@ -1,16 +1,29 @@
-// Rôle : point d'entrée du compilateur, enchaîne les étapes.
-// Reçoit : le chemin d'un fichier .azr, précédé ou non de --tree.
-// Produit : pour l'instant, vérifie le programme. --tree affiche l'arbre.
-//           Code de sortie 0 si tout va bien, 1 en cas d'erreur.
+// Rôle : point d'entrée du compilateur, enchaîne les étapes et lance le linker.
+// Reçoit : une commande (build, run, check, --tree, --llvm) et un fichier .azr.
+// Produit : selon la commande, un exécutable, son exécution ou du texte.
+//           Code de sortie 0 si tout va bien, 1 en cas d'erreur. Avec run,
+//           c'est celui du programme.
+
+// Rend visibles les fonctions système de Linux : fork, execvp, mkdtemp...
+#define _POSIX_C_SOURCE 200809L
 
 #include "checker.h"
+#include "codegen.h"
 #include "diagnostic.h"
 #include "parser.h"
 
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <signal.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+// --- Lecture du source ---
 
 typedef struct {
     char *text;
@@ -59,37 +72,256 @@ static bool read_file(const char *path, Source *source) {
     return success;
 }
 
-// Provisoire : le générateur s'ajoutera après le vérificateur.
-static bool compile(const char *path, const Source *source, bool show_tree) {
+// --- Chemins ---
+
+// Colle deux textes. L'appelant doit libérer le résultat.
+static char *join(const char *first, const char *second) {
+    size_t size = strlen(first) + strlen(second) + 1;
+    char *result = malloc(size);
+    if (result == NULL) {
+        diagnostic_report_tool(DIAG_OUT_OF_MEMORY, NULL);
+        exit(EXIT_FAILURE);
+    }
+    snprintf(result, size, "%s%s", first, second);
+    return result;
+}
+
+// Chemin de l'exécutable : celui du source sans .azr. Renvoie NULL si le nom ne
+// finit pas par .azr, car l'exécutable écraserait alors le source.
+static char *output_path(const char *source_path) {
+    const char *slash = strrchr(source_path, '/');
+    const char *name = slash != NULL ? slash + 1 : source_path;
+    const char *extension = strrchr(name, '.');
+    if (extension == NULL || extension == name || strcmp(extension, ".azr") != 0) {
+        diagnostic_report_tool(DIAG_WRONG_EXTENSION, source_path);
+        return NULL;
+    }
+
+    // ./ devant un chemin relatif : cc prendrait un nom qui commence par - ou @
+    // pour une option.
+    char *path = join(source_path[0] == '/' ? "" : "./", source_path);
+    path[strlen(path) - strlen(".azr")] = '\0';
+    return path;
+}
+
+// runtime.o est rangé à côté du compilateur. L'appelant doit libérer le résultat.
+static char *runtime_path(void) {
+    char compiler[PATH_MAX];
+    ssize_t length = readlink("/proc/self/exe", compiler, sizeof(compiler) - 1);
+    compiler[length > 0 ? length : 0] = '\0';
+
+    char *slash = strrchr(compiler, '/');
+    if (slash != NULL) {
+        slash[1] = '\0';
+    }
+    return join(compiler, "runtime.o");
+}
+
+// --- Fichiers temporaires ---
+
+typedef struct {
+    char *directory;
+    char *object;
+    char *program; // Seulement pour azur run.
+} TemporaryFiles;
+
+// Retarde Ctrl-C et les autres demandes d'arrêt tant que des fichiers
+// temporaires existent. L'arrêt a lieu juste après leur suppression.
+static void set_signals_delayed(bool delayed) {
+    sigset_t signals;
+    sigemptyset(&signals);
+    sigaddset(&signals, SIGINT);
+    sigaddset(&signals, SIGTERM);
+    sigaddset(&signals, SIGHUP);
+    sigprocmask(delayed ? SIG_BLOCK : SIG_UNBLOCK, &signals, NULL);
+}
+
+// En cas de succès, l'appelant doit appeler delete_temporary_files.
+static bool create_temporary_files(TemporaryFiles *files) {
+    const char *parent = getenv("TMPDIR");
+    if (parent == NULL || parent[0] == '\0') {
+        parent = "/tmp";
+    }
+
+    set_signals_delayed(true);
+    files->directory = join(parent, "/azur-XXXXXX");
+    if (mkdtemp(files->directory) == NULL) {
+        diagnostic_report_tool(DIAG_CANNOT_WRITE_FILE, files->directory);
+        free(files->directory);
+        set_signals_delayed(false);
+        return false;
+    }
+    files->object = join(files->directory, "/program.o");
+    files->program = join(files->directory, "/program");
+    return true;
+}
+
+static void delete_temporary_files(TemporaryFiles *files) {
+    // Un fichier qui n'a pas été créé donne une erreur sans conséquence.
+    unlink(files->object);
+    unlink(files->program);
+    rmdir(files->directory);
+    free(files->object);
+    free(files->program);
+    free(files->directory);
+    set_signals_delayed(false);
+}
+
+// --- Linker ---
+
+// Lance une commande sans passer par un shell : les espaces et les caractères
+// spéciaux des arguments n'ont donc aucun effet. Renvoie true si elle réussit.
+static bool run_command(char **arguments) {
+    pid_t child = fork();
+    if (child == 0) {
+        set_signals_delayed(false); // Ctrl-C doit pouvoir arrêter le linker.
+        execvp(arguments[0], arguments);
+        _exit(127); // Seulement si la commande n'existe pas.
+    }
+    if (child < 0) {
+        return false;
+    }
+
+    int status = 0;
+    while (waitpid(child, &status, 0) < 0) {
+        if (errno != EINTR) {
+            return false;
+        }
+    }
+    return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+
+// Assemble le programme et le runtime. cc connaît l'emplacement de la libc,
+// qu'il faudrait sinon chercher nous-mêmes pour appeler ld.
+static bool link_program(char *object, char *output) {
+    char *runtime = runtime_path();
+    char *arguments[] = {"cc", object, runtime, "-o", output, NULL};
+    bool success = run_command(arguments);
+    if (!success) {
+        diagnostic_report_tool(DIAG_LINKER_FAILED, NULL);
+    }
+    free(runtime);
+    return success;
+}
+
+// --- Commandes ---
+
+static bool build(const char *path, Program *program) {
+    char *output = output_path(path);
+    if (output == NULL) {
+        return false;
+    }
+
+    TemporaryFiles files;
+    bool success = false;
+    if (create_temporary_files(&files)) {
+        success = codegen_write_object(path, program, files.object) &&
+                  link_program(files.object, output);
+        delete_temporary_files(&files);
+    }
+    free(output);
+    return success;
+}
+
+// Remplace azur par le programme compilé : son code de sortie, ses entrées et
+// Ctrl-C fonctionnent donc comme si on l'avait lancé soi-même. Ne revient qu'en
+// cas d'échec.
+static bool run(const char *path, Program *program) {
+    TemporaryFiles files;
+    if (!create_temporary_files(&files)) {
+        return false;
+    }
+
+    // Une fois ouvert, le programme peut être lancé même si son fichier est
+    // supprimé : rien ne reste sur le disque, quoi qu'il arrive ensuite.
+    int descriptor = -1;
+    int reason = 0; // Copie de errno, que les appels suivants écrasent.
+    bool compiled = codegen_write_object(path, program, files.object) &&
+                    link_program(files.object, files.program);
+    if (compiled) {
+        descriptor = open(files.program, O_RDONLY | O_CLOEXEC);
+        reason = errno;
+    }
+    delete_temporary_files(&files);
+
+    if (compiled) {
+        extern char **environ;
+        char *arguments[] = {(char *)path, NULL};
+        if (descriptor >= 0) {
+            fexecve(descriptor, arguments, environ);
+            reason = errno;
+            close(descriptor);
+        }
+        diagnostic_report_tool(DIAG_CANNOT_RUN, strerror(reason));
+    }
+    return false;
+}
+
+static bool show_tree(const char *path, Program *program) {
+    (void)path;
+    ast_print_program(program, stdout);
+    return true;
+}
+
+static bool check(const char *path, Program *program) {
+    (void)path; // Rien de plus à faire : le programme est déjà vérifié.
+    (void)program;
+    return true;
+}
+
+typedef struct {
+    const char *name;
+    bool needs_check; // --tree s'en passe : il sert à comprendre une erreur.
+    bool (*execute)(const char *path, Program *program);
+} Command;
+
+static const Command commands[] = {
+    {"build", true, build},
+    {"run", true, run},
+    {"check", true, check},
+    {"--tree", false, show_tree},
+    {"--llvm", true, codegen_print_llvm},
+};
+
+static const Command *find_command(const char *name) {
+    for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++) {
+        if (strcmp(commands[i].name, name) == 0) {
+            return &commands[i];
+        }
+    }
+    return NULL;
+}
+
+static bool compile(const Command *command, const char *path, const Source *source) {
     Program program;
     if (!parser_parse(path, source->text, source->length, &program)) {
         return false;
     }
-
-    bool success = true;
-    if (show_tree) {
-        // Sans vérifier : l'arbre sert justement à comprendre une erreur.
-        ast_print_program(&program, stdout);
-    } else {
-        success = checker_check(path, &program);
-    }
+    bool success = !command->needs_check || checker_check(path, &program);
+    success = success && command->execute(path, &program);
     ast_free_program(&program);
     return success;
 }
 
-int main(int argc, char **argv) {
-    bool show_tree = argc == 3 && strcmp(argv[1], "--tree") == 0;
-    if (argc != 2 && !show_tree) {
+static bool run_compiler(int argc, char **argv) {
+    const Command *command = argc == 3 ? find_command(argv[1]) : NULL;
+    if (command == NULL) {
         diagnostic_report_tool(DIAG_USAGE, NULL);
-        return EXIT_FAILURE;
+        return false;
     }
 
-    const char *path = argv[argc - 1];
+    const char *path = argv[2];
     Source source;
     if (!read_file(path, &source)) {
-        return EXIT_FAILURE;
+        return false;
     }
-    bool success = compile(path, &source, show_tree);
+    bool success = compile(command, path, &source);
     free(source.text);
+    return success;
+}
+
+int main(int argc, char **argv) {
+    bool success = run_compiler(argc, argv);
+    codegen_shutdown();
     return success ? EXIT_SUCCESS : EXIT_FAILURE;
 }

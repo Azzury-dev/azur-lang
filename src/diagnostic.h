@@ -46,6 +46,11 @@ typedef enum {
     DIAG_USAGE,
     DIAG_CANNOT_READ_FILE,
     DIAG_OUT_OF_MEMORY,
+    DIAG_INTERNAL,
+    DIAG_CANNOT_WRITE_FILE,
+    DIAG_WRONG_EXTENSION,
+    DIAG_LINKER_FAILED,
+    DIAG_CANNOT_RUN,
 } DiagnosticKind;
 
 typedef struct {

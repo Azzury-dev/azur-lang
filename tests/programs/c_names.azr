@@ -1,0 +1,33 @@
+-- Des noms de la libc, du runtime et de LLVM ne gênent pas l'exécutable.
+function malloc(n: int): int
+  return n + 1
+end
+
+function exit(n: int)
+  print(n)
+end
+
+function printf()
+  print(3)
+end
+
+function azur_rt_print(n: int)
+  print(n * 2)
+end
+
+function azur_fn_main()
+  print(5)
+end
+
+function _start()
+  print(6)
+end
+
+function main()
+  print(malloc(0))
+  exit(2)
+  printf()
+  azur_rt_print(2)
+  azur_fn_main()
+  _start()
+end

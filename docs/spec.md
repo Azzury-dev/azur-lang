@@ -230,11 +230,13 @@ L’environnement de développement est Linux, avec GCC et LLVM. Les versions Wi
 
 | Commande | Effet |
 | --- | --- |
-| `azur build main.azr` | Crée l’exécutable |
+| `azur build main.azr` | Crée l’exécutable `main`, à côté du source |
 | `azur build main.azr --release` | Optimise et retire les contrats |
-| `azur run main.azr` | Compile puis lance |
+| `azur run main.azr` | Compile puis lance, et renvoie le code de sortie du programme |
+| `azur check main.azr` | Vérifie sans compiler |
 | `azur check main.azr --json` | Vérifie sans compiler, erreurs en JSON |
 | `azur fmt main.azr` | Met en forme le fichier |
+| `azur --llvm main.azr` | Affiche le code LLVM généré, avant optimisation |
 | `azur --tree main.azr` | Affiche l’arbre du programme sans vérifier les types, pour comprendre ou déboguer |
 
 Chaque erreur a un code stable, une position et, si possible, une correction :
@@ -290,8 +292,8 @@ Chaque version doit compiler de vrais programmes avant de passer à la suivante.
 - **Plusieurs erreurs** : les erreurs de noms et de types sont signalées ensemble. Une expression fautive ne provoque pas d’autres erreurs plus loin. Un nom inconnu est accompagné du nom le plus proche, s’il y en a un.
 - **Profondeur** : au plus 1000 niveaux de parenthèses, de blocs, de `elseif` ou d’opérations enchaînées comme `1 + 1 + 1`. Au-delà, erreur de compilation.
 - **Division entière** : `//` arrondit vers le bas, comme en Lua. `-7 // 2` donne `-4`.
-- **Division par zéro** : le programme s’arrête avec une erreur claire.
-- **Dépassement d’un `int`** : le programme s’arrête toujours avec une erreur. Le cas de `--release` sera décidé après la v0.
+- **Division par zéro** : le programme s’arrête avec l’erreur E0202.
+- **Dépassement d’un `int`** : le programme s’arrête toujours avec l’erreur E0201. Cela concerne `+ - *`, le moins unaire, et le plus petit `int` divisé par `-1`. Le cas de `--release` sera décidé après la v0.
 - **Logique** : `and`, `or` et `not` n’acceptent que des `bool` et donnent un `bool`. `and` et `or` n’évaluent la partie droite que si nécessaire.
 - **Reste `%`** : ajouté à la fin de la v0. Il suit la règle de Lua : `-7 % 2` donne `1`.
 - **Division `/`** : refusée avec une erreur dédiée, car elle donne un `float` (v0.1).
@@ -299,6 +301,11 @@ Chaque version doit compiler de vrais programmes avant de passer à la suivante.
 - **Noms** : lettres ASCII, chiffres et `_`, sans commencer par un chiffre.
 - **Entiers écrits dans le code** : en décimal, de `0` à `9223372036854775807`. Le signe moins est un opérateur à part.
 - **Mots-clés** : `and do else elseif end false function if local not or return then true while`.
+- **Erreurs à l’exécution** : même format que celles du compilateur, avec fichier, ligne et colonne. Ce que `print` a déjà affiché reste visible.
+- **Code de sortie** : `0` si `main` se termine, `1` après une erreur.
+- **Ordre d’évaluation** : de gauche à droite, pour les opérations comme pour les arguments.
+- **Optimisation** : un seul niveau. `--release` n’existe pas encore.
+- **Limite connue** : une récursion infinie épuise la pile. Le programme est alors tué par Linux (`SIGSEGV`), sans message d’Azur, et des `print` peuvent être perdus si la sortie va dans un fichier ou un tube.
 - **Pas encore dans la v0** : `for`, `break`, les chaînes et les `local` en haut d’un fichier.
 - **Messages d’erreur** : en français, au format `fichier:ligne:colonne: erreur CODE : message`. Les colonnes comptent les caractères à partir de 1.
 

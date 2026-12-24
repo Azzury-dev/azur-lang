@@ -1,0 +1,59 @@
+function sign(n: int): int
+  if n < 0 then
+    return -1
+  elseif n == 0 then
+    return 0
+  else
+    return 1
+  end
+end
+
+function first_multiple(n: int, minimum: int): int
+  local i = minimum
+  while true do
+    if i // n * n == i then
+      return i
+    end
+    i = i + 1
+  end
+  return 0
+end
+
+function countdown(n: int)
+  while n > 0 do
+    print(n)
+    n = n - 1
+    if n == 1 then
+      return
+    end
+  end
+  print(100)
+end
+
+function main()
+  print(sign(-5))
+  print(sign(0))
+  print(sign(5))
+  print(first_multiple(7, 50))
+  countdown(3)
+  countdown(0)
+
+  -- Chaque bloc a sa propre variable x.
+  local x = 1
+  if true then
+    local x = 2
+    x = x + 1
+    print(x)
+  end
+  print(x)
+
+  -- Un local dans une longue boucle ne doit pas remplir la pile.
+  local i = 0
+  local total = 0
+  while i < 3000000 do
+    local double = i * 2
+    total = total + double
+    i = i + 1
+  end
+  print(total)
+end

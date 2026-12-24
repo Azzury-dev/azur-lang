@@ -1,0 +1,25 @@
+function main()
+  print(1 + 2 * 3)
+  print(1 - 2 - 3)
+  print(-3 * 2)
+  print(- -4)
+
+  -- // arrondit vers le bas, même avec des nombres négatifs.
+  print(7 // 2)
+  print(-7 // 2)
+  print(7 // -2)
+  print(-7 // -2)
+  print(-8 // 2)
+  print(-1 // 2)
+  print(0 // -5)
+
+  -- Les bornes sont accessibles sans dépassement.
+  local maximum = 9223372036854775807
+  local minimum = -maximum - 1
+  print(maximum)
+  print(minimum)
+  print(minimum // 1)
+  print(minimum // 2)
+  print(maximum // -1)
+  print(-1 * maximum)
+end

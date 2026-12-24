@@ -1,11 +1,12 @@
 #!/bin/sh
 # Rôle : vérifier qu'un programme trop profond donne une erreur, sans planter.
-# Reçoit : la commande à lancer, par exemple build/azur.
+# Reçoit : le compilateur à tester, par exemple build/azur.
 # Produit : les échecs, et le code de sortie 1 s'il y en a.
 #
 # Les programmes sont fabriqués ici : ils seraient illisibles dans un fichier.
 
 source=build/depth.azr
+compiler=$1
 failures=0
 
 repeat() {
@@ -32,12 +33,11 @@ write_program() {
     } >"$source"
 }
 
-# check FORME PROFONDEUR CODE_ATTENDU COMMANDE...
+# check FORME PROFONDEUR CODE_ATTENDU
 check() {
     shape=$1 depth=$2 expected=$3
-    shift 3
     write_program "$shape" "$depth"
-    actual=$("$@" --tree "$source" 2>&1 >/dev/null)
+    actual=$("$compiler" --tree "$source" 2>&1 >/dev/null)
     status=$?
 
     if [ "$status" -ne "$expected" ]; then
@@ -50,12 +50,23 @@ check() {
 }
 
 for shape in parentheses unary chain calls blocks elseif; do
-    check "$shape" 900 0 "$@"
-    check "$shape" 1001 1 "$@"
-    check "$shape" 100000 1 "$@"
+    check "$shape" 900 0
+    check "$shape" 1001 1
+    check "$shape" 100000 1
 done
-check mixed 1 0 "$@"
-check mixed 50 1 "$@"
+check mixed 1 0
+check mixed 50 1
+
+# Le générateur parcourt aussi l'arbre : il doit accepter ce que le parser accepte.
+for shape in parentheses unary chain elseif; do
+    write_program "$shape" 900
+    "$compiler" run "$source"
+    status=$?
+    if [ "$status" -ne 0 ]; then
+        echo "ÉCHEC run $shape 900 : code de sortie $status"
+        failures=$((failures + 1))
+    fi
+done
 
 if [ "$failures" -gt 0 ]; then
     echo "profondeur : $failures échec(s)"

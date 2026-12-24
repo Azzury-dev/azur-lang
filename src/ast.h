@@ -6,7 +6,8 @@
 // - Une liste (instructions, arguments...) est chaînée par le champ next.
 // - Un champ inutile pour un genre de nœud reste à NULL.
 // - Les jetons pointent dans le source, qui doit rester en mémoire.
-// - Les champs marqués [checker] sont remplis par le vérificateur.
+// - Les champs marqués [checker] sont remplis par le vérificateur, ceux
+//   marqués [codegen] par le générateur.
 
 #ifndef AZUR_AST_H
 #define AZUR_AST_H
@@ -31,6 +32,8 @@ struct Variable {
     Type type;
     int block_depth;    // Sert seulement pendant la vérification.
     Variable *previous; // Sert seulement pendant la vérification.
+    void *storage;      // [codegen] Sa case en mémoire. void * et non un type de
+                        // LLVM, qui doit rester dans codegen.c.
 };
 
 // Profondeur maximale acceptée par le parser. Toutes les étapes parcourent

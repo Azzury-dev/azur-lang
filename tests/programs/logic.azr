@@ -1,0 +1,28 @@
+-- show affiche son nom, ce qui montre quelles parties sont évaluées.
+function show(name: int, value: bool): bool
+  print(name)
+  return value
+end
+
+function report(value: bool)
+  if value then
+    print(1)
+  else
+    print(0)
+  end
+end
+
+function main()
+  report(show(10, false) and show(11, true))
+  report(show(20, true) and show(21, true))
+  report(show(30, true) and show(31, false))
+  report(show(40, true) or show(41, false))
+  report(show(50, false) or show(51, true))
+  report(show(60, false) or show(61, false))
+  report(show(70, true) or show(71, true) and show(72, true))
+  report((show(80, false) or show(81, true)) and not show(82, false))
+
+  -- La division n'a jamais lieu.
+  local zero = 0
+  report(zero ~= 0 and 1 // zero == 1)
+end

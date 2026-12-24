@@ -14,7 +14,8 @@ typedef struct {
 } DiagnosticText;
 
 // Un code publié ne change plus de sens : des outils peuvent s'y fier.
-// E000x : lexer. E001x : parser. E01xx : vérificateur. E09xx : ligne de commande et système.
+// E000x : lexer. E001x : parser. E01xx : vérificateur.
+// E02xx : erreurs à l'exécution, dans runtime.c. E09xx : commande et système.
 static const DiagnosticText diagnostic_texts[] = {
     [DIAG_UNEXPECTED_CHARACTER] = {"E0001", "caractère inattendu"},
     [DIAG_INTEGER_TOO_LARGE] = {"E0002", "entier trop grand (maximum 9223372036854775807)"},
@@ -52,9 +53,19 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_MISSING_RETURN] = {"E0118", "'return' manquant sur au moins un chemin de la fonction"},
     [DIAG_MISPLACED_NOT] = {"E0119", "'not' s'applique seulement à"},
     [DIAG_NAME_OF_FUNCTION] = {"E0120", "ce nom est déjà celui d'une fonction"},
-    [DIAG_USAGE] = {"E0901", "utilisation : azur [--tree] fichier.azr"},
+    [DIAG_USAGE] = {"E0901", "utilisation : azur COMMANDE fichier.azr\n"
+                   "  build   crée l'exécutable\n"
+                   "  run     compile puis lance\n"
+                   "  check   vérifie sans compiler\n"
+                   "  --tree  affiche l'arbre\n"
+                   "  --llvm  affiche le code LLVM"},
     [DIAG_CANNOT_READ_FILE] = {"E0902", "lecture du fichier impossible"},
     [DIAG_OUT_OF_MEMORY] = {"E0903", "mémoire insuffisante"},
+    [DIAG_INTERNAL] = {"E0904", "erreur interne du compilateur"},
+    [DIAG_CANNOT_WRITE_FILE] = {"E0905", "écriture du fichier impossible"},
+    [DIAG_WRONG_EXTENSION] = {"E0906", "le nom du fichier doit finir par .azr"},
+    [DIAG_LINKER_FAILED] = {"E0907", "le linker (cc) est absent ou a échoué, exécutable non créé"},
+    [DIAG_CANNOT_RUN] = {"E0908", "lancement du programme impossible"},
 };
 
 static void print_header(SourcePosition position, const char *code) {

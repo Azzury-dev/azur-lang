@@ -1,18 +1,20 @@
 # Architecture du compilateur
 
-État : étape 3 sur 4 (build, lexer, parser, vérificateur). Ce document grandit à chaque étape.
+État : v0 complète, sauf l'opérateur `%`, décrit en bas de ce document.
 
 ## Outils utilisés
 
 Versions vérifiées le 24 décembre 2026 : LLVM 23.1.7, GCC 16.2.1, glibc
-2.44+r95, Valgrind 3.25.1. L'API de LLVM change entre versions majeures : si `codegen.c` ne compile plus après une mise
-à jour, compare d'abord avec `llvm-config --version`.
+2.44+r95, Valgrind 3.25.1. L'API de LLVM change entre
+versions majeures : si `codegen.c` ne compile plus après une mise à jour, compare
+d'abord avec `llvm-config --version`.
+
+Les programmes sont assemblés par `cc` (GCC), qui doit donc être installé.
 
 ## Le trajet d'un programme
 
 ```
 fichier.azr → main.c → lexer.c → parser.c → checker.c → codegen.c → linker → exécutable
-              fait     fait      fait       fait        étape 4     étape 4
 ```
 
 1. **main.c** lit tout le fichier en mémoire. Ce texte reste chargé jusqu'à la
@@ -20,7 +22,6 @@ fichier.azr → main.c → lexer.c → parser.c → checker.c → codegen.c → 
 2. **lexer.c** découpe le texte. Chaque appel à `lexer_next` renvoie un `Token` :
    son genre, son texte, sa ligne, sa colonne et sa valeur si c'est un entier.
    Les espaces et les commentaires disparaissent ici.
-
 3. **parser.c** demande les jetons un par un et construit l'arbre décrit dans
    `ast.h` : un `Program` contient des `Function`, qui contiennent des
    `Statement` (instructions), qui contiennent des `Expression`.
@@ -28,9 +29,15 @@ fichier.azr → main.c → lexer.c → parser.c → checker.c → codegen.c → 
 4. **checker.c** vérifie les noms et les types, et complète l'arbre : chaque
    `Expression` reçoit son `type`, et chaque utilisation d'une variable pointe
    vers sa déclaration (`Variable`). Ces champs sont marqués `[checker]` dans
-   `ast.h`. Le générateur n'aura donc aucun nom de variable à chercher.
+   `ast.h`. Le générateur n'a donc aucun nom de variable à chercher.
 
-Pour l'instant, `build/azur fichier.azr` vérifie le programme sans rien produire.
+5. **codegen.c** traduit l'arbre en code LLVM, le fait vérifier par LLVM
+   (`LLVMVerifyModule`), l'optimise et écrit un fichier objet `.o`.
+
+6. **main.c** lance `cc`, qui assemble ce `.o` et `runtime.o` en exécutable.
+   `runtime.o` vient de `runtime/runtime.c` et doit rester à côté de `azur`.
+
+Les commandes sont dans la table `commands` de `main.c`.
 
 ## Lire l'arbre
 
@@ -61,10 +68,47 @@ opération est entre parenthèses : `1 + 2 * 3` s'affiche `(1 + (2 * 3))`. Un
 - Les variables visibles forment une liste, la plus récente en premier. La
   première trouvée est donc la bonne, et `leave_block` retire celles du bloc.
 
+## Le générateur
+
+`build/azur --llvm fichier.azr` montre le code LLVM avant optimisation. Essaie-le
+sur un petit programme en lisant `codegen.c`.
+
+- Chaque variable a une case en mémoire (`alloca`), réservée au début de la
+  fonction. L'optimiseur en fait ensuite des registres.
+- `if`, `while`, `and`, `or` créent des blocs. `continue_in` choisit le bloc où
+  va la suite du code. Après un `return`, un bloc est fini : `block_is_finished`.
+- `stop_if` ajoute un contrôle : si la condition est vraie, le programme appelle
+  une fonction de `runtime.c` qui affiche l'erreur et s'arrête.
+- Une fonction Azur `f` s'appelle `azur_fn_f` dans l'exécutable, et celles du
+  runtime `azur_rt_...`. Aucun nom ne peut donc gêner ceux du C.
+- Une « erreur interne du compilateur » (E0904) est une faute de `codegen.c`, pas
+  du programme Azur.
+
+## Le runtime
+
+`runtime.c` contient `print`, les erreurs à l'exécution et le vrai `main`, qui
+appelle celui du programme. Pour y ajouter une fonction : l'écrire dans
+`runtime.c`, puis la déclarer avec les mêmes paramètres dans `declare_runtime`
+(`codegen.c`). Rien ne vérifie que les deux correspondent.
+
+## Les fichiers temporaires
+
+Le `.o` va dans un dossier temporaire, supprimé même en cas d'échec. Pendant ce
+temps, Ctrl-C est retardé pour que la suppression ait toujours lieu. `azur run`
+supprime l'exécutable juste avant de le lancer : Linux le permet si le fichier
+est déjà ouvert.
+
+## Les limites connues
+
+Une récursion infinie épuise la pile et le programme est tué par Linux
+(`SIGSEGV`), sans message d'Azur. Des `print` peuvent être perdus si la sortie va
+dans un fichier ou un tube. Certaines récursions simples, dont l'appel est la
+toute dernière action, deviennent des boucles et ne plantent pas.
+
 ## Les erreurs
 
-Tous les messages sont dans la table de `diagnostic.c`, chacun avec un code
-stable. Le lexer n'affiche rien : il renvoie un `TOKEN_ERROR` qui contient le
+Tous les messages du compilateur sont dans la table de `diagnostic.c`, chacun avec
+un code stable. Ceux des programmes compilés sont en haut de `runtime.c`. Le lexer n'affiche rien : il renvoie un `TOKEN_ERROR` qui contient le
 genre d'erreur, et le parser l'affiche. Le lexer peut donc continuer et trouver
 plusieurs erreurs d'un coup.
 
@@ -79,16 +123,20 @@ la fonction `diagnostic_report_...` dont la forme convient.
 ## Les tests
 
 - `make test` : lance tout.
-- `make valgrind` : relance tout en cherchant les fuites et accès invalides.
-  Sur Arch, Valgrind télécharge les symboles de la glibc. S'il refuse de démarrer
+- `make asan` : même chose avec AddressSanitizer, qui trouve les fuites et les
+  accès invalides.
+- `make valgrind` : cherche les mêmes problèmes avec Valgrind, dans
+  `tests/run_valgrind.sh`. Compte moins d'une minute. S'il refuse de démarrer
   (« function redirection »), la glibc n'est plus à jour : `sudo pacman -Syu`.
-- `make asan` : cherche les mêmes problèmes avec AddressSanitizer, plus vite.
 - `tests/test_lexer.c` : teste le lexer directement.
-- `tests/run_programs.sh` : teste le compilateur entier sur trois dossiers.
+- `tests/run_programs.sh` : teste le compilateur entier sur quatre dossiers.
   - `tests/errors/NOM.azr` : programme fautif, message attendu dans `NOM.expected`.
   - `tests/trees/NOM.azr` : programme correct, arbre attendu dans `NOM.expected`.
   - `tests/valid/NOM.azr` : programme correct, accepté sans aucun message.
+  - `tests/programs/NOM.azr` : programme lancé. `NOM.expected` contient ce qu'il
+    affiche, puis `[code N]`, son code de sortie.
 - `tests/run_depth.sh` : fabrique des programmes très profonds et vérifie E0019.
+- `tests/run_build.sh` : noms de fichiers difficiles, fichiers temporaires.
 
 ## Comment ajouter un mot-clé
 
@@ -103,7 +151,9 @@ la fonction `diagnostic_report_...` dont la forme convient.
 7. `checker.c` : ajoute un `case` dans `check_statement` et sa fonction
    `check_...`. Vérifie aussi si `always_returns` est concernée.
 8. `tests/valid/` et `tests/errors/` : ajoute un exemple correct et un fautif.
-9. Générateur : à compléter à l'étape 4.
+9. `codegen.c` : ajoute un `case` dans `generate_statement` et sa fonction
+   `generate_...`, sur le modèle de `generate_while`.
+10. `tests/programs/` : ajoute un programme qui l'utilise.
 
 ## Comment ajouter un opérateur
 
@@ -119,7 +169,34 @@ la fonction `diagnostic_report_...` dont la forme convient.
 7. `checker.c` : ajoute un `case` dans `binary_result`, à côté des opérateurs qui
    ont les mêmes types. Pour un opérateur unaire, complète `unary_result`.
 8. `tests/errors/types_operands.azr` et `.expected` : ajoute un mauvais type.
-9. Générateur : à compléter à l'étape 4.
+9. `codegen.c` : ajoute un `case` dans `generate_binary` (ou `generate_unary`).
+   Sans lui, la compilation s'arrête avec E0904.
+10. `tests/programs/` : ajoute un programme qui l'utilise, erreurs comprises.
+
+### Le cas de `%`
+
+Suis les étapes ci-dessus, avec ces détails :
+
+- **Lexer** (1, 2) : un seul caractère, sur le modèle de `*`. Nom proposé :
+  `TOKEN_PERCENT`.
+- **Spec** (4) : ajoute `%` aux opérateurs, aux priorités et aux types, et
+  retire « ajouté à la fin de la v0 » de sa ligne.
+- **Parser** (5) : même priorité que `*` et `//`, donc un `case` à côté d'eux.
+- **Arbre** (6) : par exemple `p(1 + x % 2)` et `p(8 % 5 * 2)`.
+- **Vérificateur** (7) : un `case` à côté de `TOKEN_STAR`.
+- **Générateur** (9) : écris une fonction `floor_remainder` à côté de
+  `floor_division`. Trois pièges :
+  1. *Division par zéro* : même contrôle que dans `check_division`, premier
+     `stop_if` seulement. Le mieux est d'en faire une petite fonction commune.
+  2. *Plus petit int* `% -1` : le résultat est 0, mais le calcul fait planter le
+     processeur. Remplace le diviseur par 1 quand il vaut -1 (`LLVMBuildSelect`)
+     avant `LLVMBuildSRem` : le reste est 0 dans les deux cas.
+  3. *Signe* : `LLVMBuildSRem` donne -1 pour `-7 % 2`, Azur veut 1. Si le reste
+     n'est pas nul et que son signe diffère de celui du diviseur, ajoute le
+     diviseur au reste (`LLVMBuildAdd`, aucun dépassement possible).
+- **Tests** (10) : `7 % 2` = 1, `-7 % 2` = 1, `7 % -2` = -1, `-7 % -2` = -1,
+  `-8 % 2` = 0, le plus petit int `% -1` = 0, et `7 % 0` qui s'arrête avec E0202.
+- **CLAUDE.md** : retire la ligne qui demande de ne pas implémenter `%`.
 
 ## Comment ajouter un type
 
@@ -131,4 +208,6 @@ si ses valeurs s'écrivent d'une nouvelle façon (comme `3.14`).
 2. `checker.c` : ajoute son nom dans `known_types` (`resolve_type`), puis décide
    quels opérateurs l'acceptent dans `binary_result` et `unary_result`.
 3. `docs/spec.md`, `tests/valid/` et `tests/errors/` : la règle et ses exemples.
-4. Générateur : à compléter à l'étape 4.
+4. `codegen.c` : ajoute-le dans `llvm_type`, puis ses valeurs dans
+   `generate_expression` et ses opérations dans `generate_binary`.
+5. `tests/programs/` : ajoute un programme qui l'utilise.

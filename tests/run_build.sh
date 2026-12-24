@@ -1,0 +1,78 @@
+#!/bin/sh
+# Rôle : tester azur build, azur run et --llvm sur le disque.
+# Reçoit : le compilateur à tester, par exemple build/azur.
+# Produit : les échecs, et le code de sortie 1 s'il y en a.
+
+directory=$(pwd)/build/tests
+rm -rf "$directory"
+mkdir -p "$directory/temporary" "$directory/source"
+# azur doit y créer ses fichiers temporaires : on vérifie qu'il n'y reste rien.
+export TMPDIR="$directory/temporary"
+compiler=$1
+failures=0
+
+# expect DESCRIPTION OBTENU ATTENDU
+expect() {
+    if [ "$2" != "$3" ]; then
+        echo "ÉCHEC $1 : attendu « $3 », obtenu « $2 »"
+        failures=$((failures + 1))
+    fi
+}
+
+write_program() {
+    printf 'function main()\n  print(%s)\nend\n' "$2" >"$1"
+}
+
+# Des noms qu'un shell, cc ou ld pourraient mal comprendre.
+for name in simple 'deux mots' "l'été" 'a"b' '$HOME' '`id`' 'x;exit 3' 'a&b|c' \
+    '*' '-o' '@fichier' 'a%sb' '%s' 'a\b' 'point.point' '(a)' 'a,b' 'a
+b'; do
+    source="$directory/source/$name.azr"
+    write_program "$source" 42
+    expect "build $name" "$("$compiler" build "$source" 2>&1; echo $?)" 0
+    expect "exécution $name" "$("$directory/source/$name" 2>&1; echo $?)" "42
+0"
+    expect "run $name" "$("$compiler" run "$source" 2>&1; echo $?)" "42
+0"
+done
+
+# Mêmes risques avec un chemin relatif, qui commence vraiment par - ou @.
+relative=$(pwd)/$compiler
+for name in -o @fichier; do
+    rm "$directory/source/$name"
+    expect "build relatif $name" \
+        "$(cd "$directory/source" && "$relative" build "$name.azr" 2>&1; echo $?)" 0
+    expect "exécution relative $name" "$("$directory/source/$name")" 42
+done
+
+# Un second build remplace l'exécutable.
+write_program "$directory/source/simple.azr" 43
+"$compiler" build "$directory/source/simple.azr"
+expect "second build" "$("$directory/source/simple")" 43
+
+# Erreurs : pas d'exécutable, code 1.
+write_program "$directory/source/faux.azr" inconnue
+"$compiler" build "$directory/source/faux.azr" 2>/dev/null
+expect "code d'un programme fautif" $? 1
+expect "exécutable d'un programme fautif" "$(ls "$directory/source/faux" 2>/dev/null)" ""
+write_program "$directory/source/sans_extension" 1
+"$compiler" build "$directory/source/sans_extension" 2>/dev/null
+expect "code sans extension .azr" $? 1
+mkdir "$directory/source/dossier"
+write_program "$directory/source/dossier.azr" 1
+"$compiler" build "$directory/source/dossier.azr" 2>/dev/null
+expect "code si le linker échoue" $? 1
+
+# Un disque plein ne doit pas passer inaperçu.
+"$directory/source/simple" >/dev/full 2>/dev/null
+expect "code si la sortie est pleine" $? 1
+
+expect "--llvm montre main" \
+    "$("$compiler" --llvm "$directory/source/simple.azr" | grep -c 'define void @azur_fn_main')" 1
+expect "fichiers temporaires" "$(ls -A "$TMPDIR")" ""
+
+if [ "$failures" -gt 0 ]; then
+    echo "build et run : $failures échec(s)"
+    exit 1
+fi
+echo "build et run : OK"

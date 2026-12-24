@@ -1,0 +1,6 @@
+function main()
+  local maximum = 9223372036854775807
+  print(1)
+  print(maximum * 2)
+  print(2)
+end

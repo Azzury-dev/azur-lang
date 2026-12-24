@@ -1,0 +1,10 @@
+function main()
+  print(fib(30))
+end
+
+function fib(n: int): int
+  if n < 2 then
+    return n
+  end
+  return fib(n - 1) + fib(n - 2)
+end
