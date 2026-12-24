@@ -70,7 +70,8 @@ typedef struct {
     LLVMValueRef old_value;     // For EXPRESSION_OLD_VALUE: owned, and read only once.
     Held *held;                 // Objects owned by the current computation.
     LLVMBasicBlockRef failure;  // Block of failure_block that returns to the caller.
-    bool has_pcall;             // The program contains at least one pcall.
+    bool has_pcall;             // See Program.
+    bool has_callbacks;         // See Program.
     LLVMValueRef file_name; // For runtime errors.
     // Functions of runtime.c.
     LLVMValueRef print_int;
@@ -178,6 +179,7 @@ static LLVMTypeRef llvm_type(const Codegen *codegen, const Type *type) {
                    : optional_type(codegen, llvm_type(codegen, type->element));
     case TYPE_NIL:
     case TYPE_C_STRING:
+    case TYPE_C_POINTER:
         return codegen->object_type;
     case TYPE_C_INT:
         return codegen->c_int_type;
@@ -1532,9 +1534,21 @@ static LLVMValueRef int_to_c_int(Codegen *codegen, LLVMValueRef value, Token tok
     return result;
 }
 
+static bool is_optional_pointer(const Type *type) {
+    return type->kind == TYPE_OPTIONAL && type->element->kind == TYPE_C_POINTER;
+}
+
+// Type of the parameters and of the result of an extern function.
+static LLVMTypeRef c_type(const Codegen *codegen, const Type *type) {
+    return is_optional_pointer(type) ? codegen->object_type : llvm_type(codegen, type);
+}
+
 // The other types have the same shape in C and in Azur.
 static LLVMValueRef convert_to_c(Codegen *codegen, const Type *type, LLVMValueRef value,
                                  Token token) {
+    if (is_optional_pointer(type)) { // nil already holds the address NULL.
+        return LLVMBuildExtractValue(codegen->builder, value, 1, "address");
+    }
     switch (type->kind) {
     case TYPE_C_INT:
         return int_to_c_int(codegen, value, token);
@@ -1551,6 +1565,13 @@ static LLVMValueRef convert_from_c(Codegen *codegen, const Type *type, LLVMValue
     }
     if (type != NULL && type->kind == TYPE_C_STRING) {
         return call_function(codegen, codegen->string_from_c, &value, 1);
+    }
+    if (type != NULL && (type->kind == TYPE_C_POINTER || is_optional_pointer(type))) {
+        LLVMValueRef exists = LLVMBuildIsNotNull(codegen->builder, value, "exists");
+        LLVMValueRef empty =
+            LLVMConstNull(optional_type(codegen, codegen->object_type));
+        LLVMValueRef result = LLVMBuildInsertValue(codegen->builder, empty, exists, 0, "");
+        return LLVMBuildInsertValue(codegen->builder, result, value, 1, "pointer");
     }
     return value;
 }
@@ -1641,6 +1662,19 @@ static LLVMTypeRef closure_code_type(const Codegen *codegen, const Type *type) {
     LLVMTypeRef code = LLVMFunctionType(result, types, count, false);
     free(types);
     return code;
+}
+
+// Calls a function used as a value, of this type. arguments starts with the closure.
+static LLVMValueRef call_closure(Codegen *codegen, const Type *type, LLVMValueRef *arguments,
+                                 unsigned count) {
+    LLVMTypeRef fields[] = {codegen->int_type, codegen->object_type, codegen->object_type};
+    LLVMTypeRef layout = LLVMStructTypeInContext(codegen->context, fields, 3, false);
+    LLVMValueRef address =
+        LLVMBuildStructGEP2(codegen->builder, layout, arguments[0], CLOSURE_CODE, "code");
+    LLVMValueRef code =
+        LLVMBuildLoad2(codegen->builder, codegen->object_type, address, "code");
+    return LLVMBuildCall2(codegen->builder, closure_code_type(codegen, type), code, arguments,
+                          count, "");
 }
 
 // A function that captures nothing: a single object is enough, never counted, like the
@@ -1753,6 +1787,72 @@ static LLVMValueRef generate_closure(Codegen *codegen, Function *lambda) {
     return closure;
 }
 
+// --- Azur functions given to C ---
+
+static void extend_bools(const Codegen *codegen, LLVMValueRef function, LLVMTypeRef type);
+
+static LLVMTypeRef callback_code_type(const Codegen *codegen, const Type *type) {
+    unsigned count = (unsigned)type->parameter_count;
+    LLVMTypeRef *types = allocate(count * sizeof(LLVMTypeRef));
+    for (unsigned i = 0; i < count; i++) {
+        types[i] = c_type(codegen, type->parameters[i]);
+    }
+    LLVMTypeRef result =
+        type->element != NULL ? c_type(codegen, type->element) : codegen->nothing_type;
+    LLVMTypeRef code = LLVMFunctionType(result, types, count, false);
+    free(types);
+    return code;
+}
+
+// Does the call with the parameters received from C, and returns the result to C.
+static void generate_callback_body(Codegen *codegen, const Type *type, const Type *azur_type,
+                                   LLVMValueRef closure, Token token) {
+    unsigned count = (unsigned)type->parameter_count + 1;
+    LLVMValueRef *values = allocate(count * sizeof(LLVMValueRef));
+    values[0] = closure;
+    for (unsigned i = 1; i < count; i++) {
+        values[i] = convert_from_c(codegen, type->parameters[i - 1],
+                                   LLVMGetParam(codegen->function, i - 1));
+    }
+    LLVMValueRef result = call_closure(codegen, azur_type, values, count);
+    for (unsigned i = 1; i < count; i++) {
+        if (is_counted(azur_type->parameters[i - 1])) {
+            release(codegen, values[i]);
+        }
+    }
+    free(values);
+    leave_if_failed(codegen);
+    if (type->element == NULL) {
+        LLVMBuildRetVoid(codegen->builder);
+    } else {
+        LLVMBuildRet(codegen->builder, convert_to_c(codegen, type->element, result, token));
+    }
+}
+
+// Creates the function that C will call. type has the types of C, azur_type those of the
+// Azur function, whose closure is a constant. After an error, C goes on until it returns
+// to Azur: until then, the function does nothing and gives 0.
+static LLVMValueRef generate_callback(Codegen *codegen, const Type *type,
+                                      const Type *azur_type, LLVMValueRef closure,
+                                      Token token) {
+    Codegen outer = *codegen;
+    LLVMBasicBlockRef current = current_block(codegen);
+    LLVMTypeRef code_type = callback_code_type(codegen, type);
+    LLVMValueRef callback =
+        add_internal_function(codegen, FUNCTION_PREFIX ".callback", code_type);
+    extend_bools(codegen, callback, code_type);
+    codegen->function = callback;
+    codegen->failure = NULL;
+    codegen->held = NULL;
+    codegen->variables = NULL;
+    continue_in(codegen, new_block(codegen, "entry"));
+    leave_if_failed(codegen);
+    generate_callback_body(codegen, type, azur_type, closure, token);
+    *codegen = outer;
+    continue_in(codegen, current);
+    return callback;
+}
+
 // --- Calls ---
 
 // values holds the arguments, in order.
@@ -1760,12 +1860,19 @@ static LLVMValueRef call_extern(Codegen *codegen, const Expression *call,
                                 LLVMValueRef *values, unsigned count) {
     const Expression *argument = call->arguments;
     const Parameter *parameter = call->function->parameters;
+    bool is_library = call->function->module->is_library;
     for (unsigned i = 0; i < count; i++) {
-        values[i] = convert_to_c(codegen, parameter->type, values[i], argument->token);
+        values[i] = parameter->type->kind == TYPE_FUNCTION && !is_library
+                        ? generate_callback(codegen, parameter->type, argument->type,
+                                            values[i], argument->token)
+                        : convert_to_c(codegen, parameter->type, values[i], argument->token);
         argument = argument->next;
         parameter = parameter->next;
     }
     LLVMValueRef result = call_function(codegen, call->function->code, values, count);
+    if (codegen->has_callbacks) {
+        leave_if_failed(codegen);
+    }
     return convert_from_c(codegen, call->function->return_type, result);
 }
 
@@ -1810,14 +1917,8 @@ static LLVMValueRef call_azur(Codegen *codegen, const Expression *call, Argument
         return call_function(codegen, call->function->code, arguments.values,
                              arguments.count);
     }
-    LLVMTypeRef fields[] = {codegen->int_type, codegen->object_type, codegen->object_type};
-    LLVMTypeRef layout = LLVMStructTypeInContext(codegen->context, fields, 3, false);
-    LLVMValueRef address = LLVMBuildStructGEP2(codegen->builder, layout, arguments.values[0],
-                                               CLOSURE_CODE, "code");
-    LLVMValueRef code =
-        LLVMBuildLoad2(codegen->builder, codegen->object_type, address, "code");
-    LLVMTypeRef type = closure_code_type(codegen, ast_value_type(call->left));
-    return LLVMBuildCall2(codegen->builder, type, code, arguments.values, arguments.count, "");
+    return call_closure(codegen, ast_value_type(call->left), arguments.values,
+                        arguments.count);
 }
 
 static LLVMValueRef generate_call(Codegen *codegen, const Expression *call) {
@@ -2561,6 +2662,9 @@ static void generate_pcall(Codegen *codegen, Statement *statement) {
     LLVMValueRef result = call_azur(codegen, call, arguments);
     LLVMValueRef message = call_function(codegen, codegen->end_pcall, NULL, 0);
     release_arguments(codegen, arguments);
+    if (codegen->has_callbacks) {
+        leave_if_failed(codegen); // An abandoned coroutine: see azur_rt_error_state.
+    }
 
     LLVMValueRef ok = LLVMBuildIsNull(codegen->builder, message, "ok");
     const Type *type = call->type;
@@ -2629,14 +2733,17 @@ static void generate_block(Codegen *codegen, Statement *statement) {
 
 // A bool fits in 1 bit for LLVM, but in a whole byte for C. Without the
 // zeroext attribute, the other 7 bits could hold anything. To call
-// for any function written in C.
-static void extend_bools(const Codegen *codegen, LLVMValueRef function,
-                         const LLVMTypeRef *parameters, unsigned count) {
+// for any function written in C, or called by C.
+static void extend_bools(const Codegen *codegen, LLVMValueRef function, LLVMTypeRef type) {
     const char *name = "zeroext";
     unsigned kind = LLVMGetEnumAttributeKindForName(name, strlen(name));
     LLVMAttributeRef attribute = LLVMCreateEnumAttribute(codegen->context, kind, 0);
+    if (LLVMGetReturnType(type) == codegen->bool_type) {
+        LLVMAddAttributeAtIndex(function, LLVMAttributeReturnIndex, attribute);
+    }
+    unsigned count = LLVMCountParams(function);
     for (unsigned i = 0; i < count; i++) {
-        if (parameters[i] == codegen->bool_type) {
+        if (LLVMTypeOf(LLVMGetParam(function, i)) == codegen->bool_type) {
             // Number 0 is the result: the parameters start at 1.
             LLVMAddAttributeAtIndex(function, i + 1, attribute);
         }
@@ -2658,14 +2765,13 @@ static LLVMValueRef add_internal_function(Codegen *codegen, const char *name,
     return function;
 }
 
-static LLVMValueRef add_extern_function(Codegen *codegen, const char *name, LLVMTypeRef type,
-                                        const LLVMTypeRef *parameters, unsigned count) {
+static LLVMValueRef add_extern_function(Codegen *codegen, const char *name, LLVMTypeRef type) {
     // A C function can be declared in several files.
     LLVMValueRef function = LLVMGetNamedFunction(codegen->module, name);
     if (function == NULL) {
         function = LLVMAddFunction(codegen->module, name, type);
     }
-    extend_bools(codegen, function, parameters, count);
+    extend_bools(codegen, function, type);
     return function;
 }
 
@@ -2681,17 +2787,19 @@ static void declare_function(Codegen *codegen, Function *function) {
     unsigned index = 0;
     for (const Parameter *parameter = function->parameters; parameter != NULL;
          parameter = parameter->next) {
-        types[index] = llvm_type(codegen, parameter->type);
+        types[index] = ast_is_extern(function) ? c_type(codegen, parameter->type)
+                                               : llvm_type(codegen, parameter->type);
         index++;
     }
 
-    LLVMTypeRef result_type = function->return_type != NULL
-                                  ? llvm_type(codegen, function->return_type)
-                                  : codegen->nothing_type;
+    LLVMTypeRef result_type = function->return_type == NULL ? codegen->nothing_type
+                              : ast_is_extern(function)
+                                  ? c_type(codegen, function->return_type)
+                                  : llvm_type(codegen, function->return_type);
     LLVMTypeRef type = LLVMFunctionType(result_type, types, count, false);
     char *name = binary_name(function);
     function->code = ast_is_extern(function)
-                         ? add_extern_function(codegen, name, type, types, count)
+                         ? add_extern_function(codegen, name, type)
                          : add_internal_function(codegen, name, type);
     free(name);
     free(types);
@@ -2849,7 +2957,7 @@ static LLVMValueRef declare_runtime_function(Codegen *codegen, const char *name,
                                              unsigned count) {
     LLVMTypeRef type = LLVMFunctionType(result, parameters, count, false);
     LLVMValueRef function = LLVMAddFunction(codegen->module, name, type);
-    extend_bools(codegen, function, parameters, count);
+    extend_bools(codegen, function, type);
     return function;
 }
 
@@ -3100,6 +3208,7 @@ static void generate_functions(Codegen *codegen, const Module *module) {
 // the caller must call dispose_codegen.
 static bool generate_module(Codegen *codegen, Program *program) {
     codegen->has_pcall = program->has_pcall;
+    codegen->has_callbacks = program->has_callbacks;
     codegen->context = LLVMContextCreate();
     codegen->module = LLVMModuleCreateWithNameInContext("azur", codegen->context);
     codegen->builder = LLVMCreateBuilderInContext(codegen->context);

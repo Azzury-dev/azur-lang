@@ -1,6 +1,6 @@
 // Role: what the C files of the runtime share: the objects they create.
 // Receives: nothing.
-// Produces: the types String and Array, used by runtime.c and library.c.
+// Produces: the types String and Array, and the state of errors.
 
 #ifndef AZUR_RUNTIME_H
 #define AZUR_RUNTIME_H
@@ -38,6 +38,31 @@ typedef struct {
     int64_t capacity; // Number of elements reserved in data.
     char *data;       // The values, one after the other.
 } Array;
+
+// Memory is not initialized after the header. The object belongs to the caller.
+Object *azur_rt_new_object(int64_t size, Destroy *destroy);
+void azur_rt_retain(Object *object);
+void azur_rt_release(Object *object);
+void azur_rt_drop(Object *object, Object **dead); // For a function of the Destroy type.
+void azur_rt_out_of_memory(void);
+
+// True between a catchable error and the end of the pcall that catches it. The generated
+// code reads this variable after each call: if it is true, the current function releases its
+// objects and returns to its caller at once.
+extern bool azur_rt_has_failed;
+
+// Only when azur_rt_has_failed is true.
+typedef struct {
+    String *message;
+    bool is_cancelled; // An abandoned coroutine is leaving its functions: see coroutine.c.
+} ErrorState;
+extern ErrorState azur_rt_error_state;
+extern int64_t azur_rt_pcall_depth; // Number of pcall in progress.
+
+// Start of the stack of the current coroutine, where it must not write. NULL outside of any
+// coroutine.
+#define AZUR_GUARD_SIZE ((size_t)64 * 1024)
+extern char *azur_rt_stack_guard;
 
 Array *azur_rt_new_array(int64_t length, int64_t element_size, bool has_objects);
 

@@ -170,6 +170,21 @@ expect "infinite recursion at the end of a function" \
 azur: error E0210: too many nested calls, probably an infinite recursion
 1"
 cat >"$directory/source/loop.azr" <<'END'
+import "std/coroutine" as coroutine
+function f(n: int): int
+  return f(n + 1)
+end
+function main()
+  print("before")
+  coroutine.resume(coroutine.create(function() print(f(1)) end))
+end
+END
+"$compiler" build "$directory/source/loop.azr"
+expect "infinite recursion in a coroutine" \
+    "$(timeout 10 "$directory/source/loop" 2>&1; echo $?)" "before
+azur: error E0210: too many nested calls, probably an infinite recursion
+1"
+cat >"$directory/source/loop.azr" <<'END'
 function main()
   local function f(n: int): int return f(n + 1) end
   print("before")

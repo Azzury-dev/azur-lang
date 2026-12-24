@@ -1,0 +1,46 @@
+-- Role: std/coroutine, functions that can stop in the middle and go on later, as in Lua.
+-- Receives: a function without parameters: it captures what it needs.
+-- Produces: a Coroutine, which resume runs until its next yield.
+--
+-- The two sides exchange values of type any. An error in the coroutine goes through resume,
+-- like any call. An abandoned coroutine is freed, with everything it holds.
+
+extern "azur" function azur_rt_coroutine_new(body: () -> ()): Handle
+extern "azur" function azur_rt_coroutine_resume(handle: Handle, value: any): any
+extern "azur" function azur_rt_coroutine_yield(value: any): any
+extern "azur" function azur_rt_coroutine_status(handle: Handle): string
+extern "azur" function azur_rt_in_coroutine(): bool
+
+-- Created by the runtime, which keeps its own data after this field.
+type Handle = { unused: int }
+
+export type Coroutine = { handle: Handle }
+
+-- The function only starts at the first resume.
+export function create(body: () -> ()): Coroutine
+  return { handle = azur_rt_coroutine_new(body) }
+end
+
+-- "suspended", "running", "normal" if it is waiting for another one, or "dead" if finished.
+export function status(coroutine: Coroutine): string
+  return azur_rt_coroutine_status(coroutine.handle)
+end
+
+-- Runs the coroutine until its next yield, whose value it returns, or until its end, which
+-- gives nil. The yield in progress returns value.
+export function resume(coroutine: Coroutine, value: any): any
+  local state = status(coroutine)
+  if state ~= "suspended" then
+    error(`cannot resume a coroutine that is {state}`)
+  end
+  return azur_rt_coroutine_resume(coroutine.handle, value)
+end
+
+-- Stops the coroutine in progress and gives value to its resume. Returns the value given by
+-- the next resume.
+export function yield(value: any): any
+  if not azur_rt_in_coroutine() then
+    error("yield outside of a coroutine")
+  end
+  return azur_rt_coroutine_yield(value)
+end

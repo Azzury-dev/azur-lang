@@ -290,7 +290,7 @@ v0.1 extends some of these rules to `float` and `string`: see the next section.
 - **Variables**: `local` always needs a value. The type is optional: `local x: int = 5`.
 - **`return`**: always last in its block, with or without a value.
 - **Statements**: only a function call can serve as a statement, not an expression like `x + 1`.
-- **Scope**: a variable is visible until the end of its block. Redeclaring it in the same block is an error, in an inner block it is allowed. The parameters belong to the same block as the body of the function.
+- **Scope**: a variable is visible until the end of its block. Redeclaring it in the same block is an error, in an inner block it is allowed. `_`, for the values that are not used, can be redeclared everywhere. The parameters belong to the same block as the body of the function.
 - **Types**: the type of a variable never changes. `+ - * // %` and `< <= > >=` need two `int`s. `==` and `~=` need two values of the same type. The conditions of `if` and `while` are `bool`s.
 - **`not a == b` with `int`s**: error that suggests `not (a == b)` or `a ~= b`. Same with the other comparisons.
 - **Functions**: a function can be called before its definition. Two functions cannot have the same name, and `print` cannot be redefined. A variable or a parameter cannot have the name of a function of the file, nor `print`.
@@ -480,6 +480,17 @@ v0.1 extends some of these rules to `float` and `string`: see the next section.
 - **Dependency of a dependency**: visible in `pkg/` like the others. A package from git cannot depend on a folder of the computer.
 - **Choice of the versions**: the highest version asked for by the packages kept. The order of the dependencies does not matter.
 - **Safety**: nothing is run during the installation. An installation that fails changes nothing. No file is written outside of `pkg/`, `azur.toml` and `azur.lock`. A package can only import its own files, `std/` and `pkg/`, and must declare its C libraries.
+
+### Details of v0.7
+
+- **`c_pointer`**: address given by C, which Azur can only keep, compare with `==` and give back. Unlike `c_int` and `c_string`, it is a type like the others: in a local, a field... An `extern` function that returns a `c_pointer` gives a `c_pointer?`: `nil` is `NULL`. A `c_pointer?` parameter accepts `nil`. Nothing frees it: call the function planned for that by the library.
+- **Function given to C**: `extern "c" function f(visit: (c_string, c_int) -> c_int)`. Seen from Azur, `visit` is a `(string?, int) -> int`: a string or an address that comes from C can be `nil`. C has no place for captured variables, so only a function of the file, or an anonymous one that uses no `local` of another function, is accepted. The file `local`s are allowed.
+- **Error in such a function**: C receives 0 at each call until it returns, then the error goes on in Azur, up to the `pcall`. C must only call it in the main thread.
+- **Missing arguments**: the last parameters of type `any` can be missing, like those of type `T?`.
+- **Coroutines**: `import "std/coroutine" as coroutine`, then `create(f)`, `resume(co, value)`, `yield(value)` and `status(co)`, as in Lua. `f` takes no parameter and returns nothing: it captures what it needs. The values exchanged are `any`s. The type is `coroutine.Coroutine`.
+- **`resume` returns the value given to `yield`**, or `nil` at the end. Unlike Lua, it does not return `ok` first: an error goes through it as through any call. To catch it: `pcall(coroutine.resume, co)`. The coroutine is then dead.
+- **Abandoned coroutine**: freed like any object, with everything its calls in progress hold. None of its code runs again.
+- **Stack**: 4 MB per coroutine, that Linux only gives as it is used. An infinite recursion gives error E0210.
 
 ### Comparative test at v0.2
 

@@ -19,7 +19,7 @@ SOURCES = src/lexer.c src/memory.c src/ast.c src/types.c src/parser.c src/module
 OBJECTS = $(SOURCES:src/%.c=build/%.o)
 
 # The C part of the compiled programs.
-RUNTIME = build/runtime.o build/library.o
+RUNTIME = build/runtime.o build/library.a
 
 # The files provided by Azur: the prelude, and those imported with "std/...".
 LIBRARY = build/prelude.azr $(patsubst runtime/%,build/%,$(wildcard runtime/std/*.azr))
@@ -47,6 +47,10 @@ build/%.o: src/%.c | build
 # One section per function: the linker can then leave out those the program does not use.
 build/%.o: runtime/%.c | build
 	$(CC) $(CFLAGS) -O2 -ffunction-sections -fdata-sections -MMD -c $< -o $@
+
+# In an archive, the linker only takes the files that the program needs.
+build/library.a: build/library.o build/coroutine.o
+	$(AR) rcs $@ $^
 
 build/%.o: tests/%.c | build
 	$(CC) $(CFLAGS) -Isrc -MMD -c $< -o $@

@@ -22,6 +22,7 @@ typedef enum {
     TYPE_STRING,
     TYPE_C_INT,    // C int, 32 bits. Only in an extern function.
     TYPE_C_STRING, // C char *. Only in an extern function.
+    TYPE_C_POINTER, // Any other C address. Azur can only keep it and give it back to C.
     TYPE_NIL,      // The nil value, before we know which T? it becomes.
     TYPE_OPTIONAL, // T?: an element, or nil.
     TYPE_ARRAY,    // {T}: array of elements.

@@ -239,7 +239,8 @@ typedef struct {
     Module *modules; // The prelude, the imported files, then the main file.
     const char *library; // Folder of prelude.azr and std, with its final /. Not owned.
     char *project_folder; // [modules] Where azur.toml is, allocated, or NULL.
-    bool has_pcall; // [checker] A pcall is written somewhere.
+    bool has_pcall; // [checker] An error can make functions return, instead of stopping.
+    bool has_callbacks; // [checker] An extern function can call Azur functions.
     TypeList types; // All the types written in the program or inferred.
 } Program;
 

@@ -1,6 +1,6 @@
 tests/errors/any.azr:3:15: error E0171: an any can already be nil, write any without ?: 'any?'
-tests/errors/any.azr:25:26: error E0146: type not allowed in an extern function (allowed: c_int c_string int float bool): 'any'
-tests/errors/any.azr:25:32: error E0146: type not allowed in an extern function (allowed: c_int c_string int float bool): 'any'
+tests/errors/any.azr:25:26: error E0146: type not allowed in an extern function (allowed: c_int c_string c_pointer int float bool, and functions of these types): 'any'
+tests/errors/any.azr:25:32: error E0146: type not allowed in an extern function (allowed: c_int c_string c_pointer int float bool, and functions of these types): 'any'
 tests/errors/any.azr:4:11: error E0170: what type is this any? Store it first in a typed variable, like local n: int = x: '+'
 tests/errors/any.azr:5:11: error E0170: what type is this any? Store it first in a typed variable, like local n: int = x: '<'
 tests/errors/any.azr:6:9: error E0170: what type is this any? Store it first in a typed variable, like local n: int = x: '-'

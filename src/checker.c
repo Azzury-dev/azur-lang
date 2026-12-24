@@ -30,7 +30,8 @@ typedef struct {
     bool in_global;       // While computing a file-level local.
     bool in_extern;       // While checking an extern signature.
     bool loop_has_break;  // A break was seen in the current loop.
-    bool has_pcall;       // A pcall was seen in the program.
+    bool has_pcall;       // See Program.
+    bool has_callbacks;   // See Program.
 } Checker;
 
 static SourcePosition error_at(const Checker *checker, Token token) {
@@ -379,7 +380,9 @@ static void report_unknown_variable(Checker *checker, Token name) {
 static void declare_variable(Checker *checker, Variable *variable, Token name,
                              const Type *type) {
     const Variable *existing = find_variable(checker, name);
-    if (existing != NULL && existing->block_depth == checker->block_depth) {
+    const Token ignored = {.start = "_", .length = 1}; // Name of the values nobody reads.
+    if (existing != NULL && existing->block_depth == checker->block_depth &&
+        !same_name(name, ignored)) {
         diagnostic_report_duplicate(error_at(checker, name), DIAG_DUPLICATE_VARIABLE,
                                     token_text(name), existing->name.line);
         // We no longer know which of the two is wanted afterwards.
@@ -438,6 +441,7 @@ static const BasicType basic_types[] = {
     {{.start = "any", .length = 3}, TYPE_ANY},
     {{.start = "c_int", .length = 5}, TYPE_C_INT},
     {{.start = "c_string", .length = 8}, TYPE_C_STRING},
+    {{.start = "c_pointer", .length = 9}, TYPE_C_POINTER},
 };
 static const size_t basic_type_count = sizeof(basic_types) / sizeof(basic_types[0]);
 
@@ -468,13 +472,50 @@ static bool is_c_type(const Type *type) {
     return type->kind == TYPE_C_INT || type->kind == TYPE_C_STRING;
 }
 
-// Type seen by the caller of a function: the C types are converted.
-static const Type *argument_type(const Type *type) {
+static bool is_optional_pointer(const Type *type) {
+    return type->kind == TYPE_OPTIONAL && type->element->kind == TYPE_C_POINTER;
+}
+
+// Type in Azur of what C gives: an address or a string can always be NULL.
+static const Type *type_from_c(Checker *checker, const Type *type) {
+    switch (type->kind) {
+    case TYPE_C_INT:
+        return &type_int;
+    case TYPE_C_STRING:
+        return &type_optional_string;
+    case TYPE_C_POINTER:
+        // type is already resolved: nobody will modify it despite the conversion.
+        return types_new_optional(checker->types, (Type *)type, type->token);
+    default:
+        return type;
+    }
+}
+
+static const Type *type_to_c(Checker *checker, const Type *type);
+
+// Type of the Azur function to give to an extern function that expects one: C gives its
+// parameters and receives its result.
+static const Type *callback_type(Checker *checker, const Type *type) {
+    Type *result = types_new_function(checker->types, type->token);
+    result->is_resolved = true;
+    for (size_t i = 0; i < type->parameter_count; i++) {
+        types_add_parameter(result, (Type *)type_from_c(checker, type->parameters[i]));
+    }
+    types_set_result(result, type->element != NULL
+                                 ? (Type *)type_to_c(checker, type->element)
+                                 : NULL);
+    return result;
+}
+
+// Type in Azur of what is given to C.
+static const Type *type_to_c(Checker *checker, const Type *type) {
     switch (type->kind) {
     case TYPE_C_INT:
         return &type_int;
     case TYPE_C_STRING:
         return &type_string;
+    case TYPE_FUNCTION:
+        return callback_type(checker, type);
     default:
         return type;
     }
@@ -483,15 +524,17 @@ static const Type *argument_type(const Type *type) {
 // Type of the function seen by whoever calls it. The types it uses are already resolved:
 // nobody will modify them despite the conversions.
 static const Type *function_type(Checker *checker, const Function *function) {
+    // The library exchanges its values with the runtime as they are.
+    bool is_converted = ast_is_extern(function) && !function->module->is_library;
     Type *type = types_new_function(checker->types, function->name);
     for (const Parameter *parameter = function->parameters; parameter != NULL;
          parameter = parameter->next) {
-        types_add_parameter(type, (Type *)argument_type(parameter->type));
+        const Type *seen = is_converted ? type_to_c(checker, parameter->type) : parameter->type;
+        types_add_parameter(type, (Type *)seen);
     }
     const Type *result = function->return_type;
-    if (result != NULL) {
-        // A C function can always return NULL in place of a string.
-        result = result->kind == TYPE_C_STRING ? &type_optional_string : argument_type(result);
+    if (result != NULL && is_converted) {
+        result = type_from_c(checker, result);
     }
     types_set_result(type, (Type *)result);
     return type;
@@ -701,11 +744,11 @@ static bool expect_argument_count(Checker *checker, const Expression *call,
 
 static void check_arguments(Checker *checker, Expression *call, const Type *function) {
     int maximum = (int)function->parameter_count;
-    int minimum = 0; // Without the last parameters of type T?, which can be missing.
+    int minimum = 0; // Without the last parameters that accept nil, which can be missing.
     for (int i = 0; i < maximum; i++) {
         // An unknown type may be a badly written T?, already reported.
         TypeKind kind = function->parameters[i]->kind;
-        if (kind != TYPE_OPTIONAL && kind != TYPE_UNKNOWN) {
+        if (kind != TYPE_OPTIONAL && kind != TYPE_ANY && kind != TYPE_UNKNOWN) {
             minimum = i + 1;
         }
     }
@@ -830,10 +873,26 @@ static void check_call_in_global(Checker *checker, const Expression *call) {
     }
 }
 
+// C receives the address of the code alone: it has no place for captured variables.
+static void check_callbacks(Checker *checker, const Expression *call) {
+    for (const Expression *argument = call->arguments; argument != NULL;
+         argument = argument->next) {
+        bool is_code = argument->kind == EXPRESSION_FUNCTION &&
+                       (argument->lambda == NULL || argument->lambda->captures == NULL);
+        if (argument->type->kind == TYPE_FUNCTION && !is_code) {
+            diagnostic_report_source(error_at(checker, argument->token),
+                                     DIAG_CALLBACK_CAPTURES, token_text(call->token));
+        }
+    }
+}
+
 // Common end of function and method calls, once function is found.
 static const Type *check_function_call(Checker *checker, Expression *call,
                                        Function *function) {
     check_arguments(checker, call, function->type);
+    if (ast_is_extern(function) && !function->module->is_library) {
+        check_callbacks(checker, call);
+    }
     function->is_called = true;
     call->function = function;
     check_call_in_global(checker, call);
@@ -2375,10 +2434,25 @@ static bool is_library_character(char c) {
            c == '_' || c == '-' || c == '.' || c == '+';
 }
 
-static void check_extern_type(Checker *checker, const Type *type) {
-    bool possible = is_c_type(type) || type->kind == TYPE_INT || type->kind == TYPE_FLOAT ||
-                    type->kind == TYPE_BOOL || type->kind == TYPE_UNKNOWN;
-    if (!possible) {
+static bool is_extern_type(const Type *type) {
+    return is_c_type(type) || type->kind == TYPE_INT || type->kind == TYPE_FLOAT ||
+           type->kind == TYPE_BOOL || type->kind == TYPE_C_POINTER ||
+           is_optional_pointer(type) || type->kind == TYPE_UNKNOWN;
+}
+
+// A function cannot return a c_string: nobody would know when to free it.
+static bool is_callback_type(const Type *type) {
+    bool possible = type->kind == TYPE_FUNCTION &&
+                    (type->element == NULL || (is_extern_type(type->element) &&
+                                               type->element->kind != TYPE_C_STRING));
+    for (size_t i = 0; possible && i < type->parameter_count; i++) {
+        possible = is_extern_type(type->parameters[i]);
+    }
+    return possible;
+}
+
+static void check_extern_type(Checker *checker, const Type *type, bool is_parameter) {
+    if (!is_extern_type(type) && !(is_parameter && is_callback_type(type))) {
         diagnostic_report_source(error_at(checker, type->token), DIAG_NOT_A_C_TYPE,
                                  type_text(type));
     }
@@ -2400,7 +2474,7 @@ static void check_extern_name(Checker *checker, Token name) {
 static void check_extern_parameters(Checker *checker, const Function *function) {
     for (const Parameter *parameter = function->parameters; parameter != NULL;
          parameter = parameter->next) {
-        check_extern_type(checker, parameter->type);
+        check_extern_type(checker, parameter->type, true);
         const Parameter *first = function->parameters;
         while (!same_name(first->name, parameter->name)) {
             first = first->next;
@@ -2459,7 +2533,7 @@ static void check_extern(Checker *checker, const Function *function) {
 
     check_extern_parameters(checker, function);
     if (function->return_type != NULL) {
-        check_extern_type(checker, function->return_type);
+        check_extern_type(checker, function->return_type, false);
     }
 }
 
@@ -2476,6 +2550,11 @@ static void check_signature(Checker *checker, Function *function) {
     for (Parameter *parameter = function->parameters; parameter != NULL;
          parameter = parameter->next) {
         parameter->variable.type = resolve_type(checker, parameter->type);
+        if (ast_is_extern(function) && parameter->type->kind == TYPE_FUNCTION) {
+            // An error in the given function must go through C, then leave the caller.
+            checker->has_callbacks = true;
+            checker->has_pcall = true;
+        }
     }
     if (function->return_type != NULL) {
         resolve_type(checker, function->return_type);
@@ -2676,5 +2755,6 @@ bool checker_check(Diagnostics *diagnostics, Program *program, bool must_run) {
         check_bodies(&checker, module);
     }
     program->has_pcall = checker.has_pcall;
+    program->has_callbacks = checker.has_callbacks;
     return diagnostics->count == 0;
 }

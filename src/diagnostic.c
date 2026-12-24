@@ -109,7 +109,7 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_UNKNOWN_METHOD] = {"E0143", "unknown method for this type"},
     [DIAG_WRONG_RECEIVER] = {"E0144", "wrong type to call method"},
     [DIAG_C_TYPE_OUTSIDE] = {"E0145", "type reserved for extern functions"},
-    [DIAG_NOT_A_C_TYPE] = {"E0146", "type not allowed in an extern function (allowed: c_int c_string int float bool)"},
+    [DIAG_NOT_A_C_TYPE] = {"E0146", "type not allowed in an extern function (allowed: c_int c_string c_pointer int float bool, and functions of these types)"},
     [DIAG_WRONG_LIBRARY] = {"E0147", "invalid library name (letters, digits, _ - . +)"},
     [DIAG_OPTIONAL_RECEIVER] = {"E0148", "cannot add a method to a type with '?'"},
     [DIAG_RESERVED_EXTERN] = {"E0149", "name reserved by Azur, not allowed for an extern function"},
@@ -146,6 +146,7 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_PACKAGE_MODIFIED] = {"E0180", "the files of this package were modified, delete its folder in pkg/ then run azur install"},
     [DIAG_IMPORT_OUTSIDE] = {"E0181", "a package can only import its own files, std/ and pkg/"},
     [DIAG_LIBRARY_NOT_DECLARED] = {"E0182", "this package uses a C library that is not in the c_libraries of its azur.toml"},
+    [DIAG_CALLBACK_CAPTURES] = {"E0183", "C can only receive a function of the file, or an anonymous function that uses no local"},
     [DIAG_USAGE] = {"E0901", "usage: azur COMMAND file.azr\n"
                    "  build   creates the executable (--release at the end: optimized, no contracts)\n"
                    "  run     compiles then runs (the rest is given to the program)\n"

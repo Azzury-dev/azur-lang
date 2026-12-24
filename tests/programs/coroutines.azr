@@ -1,0 +1,119 @@
+import "std/coroutine" as coroutine
+
+type Task = { name: string, work: coroutine.Coroutine }
+
+function numbers(count: int): coroutine.Coroutine
+  return coroutine.create(function()
+    for i = 1, count do
+      coroutine.yield(i)
+    end
+  end)
+end
+
+-- The yield is several calls deep, each with its own strings.
+function dig(depth: int, path: string)
+  local here = path .. string(depth)
+  if depth == 0 then
+    local answer = coroutine.yield(here)
+    print(answer)
+    error("found at " .. here)
+  end
+  dig(depth - 1, here)
+end
+
+-- Two tasks that take turns.
+function take_turns()
+  local tasks: {Task} = {}
+  for _, name in ipairs({ "a", "b" }) do
+    local work = coroutine.create(function()
+      for step = 1, 2 do
+        print(`{name} {step}`)
+        coroutine.yield()
+      end
+    end)
+    tasks[#tasks + 1] = { name = name, work = work }
+  end
+  local is_active = true
+  while is_active do
+    is_active = false
+    for _, task in ipairs(tasks) do
+      if coroutine.status(task.work) == "suspended" then
+        coroutine.resume(task.work)
+        is_active = true
+      end
+    end
+  end
+end
+
+function errors()
+  local work = coroutine.create(function() dig(3, "x") end)
+  print(coroutine.resume(work))
+  local ok, _, message = pcall(coroutine.resume, work, "keep going")
+  print(ok)
+  print(message or "")
+  local ok2, _, message2 = pcall(coroutine.resume, work)
+  print(message2 or "")
+  local ok3, _, message3 = pcall(coroutine.yield, 1)
+  print(message3 or "")
+  local fake: coroutine.Coroutine = { handle = { unused = 1 } }
+  print(coroutine.status(fake))
+end
+
+-- A pcall in the coroutine catches its own errors, even after a yield.
+function inside()
+  local work = coroutine.create(function()
+    local ok, message = pcall(dig, 1, "in")
+    print(message or "")
+    error("not caught inside")
+  end)
+  coroutine.resume(work)
+  local ok, _, message = pcall(coroutine.resume, work, "go")
+  print(message or "")
+end
+
+function statuses()
+  local outer: coroutine.Coroutine? = nil
+  local work = coroutine.create(function()
+    local me = outer
+    if me ~= nil then
+      print(coroutine.status(me))
+      local inner = coroutine.create(function() print(coroutine.status(me)) end)
+      coroutine.resume(inner)
+    end
+  end)
+  outer = work
+  print(coroutine.status(work))
+  coroutine.resume(work)
+  print(coroutine.status(work))
+  outer = nil
+end
+
+-- None of these three goes to its end: nothing must leak.
+function abandoned()
+  local text = "text " .. string(1)
+  local never_started = coroutine.create(function() print(text) end)
+  local stopped = coroutine.create(function()
+    local inner = coroutine.create(function() dig(3, "inner " .. text) end)
+    print(coroutine.resume(inner))
+    local ok, message = pcall(dig, 2, "caught? " .. text)
+    print("never printed")
+  end)
+  print(coroutine.resume(stopped))
+  for i = 1, 100 do
+    coroutine.resume(numbers(i))
+  end
+end
+
+function main()
+  local work = numbers(3)
+  local number = coroutine.resume(work)
+  while number ~= nil do
+    print(number)
+    number = coroutine.resume(work)
+  end
+  take_turns()
+  errors()
+  inside()
+  statuses()
+  abandoned()
+end

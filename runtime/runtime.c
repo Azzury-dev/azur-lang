@@ -77,9 +77,6 @@ typedef struct {
 } Any;
 
 void azur_rt_destroy(Object *object);
-void azur_rt_release(Object *object);
-void azur_rt_drop(Object *object, Object **dead);
-Object *azur_rt_new_object(int64_t size, Destroy *destroy);
 Weak *azur_rt_weak_from(WeakTarget *target);
 WeakTarget *azur_rt_weak_target(const Weak *weak);
 void azur_rt_forget_target(WeakTarget *target, Object **dead);
@@ -185,18 +182,16 @@ void azur_start(void);
 
 static void *check_memory(void *memory);
 
-// True between a catchable error and the end of the pcall that catches it. The generated
-// code reads this variable after each call: if it is true, the current function releases its
-// objects and returns to its caller at once.
+// See runtime.h.
 bool azur_rt_has_failed;
-static int64_t pcall_depth;   // Number of pcall in progress.
-static String *error_message; // Only when azur_rt_has_failed is true.
+ErrorState azur_rt_error_state;
+int64_t azur_rt_pcall_depth;
 
 // Returns to the caller if a pcall is in progress, otherwise stops the program.
 static void raise_error(const char *file, int64_t line, int64_t column, const char *code,
                         const char *message, size_t length) {
-    if (pcall_depth > 0) {
-        error_message = azur_rt_copy_bytes(message, length);
+    if (azur_rt_pcall_depth > 0) {
+        azur_rt_error_state.message = azur_rt_copy_bytes(message, length);
         azur_rt_has_failed = true;
         return;
     }
@@ -267,17 +262,17 @@ void azur_rt_outside(const char *file, int64_t line, int64_t column, int64_t ind
 
 // The generated code calls the function between begin_pcall and end_pcall.
 void azur_rt_begin_pcall(void) {
-    pcall_depth++;
+    azur_rt_pcall_depth++;
 }
 
 // Returns the error message, or NULL if everything went well.
 String *azur_rt_end_pcall(void) {
-    pcall_depth--;
-    if (!azur_rt_has_failed) {
+    azur_rt_pcall_depth--;
+    if (!azur_rt_has_failed || azur_rt_error_state.is_cancelled) {
         return NULL;
     }
     azur_rt_has_failed = false;
-    return error_message;
+    return azur_rt_error_state.message;
 }
 
 // --- Objects ---
@@ -285,17 +280,20 @@ String *azur_rt_end_pcall(void) {
 // itself writes the functions that raise and lower the counter: they are the most called of
 // all, and LLVM can then copy them where they are used.
 
+void azur_rt_out_of_memory(void) {
+    fflush(stdout);
+    fputs(MEMORY_MESSAGE, stderr);
+    exit(EXIT_FAILURE);
+}
+
 // Returns memory, or stops the program if the allocation failed.
 static void *check_memory(void *memory) {
     if (memory == NULL) {
-        fflush(stdout);
-        fputs(MEMORY_MESSAGE, stderr);
-        exit(EXIT_FAILURE);
+        azur_rt_out_of_memory();
     }
     return memory;
 }
 
-// Memory is not initialized after the header. The object belongs to the caller.
 Object *azur_rt_new_object(int64_t size, Destroy *destroy) {
     Object *object = check_memory(malloc((size_t)size));
     object->references = 1;
@@ -347,7 +345,7 @@ void azur_rt_release(Object *object) {
 }
 
 // Like .retain in codegen.c.
-static void retain(Object *object) {
+void azur_rt_retain(Object *object) {
     if (object != NULL && object->references >= 0) {
         object->references++;
     }
@@ -564,7 +562,7 @@ int64_t *azur_rt_dictionary_add(Dictionary *dictionary, int64_t key, bool is_str
         grow_dictionary(dictionary);
     }
     if (is_string) {
-        retain((Object *)key);
+        azur_rt_retain((Object *)key);
     }
     dictionary->length++;
     dictionary->additions++;
@@ -665,7 +663,7 @@ Any *azur_rt_any_from_key(const Entry *entry) {
     if (!entry->has_string_key) {
         return azur_rt_any_from_int(entry->key);
     }
-    retain((Object *)entry->key);
+    azur_rt_retain((Object *)entry->key);
     return azur_rt_any_from_string((String *)entry->key);
 }
 
@@ -718,7 +716,7 @@ String *azur_rt_any_to_string(const char *file, int64_t line, int64_t column, co
         raise_wrong_any(file, line, column, "string", any);
         return NULL;
     }
-    retain(any->content);
+    azur_rt_retain(any->content);
     return any->string;
 }
 
@@ -728,7 +726,7 @@ Dictionary *azur_rt_any_to_table(const char *file, int64_t line, int64_t column,
         raise_wrong_any(file, line, column, "table", any);
         return NULL;
     }
-    retain(any->content);
+    azur_rt_retain(any->content);
     return any->table;
 }
 
@@ -813,7 +811,7 @@ String *azur_rt_string_from_any(const Any *any) {
     case ANY_BOOL:
         return azur_rt_string_from_bool(any->bool_value);
     case ANY_STRING:
-        retain(any->content);
+        azur_rt_retain(any->content);
         return any->string;
     case ANY_NIL:
     case ANY_TABLE:
@@ -1172,7 +1170,13 @@ static char *stack_start;
 // The stack is full: the function that receives the signal needs its own.
 static char signal_stack[64 * 1024];
 
+char *azur_rt_stack_guard;
+
 static bool is_stack_overflow(const char *address) {
+    if (azur_rt_stack_guard != NULL) {
+        return address >= azur_rt_stack_guard &&
+               address < azur_rt_stack_guard + AZUR_GUARD_SIZE;
+    }
     struct rlimit limit;
     if (getrlimit(RLIMIT_STACK, &limit) != 0 || limit.rlim_cur == RLIM_INFINITY) {
         return false;

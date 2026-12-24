@@ -1,0 +1,26 @@
+extern "c" function a(f: (string) -> int)
+extern "c" function b(f: () -> c_string)
+extern "c" function c(): () -> ()
+extern "c" function d(f: (c_int) -> c_int, p: c_pointer?)
+extern "c" function e(): c_pointer
+
+function double(n: int): int
+  return n * 2
+end
+
+function give(f: (int) -> int)
+  d(f)
+end
+
+function main()
+  local factor = 2
+  d(double)
+  d(function(n) return n * factor end)
+  d(function(n) return n * 2 end, e())
+  d(function(n) return "a" end)
+  local p: c_pointer = e()
+  print(p)
+  p = nil
+  p.x = 1
+  local n: c_int = 1
+end

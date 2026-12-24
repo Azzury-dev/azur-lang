@@ -1,0 +1,24 @@
+1
+2
+3
+a 1
+b 1
+a 2
+b 2
+x3210
+keep going
+false
+found at x3210
+cannot resume a coroutine that is dead
+yield outside of a coroutine
+invalid
+go
+found at in10
+not caught inside
+suspended
+running
+normal
+dead
+inner text 13210
+caught? text 1210
+[code 0]

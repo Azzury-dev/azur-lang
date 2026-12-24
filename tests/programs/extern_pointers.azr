@@ -1,0 +1,67 @@
+-- C addresses, and Azur functions called by C.
+extern "c" function fopen(path: c_string, mode: c_string): c_pointer
+extern "c" function fclose(file: c_pointer): c_int
+extern "c" function fgetc(file: c_pointer): c_int
+extern "c" function time(place: c_pointer?): int
+extern "c" function bsearch(key: c_pointer, start: c_pointer, count: int, size: int,
+  compare: (c_pointer, c_pointer) -> c_int): c_pointer
+extern "c" function ftw(path: c_string, visit: (c_string, c_pointer, c_int) -> c_int, count: c_int): c_int
+
+type File = { handle: c_pointer, path: string }
+
+local calls = 0
+
+function open(path: string): File?
+  local handle = fopen(path, "r")
+  if handle == nil then
+    return nil
+  end
+  return { handle = handle, path = path }
+end
+
+function visit(path: string?, status: c_pointer?, kind: int): int
+  calls += 1
+  if path ~= nil and status ~= nil then
+    print(path)
+  end
+  return 0
+end
+
+function too_large(left: c_pointer?, right: c_pointer?): int
+  return 3000000000
+end
+
+function search(file: c_pointer, compare_fails: bool)
+  if compare_fails then
+    bsearch(file, file, 5, 1, function(a, b) error("inside " .. "C") return 1 end)
+  else
+    bsearch(file, file, 5, 1, too_large)
+  end
+  print("never")
+end
+
+function main()
+  print(open("/nothing/here") == nil)
+  local file = open("/dev/null")
+  if file ~= nil then
+    print(file.path)
+    print(fgetc(file.handle))
+    print(file.handle == file.handle)
+    print(bsearch(file.handle, file.handle, 7, 1, function(a, b)
+      calls += 1
+      return 1
+    end) == nil)
+    print(calls)
+    local text = "local " .. string(calls)
+    local ok, message = pcall(search, file.handle, true)
+    print(ok)
+    print(message or "")
+    local ok2, message2 = pcall(search, file.handle, false)
+    print(message2 or "")
+    print(text)
+    fclose(file.handle)
+  end
+  print(time(nil) > 0)
+  print(ftw("/dev/null", visit, 1))
+  print(calls)
+end

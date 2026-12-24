@@ -72,8 +72,11 @@ operation is in parentheses: `1 + 2 * 3` is printed `(1 + (2 * 3))`. An
   `bob:heal(20)`, `bob` is simply the first argument: the code generator
   therefore treats methods like other functions.
 - An `extern` function is a `Function` without a body, with `library`. Seen from Azur, it
-  takes `int`s and `string`s (`argument_type`). The code generator converts in
+  takes `int`s and `string`s (`type_to_c`, `type_from_c`). The code generator converts in
   `call_extern`, and `main.c` adds `-lNAME` to the linker.
+- For an Azur function given to C, `generate_callback` creates a function with the types of C,
+  which converts them and calls the Azur one. `Program.has_callbacks` says that an `extern` call
+  can then fail: it is followed by `leave_if_failed`.
 - `expect_type` accepts a `T` or `nil` in place of a `T?`, and notes the conversion in
   `converted`. The code generator does it in `convert_to_optional`.
 - The `nil` tracking is in `is_not_nil`, a bool per variable. `learn_from` reads a
@@ -211,6 +214,13 @@ files into their place, or undoes everything. The comment at the top of the file
 
 When compiling, `packages_check` compares each imported package with `azur.lock`.
 `tests/run_packages.sh` plays all this with git repositories in `build/`, without Internet.
+
+## Coroutines
+
+`runtime/std/coroutine.azr` checks, `runtime/coroutine.c` does. Each coroutine has its stack, and
+`swapcontext` goes from one to the other. To free an abandoned one, `cancel` makes its `yield`
+return with `azur_rt_has_failed`: each function in progress releases its objects, as for an error.
+`is_cancelled` prevents a `pcall` from stopping this error.
 
 ## Memory
 

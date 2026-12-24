@@ -115,7 +115,10 @@ end
 - **Cycles**: two tables that refer to each other are never freed. Write `weak parent: Node?`
   in the child's `type`: the field becomes `nil` when the parent dies.
 - **Math**: `a:max(b)`, `a:min(b)`, `x:abs()`. The rest is in `std/math`, see below. For a C function:
-  `extern "m" function cbrt(x: float): float`.
+  `extern "m" function cbrt(x: float): float`. Types: `c_int`, `c_string`, `c_pointer`.
+- **Coroutines**: `import "std/coroutine" as coroutine`, then `coroutine.create(function() ... end)`,
+  `coroutine.yield(value)`, `coroutine.status(co)`. `coroutine.resume(co, value)` returns the
+  value alone, an `any`: no `ok` in front. An error goes through it, `pcall` catches it.
 - **Loops**: `for i = 1, n do` and `for i = n, 1, -1 do`, with `int`s. `while`. `break`,
   `continue` and `return` are always last in their block. No `repeat`, no `goto`.
 - **Shortcuts**: `+= -= *= ..=`.

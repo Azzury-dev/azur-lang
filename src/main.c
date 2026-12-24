@@ -151,7 +151,7 @@ static void add_libraries(const Program *program, char **arguments) {
 // which we would otherwise have to look for ourselves to call ld.
 static bool link_program(const Program *program, char *object, char *output) {
     char *runtime = path_beside_compiler("runtime.o");
-    char *library = path_beside_compiler("library.o");
+    char *library = path_beside_compiler("library.a");
     // Leaves out the functions of the runtime that the program does not use.
     char *start[] = {"cc", "-Wl,--gc-sections,--strip-debug", object, runtime, library,
                      "-o", output};

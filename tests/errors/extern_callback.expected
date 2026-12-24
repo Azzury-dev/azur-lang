@@ -1,0 +1,11 @@
+tests/errors/extern_callback.azr:1:26: error E0146: type not allowed in an extern function (allowed: c_int c_string c_pointer int float bool, and functions of these types): '(string) -> int'
+tests/errors/extern_callback.azr:2:26: error E0146: type not allowed in an extern function (allowed: c_int c_string c_pointer int float bool, and functions of these types): '() -> c_string'
+tests/errors/extern_callback.azr:3:26: error E0146: type not allowed in an extern function (allowed: c_int c_string c_pointer int float bool, and functions of these types): '() -> ()'
+tests/errors/extern_callback.azr:12:5: error E0183: C can only receive a function of the file, or an anonymous function that uses no local: 'd'
+tests/errors/extern_callback.azr:18:5: error E0183: C can only receive a function of the file, or an anonymous function that uses no local: 'd'
+tests/errors/extern_callback.azr:20:24: error E0113: wrong type for the value returned by 'function': expected int, got string
+tests/errors/extern_callback.azr:21:24: error E0111: wrong type for variable 'p': expected c_pointer, got c_pointer? (test it first with ~= nil, in a variable)
+tests/errors/extern_callback.azr:22:9: error E0112: wrong type for an argument of 'print': expected int, float, bool or string, got c_pointer
+tests/errors/extern_callback.azr:23:7: error E0111: wrong type for variable 'p': expected c_pointer, got nil
+tests/errors/extern_callback.azr:24:5: error E0133: value without fields, cannot look up 'x': expected struct, got c_pointer
+tests/errors/extern_callback.azr:25:12: error E0145: type reserved for extern functions: 'c_int'

@@ -174,3 +174,15 @@ So the priorities are the library and `x or value`, before the shortcuts.
 | `azur update` and a version like `1.2.0` | Its commit in `azur.lock` is kept | A tag that moves is a mistake or an attack. Only branches and folders are read again. |
 | Installation | Everything is prepared aside, then renamed; undone on failure | Never a project half changed. |
 | Unknown setting in `azur.toml` | Error | It is a typing mistake. A new setting will increase `format`. |
+
+## v0.7
+
+| Subject | Decision | Reason |
+| --- | --- | --- |
+| Address of C | A single type, `c_pointer` | Enough to use a library. A type per library would be more safe, but one more notion. |
+| `NULL` | `c_pointer?` | The author cannot forget to test it. |
+| Functions given to C | Without capture | C keeps only an address. Each library has its own way to pass data, or none. |
+| Coroutines | `import "std/coroutine"`, like `std/math` | A single rule for the library. Costs nothing to programs that do without. |
+| Error in a coroutine | Goes through `resume` | In Lua, forgetting to test `ok` hides the error. |
+| Values exchanged | `any` | A typed coroutine would need generics. A captured variable gives typed values. |
+| Changing stacks | `ucontext`, of the C library | Slower than assembly (0.5 microsecond for a round trip), but readable and portable. |
