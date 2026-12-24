@@ -1,7 +1,7 @@
 # Test with fresh AIs
 
 Question: does an AI that has never seen Azur write a correct program, with only
-`docs/ai-guide.md`? Measured on 24 December 2026.
+`docs/ai-guide.md`? Three rounds, on 24 December 2026.
 
 ## Method
 
@@ -43,7 +43,48 @@ of the 8 solutions, without empty lines or comments for the lines.
 | 1 | small, without guide | Azur | 8 out of 8 | 8 | 67 | | |
 | 2 | small, without guide | Azur | 8 out of 8 | 8 | 66 | 681 | 18,423 |
 
-## What this shows
+## Round 3: hard exercises, at v0.8
+
+Eight harder exercises, each on several files: a Lisp interpreter, a query engine, a regular
+expression engine, a spreadsheet, a build tool, a three-way merge, a store with transactions, a
+timetable in JSON. 63 hidden tests in all.
+
+What changed in the method: only the large model, one fresh AI for two exercises in Azur, one for
+the eight in Python, no JavaScript. The grader only says which test fails, not why.
+
+| Exercise | Azur: submissions | Python: submissions | Azur: lines | Python: lines | Ratio |
+| --- | --- | --- | --- | --- | --- |
+| Lisp | 1 | 1 | 311 | 201 | 1.55 |
+| Queries | 1 | 1 | 441 | 246 | 1.79 |
+| Regular expressions | 1 (see below) | 1 | 413 | 307 | 1.35 |
+| Spreadsheet | 4 (see below) | 3 | 508 | 401 | 1.27 |
+| Build tool | 1 | 1 | 311 | 184 | 1.69 |
+| Merge | 1 | 1 | 249 | 160 | 1.56 |
+| Transactions | 1 | 1 | 245 | 156 | 1.57 |
+| Timetable | 1 | 1 | 312 | 226 | 1.38 |
+| Total | 11 | 10 | 2,790 | 1,881 | **1.48** |
+
+- **Two hidden tests were wrong**, one for the regular expressions and one for the spreadsheet:
+  the reference solution did not follow the statement, the Azur programs did. They were
+  corrected during the test, before Python was graded on them. The table does not count the
+  submissions wasted on them (5 and 2): "1" and "4" are the first ones that pass the corrected
+  tests. The programs measured still contain some of the useless changes made meanwhile.
+- **Correct programs: a tie.** The only real failure is the same in both languages, a misread
+  sentence about the order of errors in the spreadsheet.
+- **Length: the goal, 1.5 times Python, is reached but only just.** It was 2.8 to 3.5 in rounds 1
+  and 2. In characters, 1.44 times. One line out of four in Azur is a lone `end`.
+- One solution per exercise and per language: another try would give other numbers.
+
+What refused a program before its first submission, in order:
+
+1. `==` between a `T?` and a `T`: 10 errors out of about 20, in two AIs out of four.
+2. An array or a struct given to an `any`, or the opposite.
+3. A `while true` without a `return` after it.
+4. A variable with the name of a function of the file.
+
+What the AIs asked for: see `docs/v1-freeze.md`.
+
+## What rounds 1 and 2 show
 
 - **Writing correctly: a tie.** Everything passes on the first try in all three languages. These
   exercises are therefore too easy to tell the languages apart, and do not prove
@@ -57,7 +98,7 @@ of the 8 solutions, without empty lines or comments for the lines.
   The cause is visible: a syntax error stops the reading, so they appear
   one by one.
 
-## Why Azur is longer
+## Why Azur was longer, at v0.2
 
 From the solutions and the remarks of the AIs, in order of importance:
 
@@ -68,9 +109,9 @@ From the solutions and the remarks of the AIs, in order of importance:
 5. No number format (2 decimals), no function that strips spaces, and no
    inverse of `s:byte(i)`.
 
-Points 2 to 5 are not in the spec: they are proposed in `docs/decisions.md`.
+All five were added in v0.4 and v0.5.
 
-## Frequent errors in Azur
+## Frequent errors in Azur, at v0.2
 
 With the guide, only three: `"\r"`, which does not exist (twice), and an `int?` compared
 to an `int` with `==`. Without the guide:

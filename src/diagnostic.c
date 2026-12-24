@@ -147,6 +147,7 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_IMPORT_OUTSIDE] = {"E0181", "a package can only import its own files, std/ and pkg/"},
     [DIAG_LIBRARY_NOT_DECLARED] = {"E0182", "this package uses a C library that is not in the c_libraries of its azur.toml"},
     [DIAG_CALLBACK_CAPTURES] = {"E0183", "C can only receive a function of the file, or an anonymous function that uses no local"},
+    [DIAG_BOOL_DEFAULT] = {"E0184", "'or' gives no default value to a bool?, false would also be replaced: test it with ~= nil"},
     [DIAG_USAGE] = {"E0901", "usage: azur COMMAND file.azr\n"
                    "  build   creates the executable (--release at the end: optimized, no contracts)\n"
                    "  run     compiles then runs (the rest is given to the program)\n"

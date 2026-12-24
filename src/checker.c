@@ -1751,6 +1751,12 @@ static const Type *check_binary(Checker *checker, Expression *binary) {
     if (has_default(binary)) {
         return check_default(checker, binary);
     }
+    if (binary->token.kind == TOKEN_OR && binary->left->type->kind == TYPE_OPTIONAL) {
+        check_value(checker, binary->right);
+        diagnostic_report_source(error_at(checker, binary->token), DIAG_BOOL_DEFAULT,
+                                 token_text(binary->token));
+        return &type_unknown;
+    }
     if (binary->token.kind == TOKEN_AND || binary->token.kind == TOKEN_OR) {
         // The right side is only computed if the left is true (and) or false (or).
         bool *before = save_not_nil(checker);

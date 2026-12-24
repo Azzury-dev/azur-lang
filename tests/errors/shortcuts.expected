@@ -1,4 +1,4 @@
-tests/errors/shortcuts.azr:3:9: error E0109: wrong type for operator 'or': expected bool, got bool? (test it first with ~= nil, in a variable)
+tests/errors/shortcuts.azr:3:11: error E0184: 'or' gives no default value to a bool?, false would also be replaced: test it with ~= nil: 'or'
 tests/errors/shortcuts.azr:4:23: error E0111: wrong type for variable 'a': expected string, got int
 tests/errors/shortcuts.azr:5:18: error E0109: wrong type for operator 'or': expected int, got string (a default value, x or value, needs an x of type T? or any)
 tests/errors/shortcuts.azr:6:20: error E0111: wrong type for variable 'e': expected int, got int? (test it first with ~= nil, in a variable)

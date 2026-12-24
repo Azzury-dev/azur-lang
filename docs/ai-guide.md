@@ -65,7 +65,9 @@ end
   `if x ~= nil then`, not `if x then`. `a and b or c` is not a choice: use `if`.
 - **`print`**: a single argument, `int`, `float`, `bool` or `string`.
 - **`T?`**: test `nil` before use, in a variable. After `if x == nil then return end`,
-  `x` is also a `T`. For a default value: `x or 0`. For a field, copy it first:
+  `x` is also a `T`: the compiler knows that `error` and `return` do not continue. For a
+  default value: `x or 0`, on any `T?` except `bool?`. `==` compares a `T?` only to `nil`:
+  write `(x or 0) == 5`. To test a field, copy it first:
 
 ```lua
 type Node = { value: int, next: Node? }
@@ -95,21 +97,27 @@ end
   understood alone.
 - **Arrays**: from `1` to `#t`. Reading elsewhere stops the program: no `nil`. An empty
   array needs a type: `local t: {int} = {}`. You only add at
-  element `#t + 1`: `t[#t + 1] = v`, and `t[#t] = nil` removes the last one. In the middle:
+  element `#t + 1`: `t[#t + 1] = v`, never a `T?`, and `t[#t] = nil` removes the last one. In the middle:
   `t:insert(i, v)`, `t:remove(i)`.
-- **Dictionaries**: `local d: {[string]: int} = {}`, keys `string` or `int`. `d[k]` is an
+- **Dictionaries**: `local d: {[string]: int} = {}`, keys `string` or `int`. A set is a
+  `{[string]: bool}`, tested with `d[k] ~= nil`. `d[k]` is an
   `int?`: `local v = d[k]` then `if v ~= nil then`, or `d[k] = (d[k] or 0) + 1`. `d[k] = nil` removes, `#d` counts the keys.
   `d.name` does not exist: write `d["name"]`.
 - **Iteration**: `for k, v in pairs(d) do`, in insertion order, without adding a key during
-  it, and `for i, v in ipairs(t) do`.
+  it, and `for i, v in ipairs(t) do`. Write `_` for a value that is not used, as many times as you
+  want.
 - **`any`**: `local j: any = { name = "Bob", tags = { "a" } }`, then `j.name`, `j.tags[1]`. Put a
   value in a typed variable to use it: `local s: string = j.name` stops if the
-  type is wrong. `local s = j.name or "?"` also gives a `string`. `type(x)` gives `"int"`, `"float"`, `"string"`, `"bool"`, `"table"` or `"nil"`.
+  type is wrong. `local s = j.name or "?"` also gives a `string`. An `any` only takes simple values and
+  tables written in place: not a `{string}` nor a `Player`. In both directions, copy element by
+  element: `local list: any = {}`, then `for i, name in ipairs(names) do list[i] = name end`. `type(x)` gives `"int"`, `"float"`, `"string"`, `"bool"`, `"table"` or `"nil"`.
 - **Contracts**, optional, between the signature and the body: `requires n > 0`, checked
   on entry, and `ensures result >= 0`, checked on return.
 - **Modules**: `import "folder/player" as player` at the top of the file, path without `.azr` and
   relative to the file. Then `player.create()` and the type `player.Player`. The module marks
-  `export` before `function` or `type`. No variable may be named like a module. No
+  `export` before `function` or `type`, also for methods: `export function Player.heal(self: Player)`,
+  then `bob:heal()` works in every file. No variable or parameter may be named like a module or
+  a function of the file; a field may. No
   `require`, no returned table. A package installed by `azur add user/repo` is imported with
   `import "pkg/name" as name`.
 - **Cycles**: two tables that refer to each other are never freed. Write `weak parent: Node?`
@@ -123,7 +131,8 @@ end
 - **Coroutines**: `import "std/coroutine" as coroutine`, then `coroutine.create(function() ... end)`,
   `coroutine.yield(value)`, `coroutine.status(co)`. `coroutine.resume(co, value)` returns the
   value alone, an `any`: no `ok` in front. An error goes through it, `pcall` catches it.
-- **Loops**: `for i = 1, n do` and `for i = n, 1, -1 do`, with `int`s. `while`. `break`,
+- **Loops**: `for i = 1, n do` and `for i = n, 1, -1 do`, with `int`s. Any step, never 0. `while`: after a
+  `while true`, a function that returns a value still needs a `return`. `break`,
   `continue` and `return` are always last in their block. No `repeat`, no `goto`.
 - **Shortcuts**: `+= -= *= ..=`.
 - **Functions as values**: type `(int, string) -> bool`, `() -> ()` for nothing,
@@ -132,9 +141,10 @@ end
   those of the parameters. `print`
   itself is not a value. A variable captured and modified is never known as not `nil`: copy it first.
 - **No** `local a, b = 1, 2`.
-- **Errors**: `error("message")` takes a `string`. `f` can be an anonymous function. `pcall` is only written like this:
-  `local ok, result, message = pcall(f, x)`, or `local ok, message = pcall(f, x)` if `f` returns
-  nothing. After `if ok then`, `result` is not `nil`. After `if not ok then`,
+- **Errors**: `error("message")` takes a `string`. `pcall` is only written like this:
+  `local ok, result, message = pcall(f, x, y)`, or `local ok, message = pcall(f, x, y)` if `f` returns
+  nothing. `f` can be an anonymous function. `message` is exactly the text given to `error`,
+  without file nor line. After `if ok then`, `result` is not `nil`. After `if not ok then`,
   `message` is not either. `pcall` also catches an `int` overflow, an integer division
   by zero and an out-of-bounds index, which otherwise stop the program.
 
@@ -167,9 +177,9 @@ end
 | --- | --- |
 | `string(x)`, `int(x)`, `float(n)` | Conversions. `int` takes a `float`, `float` an `int` |
 | `#s`, `#t` | Number of bytes, number of elements |
-| `s:sub(i, j)` | As in Lua, never an out-of-bounds error. `s:sub(i, i)`: one letter |
+| `s:sub(i, j)`, `s:sub(i)` | As in Lua, never an out-of-bounds error. `s:sub(i, i)`: one letter |
 | `s:find(text)` | Position or `nil` (`int?`). No patterns |
-| `s:split(" ")` | `{string}`. Two separators in a row give an empty string `""` |
+| `s:split(" ")` | `{string}`. Two separators in a row give an empty string `""`, and also one at the start or at the end |
 | `texts:join(",")` | Joins a `{string}`, faster than `..` in a loop |
 | `s:contains(x)`, `s:starts_with(x)`, `s:ends_with(x)` | `bool` |
 | `s:trim()`, `s:upper()`, `s:lower()`, `s:replace(old, new)`, `s:rep(n)` | New `string` |
@@ -183,7 +193,7 @@ end
 | `d:keys()` | `{K}`, to sort the keys: `local names = d:keys()` then `names:sort()` |
 | `char(65)` | `"A"`, the opposite of `s:byte(1)` |
 | `s:byte(i)` | Value of the byte, `int?`: `nil` out of bounds |
-| `s:to_int()`, `s:to_float()` | `int?`, `float?`, or `nil`. Spaces and sign allowed. `"1.5"` is not an `int` |
+| `s:to_int()`, `s:to_float()` | `int?`, `float?`, or `nil`. Spaces and sign allowed. `"1.5"` and `""` are not an `int` |
 | `read_line()` | Next line without its line break, `string?`, `nil` at the end |
 | `a:max(b)`, `a:min(b)`, `x:abs()` | On two `int`s or two `float`s |
 | `read_lines()` | All the remaining lines, `{string}` |
@@ -193,7 +203,7 @@ With an import at the top of the file, for example `import "std/json" as json`:
 
 | Import | Functions |
 | --- | --- |
-| `std/json` | `json.decode(text)` gives an `any`, `json.encode({ name = p.name })` a `string` |
+| `std/json` | `json.decode(text)` gives an `any`, `json.encode({ name = p.name })` a `string`, with the keys in the order written. An empty table gives `[]` |
 | `std/file` | `file.read(path)`, `file.write(path, text)`, `file.append(path, text)`, `file.exists(path)`, `file.is_folder(path)`, `file.list(path)`, `file.create_folder(path)`, `file.remove(path)`. A failure calls `error` |
 | `std/math` | `math.floor(x)`, `math.ceil(x)`, `math.round(x)` give an `int`. `math.sqrt(x)`, `math.pow(x, y)`, `math.sin(x)`, `math.log(x)`..., `math.pi()` with its parentheses. `math.random(1, 6)`, `math.random_float()`, `math.seed(n)` |
 | `std/time` | `time.now()`, `time.clock()`, `time.sleep(0.5)`, `time.format(time.now(), "%Y-%m-%d")`. In `float` seconds |
