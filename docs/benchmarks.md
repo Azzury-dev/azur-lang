@@ -84,8 +84,8 @@ personne d'autre ne tient ce texte. Pour un long texte, remplir un tableau puis 
 
 **Nombre d'essais de l'IA** : voir `docs/test-ia.md`.
 
-**Depuis la v0.2.1** : la v0.3 ne change aucun de ces temps de plus de 1 %. Dès qu'un `pcall`
-est écrit quelque part, chaque appel est suivi d'un test : `fib(40)`, qui ne fait que des
-appels, passe de 0,33 à 0,40 s (18 % de plus).
+**Depuis la v0.2.1** : la v0.3 ne change aucun de ces temps de plus de 1 %, la v0.4 aucun de
+plus de 3 % (`tableaux`). Dès qu'un `pcall` est écrit quelque part, chaque appel est suivi
+d'un test : `fib(40)`, qui ne fait que des appels, passe de 0,33 à 0,40 s (18 % de plus).
 
 Pour refaire les mesures : `python3 benchmarks/mesurer.py`.

@@ -1,6 +1,6 @@
 # Architecture du compilateur
 
-État : v0.3 complète.
+État : v0.4 complète.
 
 ## Outils utilisés
 

@@ -14,17 +14,22 @@ ce fichier. `git log` donne le détail de ce qui est fini.
 - Test avec des IA neuves, deux tours (`docs/test-ia.md`).
 - Vitesse de `strings` et `structs` : au niveau de JavaScript ou mieux.
 - v0.3 (tag `v0.3`) : `error`, `pcall`, contrats, `--release`, modules.
+- v0.4 (tag `v0.4`) : dictionnaires, `pairs`, `ipairs`, `weak`, `any`, `type(x)`, `azur fmt`.
 
 ## En cours
 
-v0.4 : dictionnaires, `weak`, `any`, `azur fmt`.
+Rien. La suite reste à choisir avec Robin.
 
 ## Reste à faire
 
+- Faire valider les choix récents de `docs/decisions.md`.
 - Test comparatif avec Rust, qui n'est pas installé.
 
 ## Limites connues
 
-- Deux tables qui se désignent l'une l'autre ne sont jamais libérées (`weak`, v0.4).
+- Deux tables qui se désignent l'une l'autre ne sont jamais libérées, sauf si l'un des deux
+  champs est `weak`.
 - Un `pcall` dans le programme ralentit les appels de fonctions : 18 % sur `fib(40)`.
+- Un `any` ne peut contenir ni struct, ni tableau ou dictionnaire typé.
+- `azur fmt` ne coupe pas les lignes trop longues.
 - Une récursion infinie donne un message sans ligne ni colonne.

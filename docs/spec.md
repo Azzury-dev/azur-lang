@@ -441,7 +441,7 @@ La connexion à Discord passe par une bibliothèque C : libcurl ou Concord. Un p
 
 La spécification suppose une réponse à chacun de ces points. Ils restent à confirmer.
 
-- [ ] Mémoire : comptage de références avec `weak` ?
+- [x] Mémoire : comptage de références avec `weak`, dans la v0.4.
 - [x] Dépassement d’un `int` : arrêt avec une erreur.
 - [ ] Dépassement d’un `int` en `--release`. Proposition : `--release` garde ces vérifications, et une option séparée `--unchecked` les retire. Voir les mesures dans `docs/benchmarks.md`.
 - [ ] Entiers sur Roblox : un nombre Luau n’est exact que jusqu’à 2^53. Limiter `int` à cette plage dans le transpileur ?

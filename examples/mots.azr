@@ -1,0 +1,46 @@
+-- Compte les mots lus au clavier, puis affiche les plus fréquents.
+-- Essaie : azur run examples/mots.azr < docs/guide-ia.md
+
+type Mot = { texte: string, nombre: int }
+
+-- Place chaque mot après ceux qui sont plus fréquents que lui.
+function ranger(comptes: {[string]: int}): {Mot}
+  local mots: {Mot} = {}
+  for texte, nombre in pairs(comptes) do
+    mots[#mots + 1] = { texte = texte, nombre = nombre }
+    local i = #mots
+    while i > 1 and mots[i - 1].nombre < mots[i].nombre do
+      local autre = mots[i - 1]
+      mots[i - 1] = mots[i]
+      mots[i] = autre
+      i = i - 1
+    end
+  end
+  return mots
+end
+
+function main()
+  local comptes: {[string]: int} = {}
+  local ligne = read_line()
+  while ligne ~= nil do
+    for _, mot in ipairs(ligne:split(" ")) do
+      if #mot > 3 then
+        local nombre = comptes[mot]
+        if nombre == nil then
+          comptes[mot] = 1
+        else
+          comptes[mot] = nombre + 1
+        end
+      end
+    end
+    ligne = read_line()
+  end
+
+  print(string(#comptes) .. " mots différents")
+  for rang, mot in ipairs(ranger(comptes)) do
+    if rang > 10 then
+      break
+    end
+    print(string(mot.nombre) .. "  " .. mot.texte)
+  end
+end
