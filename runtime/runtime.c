@@ -51,8 +51,7 @@ typedef struct {
     char *data;       // Les valeurs, l'une après l'autre.
 } Array;
 
-void azur_rt_retain(Object *object);
-void azur_rt_release(Object *object);
+void azur_rt_destroy(Object *object);
 void azur_rt_drop(Object *object, Object **dead);
 Object *azur_rt_new_object(int64_t size, Destroy *destroy);
 String *azur_rt_string_from_int(int64_t value);
@@ -158,31 +157,26 @@ _Noreturn void azur_rt_outside(const char *file, int64_t line, int64_t column,
 }
 
 // --- Objets ---
-// NULL représente nil : le compter ou le rendre est permis et ne fait rien.
+// NULL représente nil : le compter ou le rendre est permis et ne fait rien. codegen.c écrit
+// lui-même les fonctions qui augmentent et diminuent le compteur : ce sont les plus
+// appelées de toutes, et LLVM peut alors les recopier là où elles servent.
 
-// Comme realloc, mais arrête le programme si la mémoire manque.
-static void *resize_memory(void *memory, size_t size) {
-    void *result = realloc(memory, size);
-    if (result == NULL) {
+// Renvoie memory, ou arrête le programme si la réservation a échoué.
+static void *check_memory(void *memory) {
+    if (memory == NULL) {
         fflush(stdout);
         fputs(MEMORY_MESSAGE, stderr);
         exit(EXIT_FAILURE);
     }
-    return result;
+    return memory;
 }
 
 // Mémoire non initialisée après l'en-tête. L'objet appartient à l'appelant.
 Object *azur_rt_new_object(int64_t size, Destroy *destroy) {
-    Object *object = resize_memory(NULL, (size_t)size);
+    Object *object = check_memory(malloc((size_t)size));
     object->references = 1;
     object->destroy = destroy;
     return object;
-}
-
-void azur_rt_retain(Object *object) {
-    if (object != NULL && object->references >= 0) {
-        object->references++;
-    }
 }
 
 // Rend une référence. Si c'était la dernière, l'objet rejoint la liste dead au lieu
@@ -199,9 +193,15 @@ void azur_rt_drop(Object *object, Object **dead) {
     }
 }
 
-void azur_rt_release(Object *object) {
-    Object *dead = NULL;
-    azur_rt_drop(object, &dead);
+// Libère un objet dont le compteur vient d'arriver à zéro, et ceux qu'il était seul à
+// posséder.
+void azur_rt_destroy(Object *object) {
+    if (object->destroy == NULL) {
+        free(object); // Le cas le plus courant : un texte, ou une struct sans objet.
+        return;
+    }
+    Object *dead = object;
+    dead->next_dead = NULL;
     while (dead != NULL) {
         Object *current = dead;
         dead = current->next_dead;
@@ -211,6 +211,7 @@ void azur_rt_release(Object *object) {
         free(current);
     }
 }
+
 
 // --- Tableaux ---
 
@@ -234,7 +235,7 @@ Array *azur_rt_new_array(int64_t length, int64_t element_size, bool has_objects)
     Array *array = (Array *)azur_rt_new_object(sizeof(Array), destroy);
     array->length = length;
     array->capacity = length;
-    array->data = length > 0 ? resize_memory(NULL, (size_t)(length * element_size)) : NULL;
+    array->data = length > 0 ? check_memory(malloc((size_t)(length * element_size))) : NULL;
     return array;
 }
 
@@ -243,7 +244,8 @@ static void grow_array(Array *array, int64_t element_size) {
     if (array->length == array->capacity) {
         // Doubler évite de tout recopier à chaque ajout.
         array->capacity = array->capacity > 0 ? array->capacity * 2 : 4;
-        array->data = resize_memory(array->data, (size_t)(array->capacity * element_size));
+        size_t size = (size_t)(array->capacity * element_size);
+        array->data = check_memory(realloc(array->data, size));
     }
 }
 
@@ -266,7 +268,11 @@ void azur_rt_array_remove(const char *file, int64_t line, int64_t column, Array 
     }
     array->length--;
     if (array->object.destroy == destroy_array_of_objects) {
-        azur_rt_release(((Object **)array->data)[array->length]);
+        Object *dead = NULL;
+        azur_rt_drop(((Object **)array->data)[array->length], &dead);
+        if (dead != NULL) {
+            azur_rt_destroy(dead);
+        }
     }
 }
 

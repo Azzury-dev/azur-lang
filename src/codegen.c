@@ -64,8 +64,9 @@ typedef struct {
     LLVMValueRef string_equal;
     LLVMValueRef string_from_c;
     LLVMValueRef concatenate;
-    LLVMValueRef retain;
+    LLVMValueRef retain; // Écrites par generate_counting.
     LLVMValueRef release;
+    LLVMValueRef destroy;
     LLVMValueRef drop;
     LLVMValueRef new_object;
     LLVMValueRef new_array;
@@ -164,6 +165,67 @@ static void retain(const Codegen *codegen, LLVMValueRef object) {
 
 static void release(const Codegen *codegen, LLVMValueRef object) {
     call_function(codegen, codegen->release, &object, 1);
+}
+
+// Commence une fonction qui ajoute change au compteur d'un objet, s'il en a un : ni nil, ni
+// texte constant. Laisse le builder après l'addition, dont le résultat est renvoyé dans
+// count. Le bloc rendu est celui de la sortie, encore vide.
+static LLVMBasicBlockRef begin_counting(Codegen *codegen, const char *name, int64_t change,
+                                        LLVMValueRef *count) {
+    LLVMBuilderRef builder = codegen->builder;
+    LLVMTypeRef type =
+        LLVMFunctionType(codegen->nothing_type, &codegen->object_type, 1, false);
+    codegen->function = LLVMAddFunction(codegen->module, name, type);
+    LLVMSetLinkage(codegen->function, LLVMInternalLinkage);
+    const char *inlined = "alwaysinline"; // Un appel coûterait plus que l'addition.
+    unsigned kind = LLVMGetEnumAttributeKindForName(inlined, strlen(inlined));
+    LLVMAddAttributeAtIndex(codegen->function, LLVMAttributeFunctionIndex,
+                            LLVMCreateEnumAttribute(codegen->context, kind, 0));
+
+    LLVMValueRef object = LLVMGetParam(codegen->function, 0);
+    LLVMBasicBlockRef entry = new_block(codegen, "entry");
+    LLVMBasicBlockRef not_nil = new_block(codegen, "not_nil");
+    LLVMBasicBlockRef counted = new_block(codegen, "counted");
+    LLVMBasicBlockRef end = new_block(codegen, "end");
+    continue_in(codegen, entry);
+    LLVMBuildCondBr(builder, LLVMBuildIsNull(builder, object, "is_nil"), end, not_nil);
+
+    // Le compteur est au tout début de l'objet : ils ont la même adresse.
+    continue_in(codegen, not_nil);
+    LLVMValueRef old = LLVMBuildLoad2(builder, codegen->int_type, object, "references");
+    LLVMValueRef is_constant =
+        LLVMBuildICmp(builder, LLVMIntSLT, old, int_constant(codegen, 0), "is_constant");
+    LLVMBuildCondBr(builder, is_constant, end, counted);
+
+    continue_in(codegen, counted);
+    *count = LLVMBuildAdd(builder, old, int_constant(codegen, change), "references");
+    LLVMBuildStore(builder, *count, object);
+    return end;
+}
+
+// Écrit retain et release en LLVM plutôt que dans runtime.c : voir le début de la partie
+// « Objets » de ce fichier.
+static void generate_counting(Codegen *codegen) {
+    LLVMBuilderRef builder = codegen->builder;
+    LLVMValueRef count;
+    LLVMBasicBlockRef end = begin_counting(codegen, ".retain", 1, &count);
+    LLVMBuildBr(builder, end);
+    continue_in(codegen, end);
+    LLVMBuildRetVoid(builder);
+    codegen->retain = codegen->function;
+
+    end = begin_counting(codegen, ".release", -1, &count);
+    LLVMBasicBlockRef dead = new_block(codegen, "dead");
+    LLVMValueRef is_dead =
+        LLVMBuildICmp(builder, LLVMIntEQ, count, int_constant(codegen, 0), "is_dead");
+    LLVMBuildCondBr(builder, is_dead, dead, end);
+    continue_in(codegen, dead);
+    LLVMValueRef object = LLVMGetParam(codegen->function, 0);
+    call_function(codegen, codegen->destroy, &object, 1);
+    LLVMBuildBr(builder, end);
+    continue_in(codegen, end);
+    LLVMBuildRetVoid(builder);
+    codegen->release = codegen->function;
 }
 
 // Règle 1 : seule la lecture d'une variable de la fonction prête toujours son objet. Un
@@ -1611,8 +1673,7 @@ static void declare_object_functions(Codegen *codegen) {
     LLVMTypeRef drop_types[] = {object, object};
     LLVMTypeRef creation_types[] = {codegen->int_type, object};
 
-    codegen->retain = declare_action(codegen, "azur_rt_retain", object);
-    codegen->release = declare_action(codegen, "azur_rt_release", object);
+    codegen->destroy = declare_action(codegen, "azur_rt_destroy", object);
     codegen->drop = declare_runtime_function(codegen, "azur_rt_drop",
                                              codegen->nothing_type, drop_types, 2);
     codegen->new_object = declare_runtime_function(codegen, "azur_rt_new_object", object,
@@ -1711,6 +1772,7 @@ static bool generate_module(Codegen *codegen, Program *program) {
     codegen->object_type = LLVMPointerTypeInContext(codegen->context, 0);
     codegen->nothing_type = LLVMVoidTypeInContext(codegen->context);
     declare_runtime(codegen);
+    generate_counting(codegen);
 
     for (Module *module = program->modules; module != NULL; module = module->next) {
         declare_module(codegen, module);
