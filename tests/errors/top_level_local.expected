@@ -1,1 +1,0 @@
-tests/errors/top_level_local.azr:1:1: erreur E0018 : 'function', 'type' ou 'extern' attendu avant 'local'

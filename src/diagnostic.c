@@ -43,7 +43,7 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_EXPECTED_ASSIGN_OR_CALL] = {"E0015", "'=' ou '(' attendu"},
     [DIAG_RETURN_NOT_LAST] = {"E0016", "fin de bloc attendue après 'return'"},
     [DIAG_MISSING_END] = {"E0017", "'end' attendu pour fermer"},
-    [DIAG_EXPECTED_DECLARATION] = {"E0018", "'function', 'type' ou 'extern' attendu"},
+    [DIAG_EXPECTED_DECLARATION] = {"E0018", "'function', 'type', 'local' ou 'extern' attendu"},
     [DIAG_TOO_DEEP] = {"E0019", "code trop imbriqué ou expression trop longue, à découper"},
     [DIAG_BREAK_NOT_LAST] = {"E0020", "fin de bloc attendue après 'break'"},
     [DIAG_CALL_WITH_DOT] = {"E0021", "une méthode s'appelle avec ':' et non '.' : ':' attendu"},
@@ -98,9 +98,11 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_WRONG_LIBRARY] = {"E0147", "nom de bibliothèque impossible (lettres, chiffres, _ - . +)"},
     [DIAG_OPTIONAL_RECEIVER] = {"E0148", "impossible d'ajouter une méthode à un type avec '?'"},
     [DIAG_RESERVED_EXTERN] = {"E0149", "nom réservé à Azur, impossible pour une fonction extern"},
+    [DIAG_CALL_IN_GLOBAL] = {"E0150", "un local en haut d'un fichier ne peut pas appeler une fonction de ce fichier"},
+    [DIAG_PROVIDED_METHOD] = {"E0151", "méthode fournie par Azur, impossible à redéfinir"},
     [DIAG_USAGE] = {"E0901", "utilisation : azur COMMANDE fichier.azr\n"
                    "  build   crée l'exécutable\n"
-                   "  run     compile puis lance\n"
+                   "  run     compile puis lance (la suite est donnée au programme)\n"
                    "  check   vérifie sans compiler (--json à la fin : erreurs en JSON)\n"
                    "  --tree  affiche l'arbre\n"
                    "  --llvm  affiche le code LLVM"},
@@ -333,12 +335,16 @@ void diagnostic_report_type(SourcePosition position, DiagnosticKind kind,
 }
 
 void diagnostic_report_argument_count(SourcePosition position, SourceText function,
-                                      int expected, int actual) {
+                                      int minimum, int maximum, int actual) {
     Report report;
     start_report(&report, position, DIAG_ARGUMENT_COUNT);
     fputc(' ', report.stream);
     print_quoted(report.stream, function);
-    fprintf(report.stream, " : %d attendu(s), %d reçu(s)", expected, actual);
+    if (minimum < maximum) {
+        fprintf(report.stream, " : %d à %d attendus, %d reçu(s)", minimum, maximum, actual);
+    } else {
+        fprintf(report.stream, " : %d attendu(s), %d reçu(s)", maximum, actual);
+    }
     finish_report(&report, (SourceText){0});
 }
 

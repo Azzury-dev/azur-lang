@@ -1,0 +1,1 @@
+tests/errors/global.azr:8:1: erreur E0018 : 'function', 'type', 'local' ou 'extern' attendu avant 'a'

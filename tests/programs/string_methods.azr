@@ -1,0 +1,76 @@
+-- Méthodes des textes et des {string}, avec leurs cas limites.
+function montrer(n: int?)
+  if n == nil then
+    print("nil")
+  else
+    print(n)
+  end
+end
+
+function montrer_float(x: float?)
+  if x == nil then
+    print("nil")
+  else
+    print(x)
+  end
+end
+
+function crochets(textes: {string})
+  print(string(#textes) .. " [" .. textes:join("][") .. "]")
+end
+
+function main()
+  local s = "bonjour"
+  print(s:sub(1, 3) .. "|" .. s:sub(4) .. "|" .. s:sub(-3) .. "|" .. s:sub(-3, -2))
+  print(s:sub(0) .. "|" .. s:sub(3, 2) .. "|" .. s:sub(-100, 2) .. "|" .. s:sub(6, 100))
+  print(s:sub(8) .. "|" .. s:sub(9, 9223372036854775807) .. "|" .. s:sub(-9223372036854775807))
+
+  montrer(s:find("jour"))
+  montrer(s:find("o"))
+  montrer(s:find("o", 3))
+  montrer(s:find("o", -2))
+  montrer(s:find("o", -100))
+  montrer(s:find("zut"))
+  montrer(s:find("", 8))
+  montrer(s:find("", 9))
+  montrer(("a.b"):find("."))
+
+  crochets(("a,b,,c"):split(","))
+  crochets((""):split(","))
+  crochets((","):split(","))
+  crochets(("a--b---c"):split("--"))
+  crochets(("abc"):split(""))
+  crochets((""):split(""))
+  print((s .. "!"):split("o"):join("0"):sub(2))
+
+  montrer(s:byte(1))
+  montrer(s:byte(-1))
+  montrer(s:byte(8))
+  montrer(s:byte(0))
+  montrer(("é"):byte(1))
+
+  montrer(("42"):to_int())
+  montrer(("  -7 \t"):to_int())
+  montrer(("+5"):to_int())
+  montrer(("9223372036854775807"):to_int())
+  montrer(("-9223372036854775808"):to_int())
+  montrer(("9223372036854775808"):to_int())
+  montrer((""):to_int())
+  montrer((" "):to_int())
+  montrer(("-"):to_int())
+  montrer(("1 2"):to_int())
+  montrer(("3.0"):to_int())
+  montrer(("0x10"):to_int())
+  montrer(("12a"):to_int())
+
+  montrer_float(("3"):to_float())
+  montrer_float((" -2.5e3 "):to_float())
+  montrer_float((".5"):to_float())
+  montrer_float(("inf"):to_float())
+  montrer_float(("nan"):to_float())
+  montrer_float(("1e999"):to_float())
+  montrer_float(("0x1p3"):to_float())
+  montrer_float(("1.2.3"):to_float())
+  montrer_float(("e5"):to_float())
+  montrer_float((""):to_float())
+end

@@ -1,0 +1,33 @@
+-- Les derniers paramètres de type T? peuvent manquer : ils valent nil.
+type Point = { x: int, y: int }
+
+function decrire(nom: string, taille: int?, ami: string?, point: Point?): string
+  local texte = nom
+  if taille ~= nil then
+    texte = texte .. " " .. string(taille)
+  end
+  if ami ~= nil then
+    texte = texte .. " " .. ami
+  end
+  if point ~= nil then
+    texte = texte .. " " .. string(point.x)
+  end
+  return texte
+end
+
+function Point.plus(self: Point, autre: Point?): int
+  if autre == nil then
+    return self.x
+  end
+  return self.x + autre.x
+end
+
+function main()
+  print(decrire("a"))
+  print(decrire("b", 1))
+  print(decrire("c", nil, "d" .. string(2)))
+  print(decrire("e", 3, nil, { x = 4, y = 5 }))
+  local p: Point = { x = 6, y = 7 }
+  print(p:plus())
+  print(p:plus(p))
+end

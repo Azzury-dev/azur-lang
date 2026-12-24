@@ -19,13 +19,14 @@
 
 typedef struct {
     Diagnostics *diagnostics;
-    Function *functions;  // Fonctions du programme.
-    Structure *structures; // Types déclarés par le programme.
+    Module *modules;       // Tous les fichiers du programme.
+    const Module *module;  // Fichier en cours de vérification.
     TypeList *types;       // Reçoit les types déduits.
     Function *function;   // Fonction dont on vérifie le corps.
     Variable *variables;  // Variables visibles, la plus récente en premier.
     int block_depth;
     int loop_depth;       // Nombre de boucles autour de l'instruction.
+    bool in_global;       // Pendant le calcul d'un local en haut du fichier.
     bool in_extern;       // Pendant la vérification d'une signature extern.
     bool loop_has_break;  // Un break a été vu dans la boucle en cours.
 } Checker;
@@ -122,9 +123,34 @@ static Builtin find_builtin(Token name) {
     return BUILTIN_NONE;
 }
 
+// Les fonctions extern du prélude ne servent qu'à lui.
+static bool is_visible(const Checker *checker, const Function *function) {
+    return function->module == checker->module ||
+           (function->module->is_prelude && !ast_is_extern(function));
+}
+
+// Pour parcourir toutes les fonctions visibles depuis le fichier en cours. previous est
+// la dernière trouvée, ou NULL pour commencer. Renvoie NULL à la fin.
+static Function *next_function(const Checker *checker, const Function *previous) {
+    const Module *module = previous != NULL ? previous->module : checker->modules;
+    Function *function = previous != NULL ? previous->next : module->functions;
+    while (true) {
+        for (; function != NULL; function = function->next) {
+            if (is_visible(checker, function)) {
+                return function;
+            }
+        }
+        module = module->next;
+        if (module == NULL) {
+            return NULL;
+        }
+        function = module->functions;
+    }
+}
+
 static Function *find_function(const Checker *checker, Token name) {
-    for (Function *function = checker->functions; function != NULL;
-         function = function->next) {
+    for (Function *function = next_function(checker, NULL); function != NULL;
+         function = next_function(checker, function)) {
         if (function->receiver == NULL && same_name(function->name, name)) {
             return function;
         }
@@ -133,8 +159,8 @@ static Function *find_function(const Checker *checker, Token name) {
 }
 
 static Function *find_method(const Checker *checker, const Type *receiver, Token name) {
-    for (Function *function = checker->functions; function != NULL;
-         function = function->next) {
+    for (Function *function = next_function(checker, NULL); function != NULL;
+         function = next_function(checker, function)) {
         if (function->receiver != NULL && same_type(function->receiver, receiver) &&
             same_name(function->name, name)) {
             return function;
@@ -144,7 +170,7 @@ static Function *find_method(const Checker *checker, const Type *receiver, Token
 }
 
 static Structure *find_structure(const Checker *checker, Token name) {
-    for (Structure *structure = checker->structures; structure != NULL;
+    for (Structure *structure = checker->module->structures; structure != NULL;
          structure = structure->next) {
         if (same_name(structure->name, name)) {
             return structure;
@@ -201,6 +227,7 @@ static void declare_variable(Checker *checker, Variable *variable, Token name,
     variable->block_depth = checker->block_depth;
     variable->is_assigned = false;
     variable->is_not_nil = false;
+    variable->is_global = checker->in_global;
     variable->previous = checker->variables;
     checker->variables = variable;
 }
@@ -258,7 +285,7 @@ static void report_unknown_type(Checker *checker, Token name) {
     for (size_t i = 0; i < basic_type_count; i++) {
         consider_name(&suggestion, basic_types[i].name);
     }
-    for (const Structure *structure = checker->structures; structure != NULL;
+    for (const Structure *structure = checker->module->structures; structure != NULL;
          structure = structure->next) {
         consider_name(&suggestion, structure->name);
     }
@@ -368,8 +395,8 @@ static const Type *check_value_as(Checker *checker, Expression *expression,
 
 static void report_unknown_function(Checker *checker, Token name) {
     Suggestion suggestion = start_suggestion(name);
-    for (const Function *function = checker->functions; function != NULL;
-         function = function->next) {
+    for (const Function *function = next_function(checker, NULL); function != NULL;
+         function = next_function(checker, function)) {
         if (function->receiver == NULL) {
             consider_name(&suggestion, function->name);
         }
@@ -381,10 +408,10 @@ static void report_unknown_function(Checker *checker, Token name) {
                               token_text(name), token_text(suggestion.best));
 }
 
-// Renvoie false si l'appel n'a pas expected arguments. Inutile alors de comparer
-// les types : on ne sait pas quel argument manque.
+// Renvoie false si l'appel n'a pas entre minimum et maximum arguments. Inutile alors de
+// comparer les types : on ne sait pas quel argument manque.
 static bool expect_argument_count(Checker *checker, const Expression *call,
-                                  int expected) {
+                                  int minimum, int maximum) {
     int count = 0;
     for (const Expression *argument = call->arguments; argument != NULL;
          argument = argument->next) {
@@ -393,34 +420,43 @@ static bool expect_argument_count(Checker *checker, const Expression *call,
     if (call->kind == EXPRESSION_METHOD_CALL) {
         // Ce qui est avant les deux-points n'est pas un argument pour l'auteur.
         count--;
-        expected--;
+        minimum--;
+        maximum--;
     }
-    if (count != expected) {
+    if (count < minimum || count > maximum) {
         diagnostic_report_argument_count(error_at(checker, call->token),
-                                         token_text(call->token), expected, count);
+                                         token_text(call->token), minimum, maximum, count);
         return false;
     }
     return true;
 }
 
-static void check_arguments(Checker *checker, const Expression *call,
+static void check_arguments(Checker *checker, Expression *call,
                             const Function *function) {
-    int parameter_count = 0;
+    int maximum = 0;
+    int minimum = 0; // Sans les derniers paramètres de type T?, qui peuvent manquer.
     for (const Parameter *parameter = function->parameters; parameter != NULL;
          parameter = parameter->next) {
-        parameter_count++;
+        maximum++;
+        if (parameter->type->kind != TYPE_OPTIONAL) {
+            minimum = maximum;
+        }
     }
-    if (!expect_argument_count(checker, call, parameter_count)) {
+    if (!expect_argument_count(checker, call, minimum, maximum)) {
         return;
     }
 
-    Expression *argument = call->arguments;
-    const Parameter *parameter = function->parameters;
-    while (argument != NULL) {
-        expect_type(checker, argument, argument_type(parameter->type),
+    Expression **argument = &call->arguments;
+    for (const Parameter *parameter = function->parameters; parameter != NULL;
+         parameter = parameter->next) {
+        if (*argument == NULL) {
+            // On complète l'arbre : le générateur n'a ainsi aucun cas particulier.
+            *argument = ast_new_expression(EXPRESSION_NIL, call->token);
+            (*argument)->type = &type_nil;
+        }
+        expect_type(checker, *argument, argument_type(parameter->type),
                     DIAG_WRONG_ARGUMENT, call->token);
-        argument = argument->next;
-        parameter = parameter->next;
+        argument = &(*argument)->next;
     }
 }
 
@@ -432,7 +468,7 @@ static bool is_printable(const Type *type) {
 
 // Les fonctions fournies ont toutes un seul argument.
 static const Type *check_builtin_call(Checker *checker, const Expression *call) {
-    bool valid = expect_argument_count(checker, call, 1);
+    bool valid = expect_argument_count(checker, call, 1, 1);
     Expression *argument = call->arguments;
 
     switch (call->builtin) {
@@ -481,8 +517,15 @@ static void check_argument_values(Checker *checker, Expression *argument,
 
 // Fin commune aux appels de fonctions et de méthodes, une fois function trouvée.
 static const Type *check_function_call(Checker *checker, Expression *call,
-                                       const Function *function) {
+                                       Function *function) {
     check_arguments(checker, call, function);
+    // Une fonction du même fichier pourrait lire un local qui n'a pas encore de valeur.
+    if (checker->in_global && function->module == checker->module &&
+        !ast_is_extern(function)) {
+        diagnostic_report_source(error_at(checker, call->token), DIAG_CALL_IN_GLOBAL,
+                                 token_text(call->token));
+    }
+    function->is_called = true;
     call->function = function;
     call->type = result_type(function);
     return call->type;
@@ -499,7 +542,7 @@ static const Type *check_call(Checker *checker, Expression *call) {
         call->type = check_builtin_call(checker, call);
         return call->type;
     }
-    const Function *function = find_function(checker, call->token);
+    Function *function = find_function(checker, call->token);
     check_argument_values(checker, call->arguments,
                           function != NULL ? function->parameters : NULL);
     if (function == NULL) {
@@ -518,8 +561,8 @@ static void report_unknown_method(Checker *checker, Token name, const Type *rece
         return;
     }
     Suggestion suggestion = start_suggestion(name);
-    for (const Function *function = checker->functions; function != NULL;
-         function = function->next) {
+    for (const Function *function = next_function(checker, NULL); function != NULL;
+         function = next_function(checker, function)) {
         if (function->receiver != NULL && same_type(function->receiver, receiver)) {
             consider_name(&suggestion, function->name);
         }
@@ -531,7 +574,7 @@ static void report_unknown_method(Checker *checker, Token name, const Type *rece
 // Comme check_call, mais la fonction dépend aussi du type avant les deux-points.
 static const Type *check_method_call(Checker *checker, Expression *call) {
     const Type *receiver = check_value(checker, call->arguments);
-    const Function *method = find_method(checker, receiver, call->token);
+    Function *method = find_method(checker, receiver, call->token);
     // Le premier paramètre, self, correspond à ce qui est avant les deux-points. Il
     // peut manquer si la méthode est fautive.
     const Parameter *parameter = method != NULL ? method->parameters : NULL;
@@ -722,8 +765,8 @@ static const Type *check_index(Checker *checker, const Expression *access) {
 
 // --- Tests de nil ---
 // Après « if x ~= nil then », x n'est plus un T? mais un T : c'est is_not_nil. Seules
-// les variables sont suivies. Un champ pourrait être modifié ailleurs entre le test et
-// l'utilisation.
+// les variables d'une fonction sont suivies. Un champ, ou un local de fichier, pourrait
+// être modifié ailleurs entre le test et l'utilisation.
 
 // Copie de is_not_nil pour toutes les variables visibles. À rendre à
 // restore_not_nil ou merge_not_nil.
@@ -784,7 +827,7 @@ static void learn_from(const Expression *condition, bool outcome) {
         const Expression *compared = left->kind == EXPRESSION_NIL ? right : left;
         bool has_nil = left->kind == EXPRESSION_NIL || right->kind == EXPRESSION_NIL;
         if (has_nil && compared->kind == EXPRESSION_VARIABLE &&
-            compared->type->kind == TYPE_OPTIONAL) {
+            compared->type->kind == TYPE_OPTIONAL && !compared->variable->is_global) {
             compared->variable->is_not_nil = true;
         }
     }
@@ -792,7 +835,7 @@ static void learn_from(const Expression *condition, bool outcome) {
 
 // value vient d'être rangée dans variable.
 static void learn_value(Variable *variable, const Expression *value) {
-    variable->is_not_nil = variable->type->kind == TYPE_OPTIONAL &&
+    variable->is_not_nil = variable->type->kind == TYPE_OPTIONAL && !variable->is_global &&
                            value->type->kind != TYPE_NIL &&
                            value->type->kind != TYPE_OPTIONAL;
 }
@@ -1319,7 +1362,7 @@ static void check_structure(Checker *checker, const Structure *structure) {
 static void check_function_name(Checker *checker, const Function *function) {
     const Function *first = find_function(checker, function->name);
 
-    if (find_builtin(function->name) != BUILTIN_NONE) {
+    if (find_builtin(function->name) != BUILTIN_NONE || first->module != function->module) {
         diagnostic_report_source(error_at(checker, function->name),
                                  DIAG_REDEFINED_BUILTIN, token_text(function->name));
     } else if (first != function) {
@@ -1339,7 +1382,10 @@ static void check_method_name(Checker *checker, const Function *method) {
         diagnostic_report_source(error_at(checker, receiver->token),
                                  DIAG_OPTIONAL_RECEIVER, type_text(receiver));
     }
-    if (first != method) {
+    if (first->module != method->module) {
+        diagnostic_report_source(error_at(checker, method->name), DIAG_PROVIDED_METHOD,
+                                 token_text(method->name));
+    } else if (first != method) {
         diagnostic_report_duplicate(error_at(checker, method->name),
                                     DIAG_DUPLICATE_FUNCTION, token_text(method->name),
                                     first->name.line);
@@ -1445,7 +1491,8 @@ static void check_signature(Checker *checker, Function *function) {
     if (function->receiver != NULL) {
         check_self(checker, function);
     }
-    if (ast_is_extern(function)) {
+    // Le prélude appelle le runtime : il a droit à tous les types.
+    if (ast_is_extern(function) && !checker->module->is_prelude) {
         check_extern(checker, function);
     }
 }
@@ -1491,23 +1538,45 @@ static void check_body(Checker *checker, Function *function) {
     }
 }
 
+// Les signatures d'abord : une fonction peut être appelée avant sa définition.
+static void check_declarations(Checker *checker, const Module *module) {
+    for (const Structure *structure = module->structures; structure != NULL;
+         structure = structure->next) {
+        check_structure(checker, structure);
+    }
+    for (Function *function = module->functions; function != NULL;
+         function = function->next) {
+        check_signature(checker, function);
+    }
+}
+
+static void check_bodies(Checker *checker, const Module *module) {
+    checker->variables = NULL; // Ceux du module précédent ne sont pas visibles ici.
+    checker->in_global = true;
+    for (Statement *global = module->globals; global != NULL; global = global->next) {
+        check_local(checker, global);
+    }
+    checker->in_global = false;
+    for (Function *function = module->functions; function != NULL;
+         function = function->next) {
+        check_body(checker, function);
+    }
+}
+
 bool checker_check(Diagnostics *diagnostics, Program *program) {
-    Checker checker = {.diagnostics = diagnostics, .functions = program->functions,
-                       .structures = program->structures,
+    Checker checker = {.diagnostics = diagnostics, .modules = program->modules,
                        .types = &program->types};
 
-    for (const Structure *structure = program->structures; structure != NULL;
-         structure = structure->next) {
-        check_structure(&checker, structure);
+    for (const Module *module = program->modules; module != NULL; module = module->next) {
+        checker.module = module;
+        diagnostics->file = module->file;
+        check_declarations(&checker, module);
     }
-    for (Function *function = program->functions; function != NULL;
-         function = function->next) {
-        check_signature(&checker, function);
-    }
-    check_main(&checker);
-    for (Function *function = program->functions; function != NULL;
-         function = function->next) {
-        check_body(&checker, function);
+    check_main(&checker); // Le fichier principal est le dernier.
+    for (const Module *module = program->modules; module != NULL; module = module->next) {
+        checker.module = module;
+        diagnostics->file = module->file;
+        check_bodies(&checker, module);
     }
     return diagnostics->count == 0;
 }

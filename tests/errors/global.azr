@@ -1,0 +1,15 @@
+local a = f()
+local b = c
+local c = 1
+local c = 2
+local f = 3
+local d: string = 4
+local e: int? = 5
+a = 6
+
+function f(): int
+  return 1
+end
+
+function main()
+end

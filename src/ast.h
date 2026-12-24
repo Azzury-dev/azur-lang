@@ -33,6 +33,7 @@ typedef struct Variable Variable;
 struct Variable {
     Token name;
     const Type *type;
+    bool is_global;     // Déclarée en haut d'un fichier.
     bool is_counter;    // Compteur d'un for : non modifiable.
     bool is_not_nil;    // De type T?, mais qui ne vaut sûrement pas nil ici.
                         // Sert seulement pendant la vérification.
@@ -121,7 +122,10 @@ struct Parameter {
     Variable variable; // [checker]
 };
 
+typedef struct Module Module;
+
 struct Function {
+    const Module *module; // Fichier où elle est écrite.
     Type *receiver; // Pour une méthode, le type avant le point. Sinon NULL.
     Token name;
     Token library; // Pour une fonction extern, sa bibliothèque. Sinon longueur 0.
@@ -129,12 +133,24 @@ struct Function {
     Type *return_type; // NULL si la fonction ne renvoie rien.
     Statement *body;
     Function *next;
+    bool is_called; // [checker] Évite de traduire tout le prélude à chaque fois.
     void *code; // [codegen] La fonction LLVM.
 };
 
-typedef struct {
+// Un fichier source et ce qu'il déclare.
+struct Module {
+    const char *file; // Son chemin, pour les messages.
+    char *source;     // Son texte, alloué : les jetons pointent dedans.
+    bool is_prelude;  // Fichier fourni par Azur, visible depuis tous les autres.
     Structure *structures;
     Function *functions;
+    Statement *globals; // Les local en haut du fichier.
+    Module *next;
+    void *file_name; // [codegen] Le chemin, pour les erreurs à l'exécution.
+};
+
+typedef struct {
+    Module *modules; // Le prélude, puis le fichier principal.
     TypeList types; // Tous les types écrits dans le programme ou déduits.
 } Program;
 
@@ -146,6 +162,8 @@ Parameter *ast_new_parameter(Token name, Type *type);
 Function *ast_new_function(Token name);
 bool ast_is_extern(const Function *function);
 Structure *ast_new_structure(Token name);
+// Ajoute un module vide à la fin du programme, qui libérera source.
+Module *ast_new_module(Program *program, const char *file, char *source);
 Field *ast_new_field(Token name, Type *type);
 
 // Accepte un arbre incomplet, comme celui d'un programme fautif.
@@ -153,7 +171,7 @@ void ast_free_program(Program *program);
 
 // Affiche un arbre complet. Chaque opération est entre parenthèses, pour
 // rendre les priorités visibles : 1 + 2 * 3 donne (1 + (2 * 3)).
-void ast_print_program(const Program *program, FILE *output);
+void ast_print_module(const Module *module, FILE *output);
 void ast_print_expression(const Expression *expression, FILE *output);
 
 #endif

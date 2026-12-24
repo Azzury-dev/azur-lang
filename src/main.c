@@ -1,5 +1,6 @@
 // Rôle : point d'entrée du compilateur, enchaîne les étapes et lance le linker.
-// Reçoit : une commande (build, run, check, --tree, --llvm) et un fichier .azr.
+// Reçoit : une commande (build, run, check, --tree, --llvm) et un fichier .azr. Avec run,
+//          la suite de la ligne de commande est donnée au programme.
 // Produit : selon la commande, un exécutable, son exécution ou du texte.
 //           Code de sortie 0 si tout va bien, 1 en cas d'erreur. Avec run,
 //           c'est celui du programme.
@@ -107,8 +108,9 @@ static char *output_path(const char *source_path) {
     return path;
 }
 
-// runtime.o est rangé à côté du compilateur. L'appelant doit libérer le résultat.
-static char *runtime_path(void) {
+// Chemin d'un fichier rangé à côté du compilateur : runtime.o ou prelude.azr. L'appelant
+// doit libérer le résultat.
+static char *path_beside_compiler(const char *name) {
     char compiler[PATH_MAX];
     ssize_t length = readlink("/proc/self/exe", compiler, sizeof(compiler) - 1);
     compiler[length > 0 ? length : 0] = '\0';
@@ -117,7 +119,7 @@ static char *runtime_path(void) {
     if (slash != NULL) {
         slash[1] = '\0';
     }
-    return join(compiler, "runtime.o");
+    return join(compiler, name);
 }
 
 // --- Fichiers temporaires ---
@@ -194,28 +196,37 @@ static bool run_command(char **arguments) {
     return WIFEXITED(status) && WEXITSTATUS(status) == 0;
 }
 
+// Les fonctions extern du prélude sont dans runtime.o, déjà donné au linker.
 static size_t count_externs(const Program *program) {
     size_t count = 0;
-    for (const Function *function = program->functions; function != NULL;
-         function = function->next) {
-        count += ast_is_extern(function) ? 1 : 0;
+    for (const Module *module = program->modules; module != NULL; module = module->next) {
+        for (const Function *function = module->functions; function != NULL;
+             function = function->next) {
+            count += ast_is_extern(function) && !module->is_prelude ? 1 : 0;
+        }
     }
     return count;
 }
 
-// Une option -lNOM par fonction extern. La même bibliothèque peut donc revenir, ce qui
-// est sans effet. L'appelant doit libérer chaque option.
+// L'appelant doit libérer le résultat, par exemple -lm.
+static char *library_option(Token library) {
+    char *option = allocate(strlen("-l") + library.length + 1);
+    memcpy(option, "-l", strlen("-l"));
+    // Le vérificateur n'accepte que des noms sans échappement.
+    decode_string(library, option + strlen("-l"));
+    return option;
+}
+
+// Une option par fonction extern. La même bibliothèque peut donc revenir, ce qui est sans
+// effet.
 static void add_libraries(const Program *program, char **arguments) {
-    for (const Function *function = program->functions; function != NULL;
-         function = function->next) {
-        if (ast_is_extern(function)) {
-            Token library = function->library;
-            char *option = allocate(strlen("-l") + library.length + 1);
-            memcpy(option, "-l", strlen("-l"));
-            // Le vérificateur n'accepte que des noms sans échappement.
-            decode_string(library, option + strlen("-l"));
-            *arguments = option;
-            arguments++;
+    for (const Module *module = program->modules; module != NULL; module = module->next) {
+        for (const Function *function = module->functions; function != NULL;
+             function = function->next) {
+            if (ast_is_extern(function) && !module->is_prelude) {
+                *arguments = library_option(function->library);
+                arguments++;
+            }
         }
     }
 }
@@ -223,7 +234,7 @@ static void add_libraries(const Program *program, char **arguments) {
 // Assemble le programme et le runtime. cc connaît l'emplacement de la libc,
 // qu'il faudrait sinon chercher nous-mêmes pour appeler ld.
 static bool link_program(const Program *program, char *object, char *output) {
-    char *runtime = runtime_path();
+    char *runtime = path_beside_compiler("runtime.o");
     char *start[] = {"cc", object, runtime, "-o", output};
     size_t start_count = sizeof(start) / sizeof(start[0]);
     size_t count = start_count + count_externs(program);
@@ -245,8 +256,8 @@ static bool link_program(const Program *program, char *object, char *output) {
 
 // --- Commandes ---
 
-static bool build(const char *path, Program *program) {
-    char *output = output_path(path);
+static bool build(char **arguments, Program *program) {
+    char *output = output_path(arguments[0]);
     if (output == NULL) {
         return false;
     }
@@ -254,7 +265,7 @@ static bool build(const char *path, Program *program) {
     TemporaryFiles files;
     bool success = false;
     if (create_temporary_files(&files)) {
-        success = codegen_write_object(path, program, files.object) &&
+        success = codegen_write_object(program, files.object) &&
                   link_program(program, files.object, output);
         delete_temporary_files(&files);
     }
@@ -265,7 +276,7 @@ static bool build(const char *path, Program *program) {
 // Remplace azur par le programme compilé : son code de sortie, ses entrées et
 // Ctrl-C fonctionnent donc comme si on l'avait lancé soi-même. Ne revient qu'en
 // cas d'échec.
-static bool run(const char *path, Program *program) {
+static bool run(char **arguments, Program *program) {
     TemporaryFiles files;
     if (!create_temporary_files(&files)) {
         return false;
@@ -275,7 +286,7 @@ static bool run(const char *path, Program *program) {
     // supprimé : rien ne reste sur le disque, quoi qu'il arrive ensuite.
     int descriptor = -1;
     int reason = 0; // Copie de errno, que les appels suivants écrasent.
-    bool compiled = codegen_write_object(path, program, files.object) &&
+    bool compiled = codegen_write_object(program, files.object) &&
                     link_program(program, files.object, files.program);
     if (compiled) {
         descriptor = open(files.program, O_RDONLY | O_CLOEXEC);
@@ -285,7 +296,6 @@ static bool run(const char *path, Program *program) {
 
     if (compiled) {
         extern char **environ;
-        char *arguments[] = {(char *)path, NULL};
         if (descriptor >= 0) {
             fexecve(descriptor, arguments, environ);
             reason = errno;
@@ -296,14 +306,23 @@ static bool run(const char *path, Program *program) {
     return false;
 }
 
-static bool show_tree(const char *path, Program *program) {
-    (void)path;
-    ast_print_program(program, stdout);
+static bool show_tree(char **arguments, Program *program) {
+    (void)arguments;
+    for (const Module *module = program->modules; module != NULL; module = module->next) {
+        if (!module->is_prelude) {
+            ast_print_module(module, stdout);
+        }
+    }
     return true;
 }
 
-static bool check(const char *path, Program *program) {
-    (void)path; // Rien de plus à faire : le programme est déjà vérifié.
+static bool show_llvm(char **arguments, Program *program) {
+    (void)arguments;
+    return codegen_print_llvm(program);
+}
+
+static bool check(char **arguments, Program *program) {
+    (void)arguments; // Rien de plus à faire : le programme est déjà vérifié.
     (void)program;
     return true;
 }
@@ -311,7 +330,8 @@ static bool check(const char *path, Program *program) {
 typedef struct {
     const char *name;
     bool needs_check; // --tree s'en passe : il sert à comprendre une erreur.
-    bool (*execute)(const char *path, Program *program);
+    // arguments : le chemin du source, puis la suite de la ligne de commande et NULL.
+    bool (*execute)(char **arguments, Program *program);
 } Command;
 
 static const Command commands[] = {
@@ -319,7 +339,7 @@ static const Command commands[] = {
     {"run", true, run},
     {"check", true, check},
     {"--tree", false, show_tree},
-    {"--llvm", true, codegen_print_llvm},
+    {"--llvm", true, show_llvm},
 };
 
 static const Command *find_command(const char *name) {
@@ -331,15 +351,28 @@ static const Command *find_command(const char *name) {
     return NULL;
 }
 
-static bool compile(const Command *command, Diagnostics *diagnostics,
-                    const Source *source) {
-    Program program;
-    if (!parser_parse(diagnostics, source->text, source->length, &program)) {
+// Lit un fichier et l'ajoute au programme.
+static bool load_module(Diagnostics *diagnostics, Program *program, const char *file,
+                        bool is_prelude) {
+    Source source;
+    diagnostics->file = file;
+    if (!read_file(diagnostics, &source)) {
         return false;
     }
-    bool success = !command->needs_check || checker_check(diagnostics, &program);
-    success = success && command->execute(diagnostics->file, &program);
+    Module *module = ast_new_module(program, file, source.text);
+    module->is_prelude = is_prelude;
+    return parser_parse(diagnostics, source.length, module, &program->types);
+}
+
+static bool compile(const Command *command, Diagnostics *diagnostics, char **arguments) {
+    Program program = {0};
+    char *prelude = path_beside_compiler("prelude.azr");
+    bool success = load_module(diagnostics, &program, prelude, true) &&
+                   load_module(diagnostics, &program, arguments[0], false) &&
+                   (!command->needs_check || checker_check(diagnostics, &program)) &&
+                   command->execute(arguments, &program);
     ast_free_program(&program);
+    free(prelude);
     return success;
 }
 
@@ -348,19 +381,14 @@ static bool run_compiler(int argc, char **argv) {
     // --json n'est prévu qu'avec check, en dernier.
     bool json = argc == 4 && command != NULL && command->execute == check &&
                 strcmp(argv[3], "--json") == 0;
-    if (command == NULL || (argc != 3 && !json)) {
+    if (command == NULL || (argc != 3 && !json && command->execute != run)) {
         diagnostic_report_tool(DIAG_USAGE, NULL);
         return false;
     }
 
-    Diagnostics diagnostics = {.file = argv[2], .json = json};
-    Source source;
-    bool success = false;
+    Diagnostics diagnostics = {.json = json};
     diagnostics_begin(&diagnostics);
-    if (read_file(&diagnostics, &source)) {
-        success = compile(command, &diagnostics, &source);
-        free(source.text);
-    }
+    bool success = compile(command, &diagnostics, argv + 2);
     diagnostics_end(&diagnostics);
     return success;
 }

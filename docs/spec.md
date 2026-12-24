@@ -308,8 +308,7 @@ La v0.1 étend certaines de ces règles à `float` et `string` : voir la section
 - **Code de sortie** : `0` si `main` se termine, `1` après une erreur.
 - **Ordre d’évaluation** : de gauche à droite, pour les opérations comme pour les arguments.
 - **Optimisation** : un seul niveau. `--release` n’existe pas encore.
-- **Limite connue** : une récursion infinie épuise la pile. Le programme est alors tué par Linux (`SIGSEGV`), sans message d’Azur, et des `print` peuvent être perdus si la sortie va dans un fichier ou un tube.
-- **Pas encore dans la v0** : les `local` en haut d’un fichier.
+- **Récursion infinie** : le programme s’arrête avec l’erreur E0210, sans ligne ni colonne. Voir la v0.2.1.
 - **Messages d’erreur** : en français, au format `fichier:ligne:colonne: erreur CODE : message`. Les colonnes comptent les caractères à partir de 1.
 
 ### Détails de la v0.1
@@ -356,6 +355,22 @@ La v0.1 étend certaines de ces règles à `float` et `string` : voir la section
 - **`T?`** : un `T` ou `nil` se range directement dans un `T?`. L’inverse demande un test. `T??` est refusé, et `local x = nil` aussi, car le type est inconnu.
 - **Tester `nil`** : `==` et `~=` comparent un `T?` seulement à `nil`. Le compilateur suit ensuite la variable : dans `if x ~= nil then`, après `if x == nil then return end`, à droite de `x ~= nil and`, après `while x == nil do … end`, ou après `x = 5`. Remettre une valeur `T?` dans `x` annule ce qu’on savait. Une boucle qui modifie `x`, même avec un `T`, l’oublie aussi dès son début : utilise alors une variable de type `T`.
 - **Champ `T?`** : le test ne compte que pour une variable. Il faut donc écrire `local cible = p.cible`, puis tester `cible`.
+
+### Détails de la v0.2.1
+
+- **`local` en haut d’un fichier** : visible dans tout le fichier, même avant sa ligne. Les valeurs sont calculées dans l’ordre, avant `main`. Leur calcul ne peut pas appeler une fonction du même fichier, qui pourrait lire un `local` encore sans valeur.
+- **`T?` en haut d’un fichier** : tester `nil` ne compte pas, comme pour un champ. Il faut d’abord copier la valeur dans une variable.
+- **Arguments facultatifs** : les derniers paramètres de type `T?` peuvent manquer dans un appel, et valent alors `nil`.
+- **`s:sub(i, j)`** : octets `i` à `j`, comme en Lua. `j` vaut `-1` s’il manque. Un nombre négatif compte depuis la fin.
+- **`s:find(texte, début)`** : position en octets de `texte`, ou `nil`. Renvoie un `int?`. `début` vaut `1` s’il manque. Les motifs de Lua n’existent pas : `"."` cherche un point.
+- **`s:split(séparateur)`** : renvoie un `{string}`. `(","):split(",")` donne deux textes vides. Un séparateur vide coupe entre tous les octets.
+- **`textes:join(séparateur)`** : l’inverse de `split`, sur un `{string}`.
+- **`s:byte(i)`** : valeur de l’octet, de `0` à `255`, ou `nil`.
+- **`s:to_int()` et `s:to_float()`** : renvoient `int?` et `float?`, ou `nil` si le texte n’est pas un nombre qui tient dans ce type. Les espaces autour sont permis. `"3.0"` n’est pas un `int`.
+- **`read_line()`** : ligne suivante de l’entrée, sans son retour à la ligne, ou `nil` à la fin.
+- **`program_args()`** : `{string}` qui contient les arguments, sans le nom du programme. `azur run main.azr a b` les transmet.
+- **Récursion infinie** : le programme s’arrête avec l’erreur E0210. Tous les `print` déjà faits sont affichés. Avec `ulimit -s unlimited`, cette erreur n’existe pas.
+- **Noms réservés ajoutés** : `read_line`, `program_args` et les méthodes ci-dessus.
 
 ### Test comparatif à la v0.2
 

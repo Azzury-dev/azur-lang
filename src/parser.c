@@ -1,6 +1,6 @@
 // Rôle : deuxième étape, construire l'arbre du programme.
 // Reçoit : le contenu d'un fichier .azr, qu'il fait découper par le lexer.
-// Produit : un Program, ou des erreurs dans diagnostics.
+// Produit : un Module rempli, ou des erreurs dans diagnostics.
 //
 // Il y a une fonction par règle de grammaire. Chacune regarde le jeton
 // courant, consomme les siens et renvoie un nœud.
@@ -688,36 +688,33 @@ static Function *parse_function(Parser *parser) {
     return function;
 }
 
-// programme = {fonction | fonction extern | déclaration de type}
-bool parser_parse(Diagnostics *diagnostics, const char *source, size_t length,
-                  Program *program) {
-    *program = (Program){0};
+// module = {fonction | fonction extern | déclaration de type | local}
+bool parser_parse(Diagnostics *diagnostics, size_t length, Module *module,
+                  TypeList *types) {
     Parser parser = {.diagnostics = diagnostics,
-                     .lexer = lexer_create(source, length),
-                     .types = &program->types};
+                     .lexer = lexer_create(module->source, length),
+                     .types = types};
     parser.current = next_valid_token(&parser);
 
     // Même principe que dans parse_block.
-    Function **function = &program->functions;
-    Structure **structure = &program->structures;
+    Function **function = &module->functions;
+    Structure **structure = &module->structures;
+    Statement **global = &module->globals;
     while (!check(&parser, TOKEN_END_OF_FILE)) {
-        if (check(&parser, TOKEN_FUNCTION)) {
-            *function = parse_function(&parser);
-            function = &(*function)->next;
-        } else if (check(&parser, TOKEN_EXTERN)) {
-            *function = parse_extern(&parser);
+        if (check(&parser, TOKEN_FUNCTION) || check(&parser, TOKEN_EXTERN)) {
+            *function = check(&parser, TOKEN_FUNCTION) ? parse_function(&parser)
+                                                       : parse_extern(&parser);
+            (*function)->module = module;
             function = &(*function)->next;
         } else if (check(&parser, TOKEN_TYPE)) {
             *structure = parse_structure(&parser);
             structure = &(*structure)->next;
+        } else if (check(&parser, TOKEN_LOCAL)) {
+            *global = parse_local(&parser);
+            global = &(*global)->next;
         } else {
             report_syntax_error(&parser, DIAG_EXPECTED_DECLARATION);
         }
     }
-
-    if (has_error(&parser)) {
-        ast_free_program(program);
-        return false;
-    }
-    return true;
+    return !has_error(&parser);
 }

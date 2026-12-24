@@ -1,1 +1,1 @@
-tests/errors/extern_body.azr:2:1: erreur E0018 : 'function', 'type' ou 'extern' attendu avant 'end'
+tests/errors/extern_body.azr:2:1: erreur E0018 : 'function', 'type', 'local' ou 'extern' attendu avant 'end'

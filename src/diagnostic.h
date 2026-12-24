@@ -79,6 +79,8 @@ typedef enum {
     DIAG_WRONG_LIBRARY,
     DIAG_OPTIONAL_RECEIVER,
     DIAG_RESERVED_EXTERN,
+    DIAG_CALL_IN_GLOBAL,
+    DIAG_PROVIDED_METHOD,
     DIAG_USAGE,
     DIAG_CANNOT_READ_FILE,
     DIAG_OUT_OF_MEMORY,
@@ -152,7 +154,7 @@ void diagnostic_report_type(SourcePosition position, DiagnosticKind kind,
                             const char *expected, const char *actual);
 
 void diagnostic_report_argument_count(SourcePosition position, SourceText function,
-                                      int expected, int actual);
+                                      int minimum, int maximum, int actual);
 
 // not a == b, avec des nombres. opposite est la comparaison contraire, ~= ici, ou
 // NULL s'il n'y en a pas.

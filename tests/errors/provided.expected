@@ -1,0 +1,9 @@
+tests/errors/provided.azr:1:17: erreur E0151 : méthode fournie par Azur, impossible à redéfinir : 'sub'
+tests/errors/provided.azr:5:10: erreur E0106 : fonction fournie par Azur, impossible à redéfinir : 'read_line'
+tests/errors/provided.azr:12:9: erreur E0120 : ce nom est déjà celui d'une fonction : 'program_args'
+tests/errors/provided.azr:13:9: erreur E0102 : fonction inconnue : 'azur_rt_find', essaie 'azur_rt_sub'
+tests/errors/provided.azr:14:15: erreur E0114 : mauvais nombre d'arguments pour 'sub' : 1 à 2 attendus, 0 reçu(s)
+tests/errors/provided.azr:15:15: erreur E0114 : mauvais nombre d'arguments pour 'sub' : 1 à 2 attendus, 3 reçu(s)
+tests/errors/provided.azr:16:15: erreur E0112 : mauvais type pour un argument de 'print' : int, float, bool ou string attendu, int? reçu
+tests/errors/provided.azr:17:15: erreur E0143 : méthode inconnue pour ce type : 'slit', essaie 'split'
+tests/errors/provided.azr:18:20: erreur E0143 : méthode inconnue pour ce type : 'join'

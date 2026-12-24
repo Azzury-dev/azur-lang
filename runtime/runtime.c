@@ -1,18 +1,25 @@
 // Rôle : le code C présent dans chaque programme Azur compilé.
 // Reçoit : les appels produits par codegen.c.
-// Produit : l'affichage de print, les objets en mémoire et l'arrêt sur erreur,
-//           avec le code de sortie 1.
+// Produit : l'affichage de print, les objets en mémoire, les textes et l'arrêt sur
+//           erreur, avec le code de sortie 1.
 //
-// codegen.c déclare ces fonctions à la main (declare_runtime) : leurs
-// paramètres doivent rester identiques des deux côtés.
+// codegen.c déclare une partie de ces fonctions (declare_runtime), et prelude.azr
+// l'autre : leurs paramètres doivent rester identiques des deux côtés.
 
+// Rend visibles les fonctions de Linux : memmem, getline, sigaltstack...
+#define _GNU_SOURCE
+
+#include <errno.h>
 #include <inttypes.h>
 #include <math.h>
+#include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
+#include <unistd.h>
 
 // Un objet compté. references est le nombre d'endroits qui le possèdent. Une
 // valeur négative désigne une constante du programme, jamais comptée ni libérée.
@@ -73,8 +80,21 @@ void azur_rt_array_append(const char *file, int64_t line, int64_t column, Array 
 void azur_rt_array_remove(const char *file, int64_t line, int64_t column, Array *array,
                           int64_t index);
 
-// La fonction main du programme Azur.
-void azur_fn_main(void);
+// Appelées par prelude.azr.
+String *azur_rt_sub(const String *text, int64_t first, int64_t last);
+int64_t azur_rt_find(const String *text, const String *searched, int64_t start);
+Array *azur_rt_split(const String *text, const String *separator);
+String *azur_rt_join(const Array *texts, const String *separator);
+int64_t azur_rt_byte(const String *text, int64_t index);
+bool azur_rt_is_int(const String *text);
+int64_t azur_rt_to_int(const String *text);
+bool azur_rt_is_float(const String *text);
+double azur_rt_to_float(const String *text);
+String *azur_rt_read_line(void);
+Array *azur_rt_program_args(void);
+
+// Produite par codegen.c : lance le programme Azur.
+void azur_start(void);
 
 // --- Messages ---
 // Tous les messages affichés par un programme compilé sont ici. Même format que
@@ -88,6 +108,8 @@ void azur_fn_main(void);
 #define REMOVE_MESSAGE                                                              \
     "E0208 : seule la dernière case peut recevoir nil (indice %" PRId64 ", longueur %" PRId64 ")"
 #define C_INT_MESSAGE "E0209 : cet int ne tient pas dans un c_int (32 bits)"
+#define STACK_MESSAGE                                                               \
+    "azur: erreur E0210 : trop d'appels imbriqués, sans doute une récursion infinie\n"
 #define OUTPUT_MESSAGE "azur: erreur E0203 : écriture de la sortie impossible\n"
 #define MEMORY_MESSAGE "azur: erreur E0206 : mémoire insuffisante\n"
 
@@ -216,6 +238,15 @@ Array *azur_rt_new_array(int64_t length, int64_t element_size, bool has_objects)
     return array;
 }
 
+// Garantit la place d'une valeur de plus.
+static void grow_array(Array *array, int64_t element_size) {
+    if (array->length == array->capacity) {
+        // Doubler évite de tout recopier à chaque ajout.
+        array->capacity = array->capacity > 0 ? array->capacity * 2 : 4;
+        array->data = resize_memory(array->data, (size_t)(array->capacity * element_size));
+    }
+}
+
 // Ajoute une case remplie de zéros à la fin. index doit être celui de cette case :
 // un tableau n'a jamais de trou.
 void azur_rt_array_append(const char *file, int64_t line, int64_t column, Array *array,
@@ -223,11 +254,7 @@ void azur_rt_array_append(const char *file, int64_t line, int64_t column, Array 
     if (index != array->length + 1) {
         stop_with_index(file, line, column, OUTSIDE_MESSAGE, index, array->length);
     }
-    if (array->length == array->capacity) {
-        // Doubler évite de tout recopier à chaque ajout.
-        array->capacity = array->capacity > 0 ? array->capacity * 2 : 4;
-        array->data = resize_memory(array->data, (size_t)(array->capacity * element_size));
-    }
+    grow_array(array, element_size);
     memset(array->data + array->length * element_size, 0, (size_t)element_size);
     array->length++;
 }
@@ -279,10 +306,14 @@ static String *new_string(size_t length) {
     return string;
 }
 
-static String *copy_text(const char *text) {
-    String *string = new_string(strlen(text));
-    memcpy(string->bytes, text, strlen(text));
+static String *copy_bytes(const char *bytes, size_t length) {
+    String *string = new_string(length);
+    memcpy(string->bytes, bytes, length);
     return string;
+}
+
+static String *copy_text(const char *text) {
+    return copy_bytes(text, strlen(text));
 }
 
 // Copie un texte venu du C, qui reste à lui : Azur ne le libère jamais.
@@ -324,7 +355,177 @@ String *azur_rt_concatenate(const String *left, const String *right) {
     return result;
 }
 
-// --- Fonctions fournies ---
+// --- Méthodes des textes ---
+
+// Une position négative compte depuis la fin, comme en Lua : -1 est le dernier octet.
+static int64_t absolute_position(const String *text, int64_t position) {
+    return position >= 0 ? position : text->length + position + 1;
+}
+
+String *azur_rt_sub(const String *text, int64_t first, int64_t last) {
+    first = absolute_position(text, first);
+    last = absolute_position(text, last);
+    if (first < 1) {
+        first = 1;
+    }
+    if (last > text->length) {
+        last = text->length;
+    }
+    size_t length = first <= last ? (size_t)(last - first + 1) : 0;
+    return copy_bytes(length > 0 ? text->bytes + first - 1 : "", length);
+}
+
+// Renvoie 0 si searched est absent.
+int64_t azur_rt_find(const String *text, const String *searched, int64_t start) {
+    start = absolute_position(text, start);
+    if (start < 1) {
+        start = 1;
+    }
+    if (start > text->length + 1) {
+        return 0;
+    }
+    const char *from = text->bytes + start - 1;
+    const char *found = memmem(from, (size_t)(text->length - start + 1),
+                               searched->bytes, (size_t)searched->length);
+    return found != NULL ? found - text->bytes + 1 : 0;
+}
+
+// Renvoie -1 si cette position n'existe pas.
+int64_t azur_rt_byte(const String *text, int64_t index) {
+    index = absolute_position(text, index);
+    if (index < 1 || index > text->length) {
+        return -1;
+    }
+    return (unsigned char)text->bytes[index - 1];
+}
+
+// Ajoute un texte à la fin d'un tableau de string, qui le possède ensuite.
+static void append_string(Array *array, String *string) {
+    grow_array(array, sizeof(String *));
+    ((String **)array->data)[array->length] = string;
+    array->length++;
+}
+
+// Un séparateur vide coupe entre tous les octets, comme en Luau.
+Array *azur_rt_split(const String *text, const String *separator) {
+    Array *parts = azur_rt_new_array(0, sizeof(String *), true);
+    const char *start = text->bytes;
+    const char *end = text->bytes + text->length;
+    if (separator->length == 0) {
+        for (; start < end; start++) {
+            append_string(parts, copy_bytes(start, 1));
+        }
+        return parts;
+    }
+
+    const char *found;
+    while ((found = memmem(start, (size_t)(end - start), separator->bytes,
+                           (size_t)separator->length)) != NULL) {
+        append_string(parts, copy_bytes(start, (size_t)(found - start)));
+        start = found + separator->length;
+    }
+    append_string(parts, copy_bytes(start, (size_t)(end - start)));
+    return parts;
+}
+
+String *azur_rt_join(const Array *texts, const String *separator) {
+    String **elements = (String **)texts->data;
+    int64_t length = texts->length > 0 ? separator->length * (texts->length - 1) : 0;
+    for (int64_t i = 0; i < texts->length; i++) {
+        length += elements[i]->length;
+    }
+
+    String *result = new_string((size_t)length);
+    char *end = result->bytes;
+    for (int64_t i = 0; i < texts->length; i++) {
+        if (i > 0) {
+            end = mempcpy(end, separator->bytes, (size_t)separator->length);
+        }
+        end = mempcpy(end, elements[i]->bytes, (size_t)elements[i]->length);
+    }
+    return result;
+}
+
+// --- Texte vers nombre ---
+
+#define SPACES " \t\r\n"
+
+// Lit un nombre écrit seulement avec les caractères de allowed, entouré ou non d'espaces.
+// strtoll et strtod acceptent aussi « 0x1F » ou « inf », qui n'existent pas en Azur : d'où
+// ce contrôle. Renvoie le début du nombre, ou NULL si un autre caractère est présent.
+static const char *number_start(const String *text, const char *allowed) {
+    const char *start = text->bytes + strspn(text->bytes, SPACES);
+    const char *end = start + strspn(start, allowed);
+    end += strspn(end, SPACES);
+    return end == text->bytes + text->length ? start : NULL;
+}
+
+// end est l'endroit où la lecture du nombre s'est arrêtée.
+static bool is_whole_number(const char *start, const char *end) {
+    return end != start && end[strspn(end, SPACES)] == '\0';
+}
+
+bool azur_rt_is_int(const String *text) {
+    const char *start = number_start(text, "+-0123456789");
+    if (start == NULL) {
+        return false;
+    }
+    char *end;
+    errno = 0;
+    strtoll(start, &end, 10);
+    return is_whole_number(start, end) && errno != ERANGE;
+}
+
+// text doit être accepté par azur_rt_is_int.
+int64_t azur_rt_to_int(const String *text) {
+    return strtoll(text->bytes, NULL, 10);
+}
+
+bool azur_rt_is_float(const String *text) {
+    const char *start = number_start(text, "+-.eE0123456789");
+    if (start == NULL) {
+        return false;
+    }
+    char *end;
+    double value = strtod(start, &end);
+    return is_whole_number(start, end) && isfinite(value);
+}
+
+// text doit être accepté par azur_rt_is_float.
+double azur_rt_to_float(const String *text) {
+    return strtod(text->bytes, NULL);
+}
+
+// --- Entrées ---
+
+String *azur_rt_read_line(void) {
+    char *line = NULL;
+    size_t capacity = 0;
+    ssize_t length = getline(&line, &capacity, stdin);
+    String *result = NULL;
+    if (length >= 0) {
+        if (length > 0 && line[length - 1] == '\n') {
+            length--;
+        }
+        result = copy_bytes(line, (size_t)length);
+    }
+    free(line);
+    return result;
+}
+
+// Rangés par main, car seule elle les reçoit.
+static int argument_count;
+static char **argument_texts;
+
+Array *azur_rt_program_args(void) {
+    Array *arguments = azur_rt_new_array(0, sizeof(String *), true);
+    for (int i = 1; i < argument_count; i++) {
+        append_string(arguments, copy_text(argument_texts[i]));
+    }
+    return arguments;
+}
+
+// --- Affichage ---
 
 void azur_rt_print_string(const String *string) {
     fwrite(string->bytes, 1, (size_t)string->length, stdout);
@@ -345,10 +546,59 @@ void azur_rt_print_bool(bool value) {
     puts(value ? "true" : "false");
 }
 
+// --- Récursion infinie ---
+// Chaque appel en cours occupe un peu de la pile, dont la taille est limitée. Quand elle
+// est pleine, Linux envoie SIGSEGV. Un contrôle à chaque appel ralentirait fib(40) de
+// 22 % : on intercepte donc ce signal, ce qui ne coûte rien.
+
+// Adresse proche du début de la pile, qui grandit vers les adresses plus petites.
+static char *stack_start;
+
+// La pile est pleine : la fonction qui reçoit le signal a besoin de la sienne.
+static char signal_stack[64 * 1024];
+
+static bool is_stack_overflow(const char *address) {
+    struct rlimit limit;
+    if (getrlimit(RLIMIT_STACK, &limit) != 0 || limit.rlim_cur == RLIM_INFINITY) {
+        return false;
+    }
+    // Marge des deux côtés : le système place aussi l'environnement dans la pile, et une
+    // fonction peut écrire un peu au-delà de la fin.
+    const int64_t margin = 4 * 1024 * 1024;
+    int64_t distance = (stack_start - address) - (int64_t)limit.rlim_cur;
+    return distance > -margin && distance < margin;
+}
+
+static void handle_segfault(int signal_number, siginfo_t *information, void *context) {
+    (void)context;
+    if (is_stack_overflow(information->si_addr)) {
+        fflush(stdout); // Ce que print a déjà affiché ne doit pas être perdu.
+        ssize_t written = write(STDERR_FILENO, STACK_MESSAGE, strlen(STACK_MESSAGE));
+        (void)written; // Plus rien à faire si même stderr est fermé.
+        _exit(EXIT_FAILURE);
+    }
+    // Faute d'une bibliothèque C : le programme plante normalement en revenant.
+    signal(signal_number, SIG_DFL);
+}
+
+static void watch_stack(void) {
+    stack_t stack = {.ss_sp = signal_stack, .ss_size = sizeof(signal_stack)};
+    sigaltstack(&stack, NULL);
+    struct sigaction action = {.sa_sigaction = handle_segfault,
+                               .sa_flags = SA_SIGINFO | SA_ONSTACK};
+    sigemptyset(&action.sa_mask);
+    sigaction(SIGSEGV, &action, NULL);
+}
+
 // --- Démarrage ---
 
-int main(void) {
-    azur_fn_main();
+int main(int argc, char **argv) {
+    char here;
+    stack_start = &here;
+    argument_count = argc;
+    argument_texts = argv;
+    watch_stack();
+    azur_start();
 
     // printf garde le texte en attente : un disque plein ne se voit qu'ici.
     if (fflush(stdout) != 0 || ferror(stdout)) {

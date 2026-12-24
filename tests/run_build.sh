@@ -102,6 +102,65 @@ true
 "$compiler" build "$directory/source/extern.azr" 2>/dev/null
 expect "bibliothèque C absente" $? 1
 
+# Entrée standard : lignes vides, dernière ligne sans retour, longue ligne, fin.
+cat >"$directory/source/entree.azr" <<'FIN'
+function main()
+  local nombre = 0
+  local ligne = read_line()
+  while ligne ~= nil do
+    nombre = nombre + 1
+    print(string(nombre) .. ":" .. string(#ligne) .. ":" .. ligne:sub(1, 5))
+    ligne = read_line()
+  end
+  print(read_line() == nil)
+end
+FIN
+"$compiler" build "$directory/source/entree.azr"
+expect "lignes lues" "$(printf 'un\n\n%0200d\nété' 0 | "$directory/source/entree")" "1:2:un
+2:0:
+3:200:00000
+4:5:été
+true"
+expect "entrée vide" "$("$directory/source/entree" </dev/null)" true
+expect "entrée avec run" "$(echo un | "$compiler" run "$directory/source/entree.azr")" "1:2:un
+true"
+
+# Arguments du programme.
+cat >"$directory/source/arguments.azr" <<'FIN'
+function main()
+  local arguments = program_args()
+  print(string(#arguments) .. "[" .. arguments:join("][") .. "]")
+end
+FIN
+"$compiler" build "$directory/source/arguments.azr"
+expect "sans argument" "$("$directory/source/arguments")" "0[]"
+expect "avec arguments" "$("$directory/source/arguments" 'a b' '' --json)" "3[a b][][--json]"
+expect "arguments avec run" "$("$compiler" run "$directory/source/arguments.azr" x --json)" "2[x][--json]"
+"$compiler" build "$directory/source/arguments.azr" de_trop 2>/dev/null
+expect "build avec un argument de trop" $? 1
+
+# Récursion infinie : un message, code 1, et aucun print perdu. n est le dernier nombre
+# affiché : il doit être égal au nombre de lignes.
+cat >"$directory/source/infini.azr" <<'FIN'
+function descendre(n: int): int
+  local textes = { string(n) }
+  print(textes:join(""))
+  return descendre(n + 1) + #textes
+end
+function main()
+  print(descendre(1))
+end
+FIN
+"$compiler" build "$directory/source/infini.azr"
+for size in 256 1000 8192; do
+    message=$(ulimit -s $size; "$directory/source/infini" 2>&1 >"$directory/infini.txt"; echo "$?")
+    expect "récursion infinie, pile de $size Ko" "$message" \
+        "azur: erreur E0210 : trop d'appels imbriqués, sans doute une récursion infinie
+1"
+    expect "print avant la récursion infinie, $size Ko" \
+        "$(tail -n 1 "$directory/infini.txt")" "$(wc -l <"$directory/infini.txt")"
+done
+
 # Les exemples et les programmes comparatifs doivent rester valables.
 for source in examples/*.azr benchmarks/*.azr; do
     expect "check $source" "$("$compiler" check "$source" 2>&1; echo $?)" 0

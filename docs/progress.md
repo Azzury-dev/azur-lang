@@ -26,6 +26,4 @@ v0.2.1 : textes, clavier, `local` de fichier, récursion infinie.
 ## Limites connues
 
 - Deux tables qui se désignent l'une l'autre ne sont jamais libérées (`weak`, v0.4).
-- Une récursion infinie tue le programme sans message d'Azur.
-- Aucune façon de lire un caractère ou un morceau de `string`, ni une entrée au clavier.
-- Pas de `local` en haut d'un fichier, alors que la spec le prévoit.
+- Une récursion infinie donne un message sans ligne ni colonne.

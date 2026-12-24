@@ -48,6 +48,18 @@ Structure *ast_new_structure(Token name) {
     return structure;
 }
 
+Module *ast_new_module(Program *program, const char *file, char *source) {
+    Module *module = allocate(sizeof(Module));
+    module->file = file;
+    module->source = source;
+    Module **slot = &program->modules;
+    while (*slot != NULL) {
+        slot = &(*slot)->next;
+    }
+    *slot = module;
+    return module;
+}
+
 Field *ast_new_field(Token name, Type *type) {
     Field *field = allocate(sizeof(Field));
     field->name = name;
@@ -105,9 +117,7 @@ static void free_structures(Structure *structure) {
     }
 }
 
-void ast_free_program(Program *program) {
-    Function *function = program->functions;
-
+static void free_functions(Function *function) {
     while (function != NULL) {
         Function *next = function->next;
         free_parameters(function->parameters);
@@ -115,9 +125,18 @@ void ast_free_program(Program *program) {
         free(function);
         function = next;
     }
-    program->functions = NULL;
-    free_structures(program->structures);
-    program->structures = NULL;
+}
+
+void ast_free_program(Program *program) {
+    while (program->modules != NULL) {
+        Module *module = program->modules;
+        program->modules = module->next;
+        free_functions(module->functions);
+        free_structures(module->structures);
+        free_statements(module->globals);
+        free(module->source);
+        free(module);
+    }
     types_free(&program->types);
 }
 
@@ -318,12 +337,13 @@ static void print_structure(const Structure *structure, FILE *output) {
     fputs("}\n", output);
 }
 
-void ast_print_program(const Program *program, FILE *output) {
-    for (const Structure *structure = program->structures; structure != NULL;
+void ast_print_module(const Module *module, FILE *output) {
+    for (const Structure *structure = module->structures; structure != NULL;
          structure = structure->next) {
         print_structure(structure, output);
     }
-    for (const Function *function = program->functions; function != NULL;
+    print_statements(module->globals, 0, output);
+    for (const Function *function = module->functions; function != NULL;
          function = function->next) {
         print_function_line(function, output);
         print_statements(function->body, 1, output);

@@ -11,14 +11,12 @@
 
 #include <stdbool.h>
 
-// file est le nom du fichier source, cité par les erreurs à l'exécution.
 // Ces fonctions renvoient false après avoir affiché un message.
-bool codegen_write_object(const char *file, Program *program,
-                          const char *object_path);
+bool codegen_write_object(Program *program, const char *object_path);
 
 // Affiche sur stdout le code LLVM avant optimisation, plus facile à relier au
 // code Azur.
-bool codegen_print_llvm(const char *file, Program *program);
+bool codegen_print_llvm(Program *program);
 
 // À appeler une seule fois, à la fin du compilateur. LLVM réserve de la mémoire
 // dès son chargement, même si on ne génère aucun code.

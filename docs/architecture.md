@@ -1,6 +1,6 @@
 # Architecture du compilateur
 
-État : v0.2 complète.
+État : v0.2.1 complète.
 
 ## Outils utilisés
 
@@ -23,8 +23,10 @@ fichier.azr → main.c → lexer.c → parser.c → checker.c → codegen.c → 
    son genre, son texte, sa ligne, sa colonne et sa valeur si c'est un nombre.
    Les espaces et les commentaires disparaissent ici.
 3. **parser.c** demande les jetons un par un et construit l'arbre décrit dans
-   `ast.h` : un `Program` contient des `Structure`
-   (types déclarés) et des `Function`, qui contiennent des `Statement` (instructions), qui contiennent des `Expression`.
+   `ast.h` : un `Program` contient des `Module` (un par fichier). Un `Module` contient des
+   `Structure` (types déclarés), des `Function` et ses `local`. Une `Function` contient
+   des `Statement` (instructions), qui contiennent des `Expression`.
+   main.c lit deux fichiers : `prelude.azr`, puis celui du programme.
 
 4. **checker.c** vérifie les noms et les types, et complète l'arbre : chaque
    `Expression` reçoit son `type`, et chaque utilisation d'une variable pointe
@@ -74,6 +76,9 @@ opération est entre parenthèses : `1 + 2 * 3` s'affiche `(1 + (2 * 3))`. Un
 - Le suivi de `nil` tient dans `is_not_nil`, un bool par variable. `learn_from` lit une
   condition, `save_not_nil` et `merge_not_nil` gèrent les branches d'un `if`,
   `forget_assigned` prépare les boucles.
+- Un `local` de fichier est une `Variable` avec `is_global`. Toute fonction appelée peut le
+  modifier : le générateur le traite donc comme un champ, et le suivi de `nil` l'ignore.
+- Un appel où il manque des arguments `T?` est complété par des `nil` (`check_arguments`).
 - Deux passages : les signatures de toutes les fonctions, puis leurs corps. Une
   fonction peut donc être appelée avant sa définition. Les erreurs de signature
   sortent en premier.
@@ -113,10 +118,10 @@ Une struct, un tableau ou un `string` créé à l'exécution est un objet compt�
 compteur donne le nombre d'endroits qui le possèdent. Le code du générateur suit
 trois règles :
 
-1. Lire une variable **prête** son objet, sans toucher au compteur.
+1. Lire une variable de la fonction **prête** son objet, sans toucher au compteur.
 2. Toute autre expression donne un objet **possédé** : il faut le ranger ou le
    libérer. `generate_operand` et `release_operand` font ce choix pour toi. Un champ
-   est aussi prêté, mais seulement si aucun appel ne peut le modifier avant son
+   ou un `local` de fichier est aussi prêté, mais seulement si aucun appel ne peut le modifier avant son
    utilisation (`contains_call`).
 3. Pour ranger ou renvoyer une valeur, utilise `generate_owned`, qui possède
    toujours le résultat.
@@ -145,9 +150,23 @@ c'est une paire : un bool qui dit si la valeur existe, puis la valeur.
 ## Le runtime
 
 `runtime.c` contient `print`, les erreurs à l'exécution et le vrai `main`, qui
-appelle celui du programme. Pour y ajouter une fonction : l'écrire dans
-`runtime.c`, puis la déclarer avec les mêmes paramètres dans `declare_runtime`
-(`codegen.c`). Rien ne vérifie que les deux correspondent.
+appelle `azur_start`. Produite par `generate_start`, celle-ci calcule les `local` de
+fichier puis lance le `main` du programme.
+
+`prelude.azr` contient les fonctions fournies par Azur, écrites en Azur. Le vérificateur
+les montre à tous les fichiers, et seules celles qui servent sont traduites.
+
+## Comment ajouter une fonction fournie
+
+1. `runtime/prelude.azr` : écris-la en Azur. Une méthode s'ajoute comme dans un programme.
+2. Si elle a besoin du C, écris une fonction `azur_rt_...` dans `runtime.c`, et déclare-la
+   avec `extern "azur"` en haut du prélude. Rien ne vérifie que les paramètres
+   correspondent. Un texte ou un tableau renvoyé par le C doit être neuf : Azur le possède.
+3. `tests/programs/` et `docs/spec.md` : un programme et la règle.
+
+`print`, `int`, `float` et `string` acceptent plusieurs types : elles sont donc dans le
+compilateur. Le générateur appelle aussi directement des fonctions de `runtime.c`,
+déclarées dans `declare_runtime` (`codegen.c`).
 
 ## Les fichiers temporaires
 
@@ -158,10 +177,9 @@ est déjà ouvert.
 
 ## Les limites connues
 
-Une récursion infinie épuise la pile et le programme est tué par Linux
-(`SIGSEGV`), sans message d'Azur. Des `print` peuvent être perdus si la sortie va
-dans un fichier ou un tube. Certaines récursions simples, dont l'appel est la
-toute dernière action, deviennent des boucles et ne plantent pas.
+Le message d'une récursion infinie (E0210) ne donne pas la ligne : `runtime.c` reçoit
+seulement un signal de Linux (`watch_stack`). Certaines récursions simples, dont l'appel
+est la toute dernière action, deviennent des boucles et ne s'arrêtent jamais.
 
 ## Les erreurs
 

@@ -12,11 +12,11 @@
 //
 // Mémoire : un string ou une table est un objet compté. Son compteur donne le nombre d'endroits
 // qui le possèdent, et il est libéré à zéro. Trois règles suffisent :
-// 1. Lire une variable prête son objet : on ne touche pas au compteur, car la
-//    variable ne peut pas changer pendant le calcul d'une expression.
+// 1. Lire une variable de la fonction prête son objet : on ne touche pas au compteur, car
+//    elle ne peut pas changer pendant le calcul d'une expression.
 // 2. Toute autre expression donne un objet possédé : celui qui l'utilise doit le
 //    ranger ou le libérer. generate_operand et release_operand s'en chargent. Un
-//    champ ou une case est aussi prêté si rien ne peut le modifier avant son
+//    champ, une case ou un local de fichier est aussi prêté si rien ne peut le modifier avant son
 //    utilisation.
 // 3. Ranger ou renvoyer un objet demande de le posséder (generate_owned). Une
 //    variable libère le sien à la fin de son bloc, un return ou un break compris.
@@ -166,16 +166,18 @@ static void release(const Codegen *codegen, LLVMValueRef object) {
     call_function(codegen, codegen->release, &object, 1);
 }
 
-// Règle 1 : seule la lecture d'une variable prête son objet.
+// Règle 1 : seule la lecture d'une variable de la fonction prête toujours son objet. Un
+// local de fichier peut être modifié par toute fonction appelée.
 static bool reads_variable(const Expression *expression) {
-    return expression->kind == EXPRESSION_VARIABLE;
+    return expression->kind == EXPRESSION_VARIABLE && !expression->variable->is_global;
 }
 
 // Libère les objets des variables déclarées depuis outer, qui reste intacte. NULL
-// désigne toutes celles de la fonction.
+// désigne toutes celles de la fonction. La liste continue avec les locaux de fichier, qui
+// vivent jusqu'à la fin du programme.
 static void release_variables(const Codegen *codegen, const Variable *outer) {
-    for (const Variable *variable = codegen->variables; variable != outer;
-         variable = variable->previous) {
+    for (const Variable *variable = codegen->variables;
+         variable != outer && !variable->is_global; variable = variable->previous) {
         if (is_counted(variable->type) && !variable->is_lent) {
             release(codegen, LLVMBuildLoad2(codegen->builder, codegen->object_type,
                                             variable->storage, "object"));
@@ -443,7 +445,7 @@ static bool is_path(const Expression *expression) {
            (expression->kind == EXPRESSION_INDEX && !contains_call(expression->right))) {
         expression = expression->left;
     }
-    return reads_variable(expression);
+    return expression->kind == EXPRESSION_VARIABLE;
 }
 
 // Valeur utilisée puis oubliée, à rendre avec release_operand.
@@ -928,9 +930,32 @@ static LLVMValueRef generate_field(Codegen *codegen, const Expression *access,
     return value;
 }
 
+static LLVMValueRef generate_variable(Codegen *codegen, const Expression *expression) {
+    const Variable *variable = expression->variable;
+    LLVMValueRef value = LLVMBuildLoad2(codegen->builder, llvm_type(codegen, variable->type),
+                                        variable->storage, "value");
+    // Un T? déjà testé s'utilise comme un T.
+    bool is_tested = variable->type->kind == TYPE_OPTIONAL &&
+                     expression->type->kind != TYPE_OPTIONAL;
+    if (is_tested && !is_counted(variable->type)) {
+        return LLVMBuildExtractValue(codegen->builder, value, 1, "value");
+    }
+    return value;
+}
+
+// Champ, case ou local de fichier.
 static LLVMValueRef generate_access(Codegen *codegen, const Expression *access, bool lend) {
-    return access->kind == EXPRESSION_INDEX ? generate_index(codegen, access, lend)
-                                            : generate_field(codegen, access, lend);
+    if (access->kind == EXPRESSION_INDEX) {
+        return generate_index(codegen, access, lend);
+    }
+    if (access->kind == EXPRESSION_FIELD) {
+        return generate_field(codegen, access, lend);
+    }
+    LLVMValueRef value = generate_variable(codegen, access);
+    if (is_counted(access->type) && !lend) {
+        retain(codegen, value);
+    }
+    return value;
 }
 
 // Les champs absents de la table valent nil : le vérificateur garantit que ce sont
@@ -968,19 +993,6 @@ static LLVMValueRef generate_struct(Codegen *codegen, const Expression *table) {
     return object;
 }
 
-static LLVMValueRef generate_variable(Codegen *codegen, const Expression *expression) {
-    const Variable *variable = expression->variable;
-    LLVMValueRef value = LLVMBuildLoad2(codegen->builder, llvm_type(codegen, variable->type),
-                                        variable->storage, "value");
-    // Un T? déjà testé s'utilise comme un T.
-    bool is_tested = variable->type->kind == TYPE_OPTIONAL &&
-                     expression->type->kind != TYPE_OPTIONAL;
-    if (is_tested && !is_counted(variable->type)) {
-        return LLVMBuildExtractValue(codegen->builder, value, 1, "value");
-    }
-    return value;
-}
-
 // Transforme un T ou nil en T?.
 static LLVMValueRef convert_to_optional(Codegen *codegen, const Expression *expression,
                                         LLVMValueRef value) {
@@ -1009,7 +1021,8 @@ static LLVMValueRef generate_unconverted(Codegen *codegen, const Expression *exp
         return LLVMConstInt(codegen->bool_type,
                             expression->token.kind == TOKEN_TRUE, false);
     case EXPRESSION_VARIABLE:
-        return generate_variable(codegen, expression);
+        return reads_variable(expression) ? generate_variable(codegen, expression)
+                                          : generate_access(codegen, expression, false);
     case EXPRESSION_NIL:
         return LLVMConstNull(codegen->object_type);
     case EXPRESSION_UNARY:
@@ -1362,7 +1375,7 @@ static void declare_function(Codegen *codegen, Function *function) {
     LLVMTypeRef type = LLVMFunctionType(result_type, types, count, false);
     char *name = binary_name(function);
     function->code = LLVMAddFunction(codegen->module, name, type);
-    // Seule main est appelée par runtime.c. Rendre les autres internes permet
+    // Rendre les autres internes permet
     // à LLVM de les fusionner avec leurs appels ou de les retirer.
     if (ast_is_extern(function)) {
         extend_bools(codegen, function->code, types, count);
@@ -1384,6 +1397,7 @@ static void create_parameter(Codegen *codegen, Variable *variable, LLVMValueRef 
 }
 
 static void generate_function(Codegen *codegen, Function *function) {
+    codegen->file_name = function->module->file_name;
     codegen->function = function->code;
     continue_in(codegen, new_block(codegen, "entry"));
 
@@ -1409,6 +1423,50 @@ static void generate_function(Codegen *codegen, Function *function) {
         release_variables(codegen, NULL); // Il ne reste que les paramètres.
         LLVMBuildRetVoid(codegen->builder);
     }
+}
+
+// --- Locaux de fichier ---
+
+static void declare_globals(Codegen *codegen, Statement *global) {
+    for (; global != NULL; global = global->next) {
+        Variable *variable = &global->variable;
+        LLVMTypeRef type = llvm_type(codegen, variable->type);
+        LLVMValueRef storage = LLVMAddGlobal(codegen->module, type, ".global");
+        LLVMSetInitializer(storage, LLVMConstNull(type));
+        LLVMSetLinkage(storage, LLVMInternalLinkage);
+        LLVMSetValueName2(storage, variable->name.start, variable->name.length);
+        variable->storage = storage;
+    }
+}
+
+// Produit azur_start, que runtime.c appelle : elle calcule les locaux de fichier, lance
+// le main du programme, puis libère ces locaux.
+static void generate_start(Codegen *codegen, const Program *program) {
+    LLVMTypeRef type = LLVMFunctionType(codegen->nothing_type, NULL, 0, false);
+    codegen->function = LLVMAddFunction(codegen->module, "azur_start", type);
+    codegen->variables = NULL;
+    continue_in(codegen, new_block(codegen, "entry"));
+
+    for (const Module *module = program->modules; module != NULL; module = module->next) {
+        codegen->file_name = module->file_name;
+        for (const Statement *global = module->globals; global != NULL;
+             global = global->next) {
+            LLVMBuildStore(codegen->builder, generate_owned(codegen, global->value),
+                           global->variable.storage);
+        }
+    }
+    call_function(codegen, LLVMGetNamedFunction(codegen->module, FUNCTION_PREFIX "main"),
+                  NULL, 0);
+    for (const Module *module = program->modules; module != NULL; module = module->next) {
+        for (const Statement *global = module->globals; global != NULL;
+             global = global->next) {
+            if (is_counted(global->variable.type)) {
+                release(codegen, LLVMBuildLoad2(codegen->builder, codegen->object_type,
+                                                global->variable.storage, "object"));
+            }
+        }
+    }
+    LLVMBuildRetVoid(codegen->builder);
 }
 
 // --- Module ---
@@ -1518,13 +1576,14 @@ static void declare_runtime(Codegen *codegen) {
     codegen->c_int_error = declare_error(codegen, "azur_rt_c_int");
 }
 
-static void declare_file_name(Codegen *codegen, const char *file) {
+static LLVMValueRef file_name_constant(Codegen *codegen, const char *file) {
     LLVMValueRef text =
         LLVMConstStringInContext2(codegen->context, file, strlen(file), false);
-    codegen->file_name = LLVMAddGlobal(codegen->module, LLVMTypeOf(text), ".file_name");
-    LLVMSetInitializer(codegen->file_name, text);
-    LLVMSetGlobalConstant(codegen->file_name, true);
-    LLVMSetLinkage(codegen->file_name, LLVMPrivateLinkage);
+    LLVMValueRef name = LLVMAddGlobal(codegen->module, LLVMTypeOf(text), ".file_name");
+    LLVMSetInitializer(name, text);
+    LLVMSetGlobalConstant(name, true);
+    LLVMSetLinkage(name, LLVMPrivateLinkage);
+    return name;
 }
 
 // Un module invalide vient toujours d'une faute dans ce fichier, pas du
@@ -1549,11 +1608,40 @@ static void dispose_codegen(Codegen *codegen) {
     LLVMContextDispose(codegen->context);
 }
 
+// Le prélude contient beaucoup de fonctions, dont la plupart ne servent pas.
+static bool is_needed(const Function *function) {
+    return !function->module->is_prelude || function->is_called;
+}
+
+static void declare_module(Codegen *codegen, Module *module) {
+    module->file_name = file_name_constant(codegen, module->file);
+    for (Structure *structure = module->structures; structure != NULL;
+         structure = structure->next) {
+        declare_structure(codegen, structure);
+    }
+    for (Function *function = module->functions; function != NULL;
+         function = function->next) {
+        if (is_needed(function)) {
+            declare_function(codegen, function);
+        }
+    }
+    declare_globals(codegen, module->globals);
+}
+
+static void generate_functions(Codegen *codegen, const Module *module) {
+    for (Function *function = module->functions; function != NULL;
+         function = function->next) {
+        if (is_needed(function) && !ast_is_extern(function)) {
+            generate_function(codegen, function);
+        }
+    }
+}
+
 // Traduit tout le programme et vérifie le résultat. En cas de succès,
 // l'appelant doit appeler dispose_codegen.
-static bool generate_module(Codegen *codegen, const char *file, Program *program) {
+static bool generate_module(Codegen *codegen, Program *program) {
     codegen->context = LLVMContextCreate();
-    codegen->module = LLVMModuleCreateWithNameInContext(file, codegen->context);
+    codegen->module = LLVMModuleCreateWithNameInContext("azur", codegen->context);
     codegen->builder = LLVMCreateBuilderInContext(codegen->context);
     codegen->int_type = LLVMInt64TypeInContext(codegen->context);
     codegen->float_type = LLVMDoubleTypeInContext(codegen->context);
@@ -1562,22 +1650,14 @@ static bool generate_module(Codegen *codegen, const char *file, Program *program
     codegen->object_type = LLVMPointerTypeInContext(codegen->context, 0);
     codegen->nothing_type = LLVMVoidTypeInContext(codegen->context);
     declare_runtime(codegen);
-    declare_file_name(codegen, file);
 
-    for (Structure *structure = program->structures; structure != NULL;
-         structure = structure->next) {
-        declare_structure(codegen, structure);
+    for (Module *module = program->modules; module != NULL; module = module->next) {
+        declare_module(codegen, module);
     }
-    for (Function *function = program->functions; function != NULL;
-         function = function->next) {
-        declare_function(codegen, function);
+    for (const Module *module = program->modules; module != NULL; module = module->next) {
+        generate_functions(codegen, module);
     }
-    for (Function *function = program->functions; function != NULL;
-         function = function->next) {
-        if (!ast_is_extern(function)) {
-            generate_function(codegen, function);
-        }
-    }
+    generate_start(codegen, program);
 
     if (!module_is_valid(codegen)) {
         dispose_codegen(codegen);
@@ -1586,9 +1666,9 @@ static bool generate_module(Codegen *codegen, const char *file, Program *program
     return true;
 }
 
-bool codegen_print_llvm(const char *file, Program *program) {
+bool codegen_print_llvm(Program *program) {
     Codegen codegen = {0};
-    if (!generate_module(&codegen, file, program)) {
+    if (!generate_module(&codegen, program)) {
         return false;
     }
     char *text = LLVMPrintModuleToString(codegen.module);
@@ -1651,10 +1731,9 @@ static bool write_object(Codegen *codegen, LLVMTargetMachineRef machine,
     return true;
 }
 
-bool codegen_write_object(const char *file, Program *program,
-                          const char *object_path) {
+bool codegen_write_object(Program *program, const char *object_path) {
     Codegen codegen = {0};
-    if (!generate_module(&codegen, file, program)) {
+    if (!generate_module(&codegen, program)) {
         return false;
     }
 

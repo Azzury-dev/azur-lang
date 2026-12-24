@@ -1,0 +1,13 @@
+local x = 1
+local y: int = x + 1
+
+function lire(): int
+  return plus_bas + y
+end
+
+local plus_bas = 3
+
+function main()
+  local x = "un autre x" -- Cache le premier dans cette fonction.
+  print(x)
+end

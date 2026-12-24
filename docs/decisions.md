@@ -44,3 +44,16 @@ Robin a validé les choix de la v0.1 et de la v0.2 le 24 décembre 2026.
 | `int`, `float`, `bool` dans `extern` | Permis en plus de `c_int` et `c_string` | `int64_t`, `double` et `bool` du C ont exactement la même forme. |
 | Dossier d'une bibliothèque | Variable `LIBRARY_PATH`, déjà comprise par GCC | Aucune option à ajouter à `azur`. |
 | Variable `T?` modifiée dans une boucle | Redevient un `T?` dès le début de la boucle | Règle prudente et simple : une seule lecture de la boucle suffit. |
+
+## v0.2.1
+
+| Sujet | Décision | Raison |
+| --- | --- | --- |
+| Bibliothèque standard | `runtime/prelude.azr`, compilé avec chaque programme | La spec la veut en Azur autant que possible, et une fonction s'y ajoute en quelques lignes. |
+| Derniers paramètres `T?` | Peuvent manquer dans un appel | Comme en Luau, et comme les champs `T?` d'une table. Nécessaire pour `s:sub(i)`. |
+| `s:find` | Texte exact, renvoie seulement le début (`int?`) | Les motifs de Lua sont un petit langage à part. La fin se calcule avec `#`. |
+| Conversion d'un texte | `s:to_int()` et `s:to_float()` | `int(x)` renverrait tantôt `int`, tantôt `int?`. |
+| `join` et `byte` | Ajoutés avec `split` et `sub` | Coller beaucoup de textes avec `..` est lent, et comparer des lettres demande leur valeur. |
+| Arguments | `program_args()`, sans le nom du programme | `arg` de Lua serait une variable globale. |
+| `local` de fichier | Son calcul ne peut pas appeler une fonction du même fichier | Cette fonction pourrait lire un `local` qui n'a pas encore de valeur. |
+| Récursion infinie | Signal intercepté, message sans ligne | Un contrôle à chaque appel ralentissait `fib(40)` de 22 %. |

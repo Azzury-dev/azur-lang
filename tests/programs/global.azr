@@ -1,0 +1,66 @@
+-- Locaux de fichier, y compris remplacés pendant le calcul d'une expression.
+type Boite = { nom: string, suivante: Boite? }
+
+local compteur = 0
+local noms: {string} = { "a" .. string(1), "b" }
+local peut_etre: string? = nil
+local total = #noms + 10
+local titre = "total " .. string(total)
+local boite: Boite = { nom = titre }
+local reel = 1.5
+local vrai = not false
+local nombre: int? = 3
+
+function remplacer(nom: string): string
+  noms = { nom .. "!" }
+  boite = { nom = nom, suivante = boite }
+  compteur = compteur + 1
+  return nom .. noms[1]
+end
+
+function prendre(textes: {string}, texte: string): int
+  noms = {}
+  titre = ""
+  return #textes * 100 + #texte
+end
+
+function compter_boites(): int
+  local total = 0 -- Cache le total du fichier.
+  local ici: Boite? = boite
+  while ici ~= nil do
+    total = total + 1
+    ici = ici.suivante
+  end
+  return total
+end
+
+function main()
+  print(total)
+  print(noms[1] .. remplacer("c") .. noms[1])
+  print(remplacer(noms[1]) .. noms[1])
+  print(remplacer(boite.nom) .. boite.nom)
+  noms = noms
+  print(noms[1])
+  print(prendre(noms, titre))
+  print(#noms + #titre)
+  peut_etre = "oui" .. string(compteur)
+  local copie = peut_etre
+  if copie ~= nil then
+    peut_etre = nil
+    print(copie)
+  end
+  print(peut_etre == nil)
+  print(compter_boites())
+  reel = reel * 2.0
+  print(reel)
+  print(vrai)
+  nombre = nil
+  print(nombre == nil)
+  for i = 1, 3 do
+    compteur = compteur + i
+    if compteur > 6 then
+      print(compteur)
+      return
+    end
+  end
+end

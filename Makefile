@@ -21,9 +21,13 @@ LEXER_SOURCES = src/lexer.c src/memory.c src/ast.c src/types.c src/diagnostic.c
 
 all: build/azur
 
-# runtime.o n'est pas dans azur : azur le lie à chaque programme compilé.
-build/azur: build/main.o $(OBJECTS) build/runtime.o
+# runtime.o n'est pas dans azur : celui-ci le lie à chaque programme compilé.
+build/azur: build/main.o $(OBJECTS) build/runtime.o build/prelude.azr
 	$(CC) build/main.o $(OBJECTS) $(LLVM_LIBS) -o $@
+
+# Les fonctions fournies par Azur et écrites en Azur, lues à chaque compilation.
+build/prelude.azr: runtime/prelude.azr | build
+	cp $< $@
 
 build/test_lexer: build/test_lexer.o $(LEXER_SOURCES:src/%.c=build/%.o)
 	$(CC) $^ -o $@
@@ -52,7 +56,7 @@ valgrind: build/azur build/test_lexer
 	tests/run_valgrind.sh
 
 # Compilé à part : les fichiers .o normaux ne contiennent pas ces vérifications.
-asan: build/runtime.o | build
+asan: build/runtime.o build/prelude.azr | build
 	$(CC) $(CFLAGS) $(SANITIZERS) src/main.c $(SOURCES) $(LLVM_LIBS) -o build/azur_asan
 	$(CC) $(CFLAGS) $(SANITIZERS) -Isrc tests/test_lexer.c $(LEXER_SOURCES) -o build/test_lexer_asan
 	build/test_lexer_asan

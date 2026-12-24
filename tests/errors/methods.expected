@@ -5,7 +5,7 @@ tests/errors/methods.azr:13:12: erreur E0142 : ce type a déjà un champ de ce n
 tests/errors/methods.azr:19:12: erreur E0105 : fonction déjà définie : 'un' (ligne 16)
 tests/errors/methods.azr:22:10: erreur E0103 : type inconnu : 'Inconnu'
 tests/errors/methods.azr:22:26: erreur E0103 : type inconnu : 'Inconnu'
-tests/errors/methods.azr:27:5: erreur E0114 : mauvais nombre d'arguments pour 'un' : 2 attendu(s), 0 reçu(s)
+tests/errors/methods.azr:27:5: erreur E0114 : mauvais nombre d'arguments pour 'un' : 1 à 2 attendus, 0 reçu(s)
 tests/errors/methods.azr:28:19: erreur E0132 : mauvais type pour le champ 'x' : int attendu, float reçu
 tests/errors/methods.azr:28:8: erreur E0112 : mauvais type pour un argument de 'un' : int attendu, string reçu
 tests/errors/methods.azr:29:5: erreur E0143 : méthode inconnue pour ce type : 'nu'

@@ -1,0 +1,22 @@
+local a = f()
+local b = c
+local c = 1
+local c = 2
+local f = 3
+local d: string = 4
+local e: int? = 5
+local g = string(1)
+local h = nil
+
+function f(): int
+  return 1
+end
+
+function main()
+  if e ~= nil then
+    print(e)
+  end
+  e = 5
+  print(e)
+  c = "texte"
+end

@@ -1,0 +1,19 @@
+function string.sub(self: string): int
+  return 1
+end
+
+function read_line()
+end
+
+function azur_rt_sub()
+end
+
+function main()
+  local program_args = 1
+  print(azur_rt_find("a", "b", 1))
+  print(("a"):sub())
+  print(("a"):sub(1, 2, 3))
+  print(("a"):find("a"))
+  print(("a"):slit(","))
+  print(({ 1, 2 }):join(","))
+end

@@ -19,6 +19,7 @@ et le modifier seul. En cas de doute, choisis la solution la plus simple
   - checker.c : noms et types.
   - codegen.c : arbre → fichier objet.
   - diagnostic.c : tous les messages d'erreur, en français.
+- runtime/prelude.azr : fonctions fournies par Azur, écrites en Azur.
 - runtime/runtime.c : lié à chaque programme Azur (print, erreurs à l'exécution).
 - Makefile : build, tests, Valgrind.
 - examples/ : programmes à essayer. benchmarks/ : test comparatif et ses mesures.
