@@ -1,11 +1,11 @@
 tests/errors/any.azr:3:15: erreur E0171 : un any peut déjà valoir nil, écris any sans ? : 'any?'
 tests/errors/any.azr:25:26: erreur E0146 : type impossible dans une fonction extern (possibles : c_int c_string int float bool) : 'any'
 tests/errors/any.azr:25:32: erreur E0146 : type impossible dans une fonction extern (possibles : c_int c_string int float bool) : 'any'
-tests/errors/any.azr:4:11: erreur E0170 : de quel type est cet any ? Range-le d'abord dans une variable typée, comme local n: int = x, avant : '+'
-tests/errors/any.azr:5:11: erreur E0170 : de quel type est cet any ? Range-le d'abord dans une variable typée, comme local n: int = x, avant : '<'
-tests/errors/any.azr:6:9: erreur E0170 : de quel type est cet any ? Range-le d'abord dans une variable typée, comme local n: int = x, avant : '-'
+tests/errors/any.azr:4:11: erreur E0170 : de quel type est cet any ? Range-le d'abord dans une variable typée, comme local n: int = x : '+'
+tests/errors/any.azr:5:11: erreur E0170 : de quel type est cet any ? Range-le d'abord dans une variable typée, comme local n: int = x : '<'
+tests/errors/any.azr:6:9: erreur E0170 : de quel type est cet any ? Range-le d'abord dans une variable typée, comme local n: int = x : '-'
 tests/errors/any.azr:7:14: erreur E0109 : mauvais type pour l'opérateur '..' : string attendu, int reçu
-tests/errors/any.azr:8:11: erreur E0170 : de quel type est cet any ? Range-le d'abord dans une variable typée, comme local n: int = x, avant : 'sub'
+tests/errors/any.azr:8:11: erreur E0170 : de quel type est cet any ? Range-le d'abord dans une variable typée, comme local n: int = x : 'sub'
 tests/errors/any.azr:9:20: erreur E0111 : mauvais type pour la variable 't' : {int} attendu, any reçu
 tests/errors/any.azr:10:18: erreur E0111 : mauvais type pour la variable 'u' : any attendu, {int} reçu (un any contient int, float, bool, string, nil ou une table {...} écrite sur place)
 tests/errors/any.azr:12:7: erreur E0111 : mauvais type pour la variable 'b' : any attendu, P reçu (un any contient int, float, bool, string, nil ou une table {...} écrite sur place)
