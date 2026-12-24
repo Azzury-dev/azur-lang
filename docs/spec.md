@@ -308,8 +308,17 @@ Chaque version doit compiler de vrais programmes avant de passer à la suivante.
 - **Ordre d’évaluation** : de gauche à droite, pour les opérations comme pour les arguments.
 - **Optimisation** : un seul niveau. `--release` n’existe pas encore.
 - **Limite connue** : une récursion infinie épuise la pile. Le programme est alors tué par Linux (`SIGSEGV`), sans message d’Azur, et des `print` peuvent être perdus si la sortie va dans un fichier ou un tube.
-- **Pas encore dans la v0** : `for`, `break`, les chaînes et les `local` en haut d’un fichier.
+- **Pas encore dans la v0** : les `local` en haut d’un fichier.
 - **Messages d’erreur** : en français, au format `fichier:ligne:colonne: erreur CODE : message`. Les colonnes comptent les caractères à partir de 1.
+
+### Détails de la v0.1
+
+- **`for`** : `for i = début, fin do` ou `for i = début, fin, pas do`, avec des `int` seulement. La borne de fin est incluse. Les bornes et le pas sont calculés une seule fois, avant la boucle.
+- **Pas** : `1` s’il n’est pas écrit. Un pas de `0` arrête le programme avec l’erreur E0204.
+- **Limites** : aucune boucle ne dépasse, même jusqu’au plus grand ou au plus petit `int`.
+- **Compteur** : il n’existe que dans la boucle et ne peut pas être modifié.
+- **`break`** : quitte la boucle `for` ou `while` la plus proche. Toujours en dernier dans son bloc, et interdit hors d’une boucle.
+- **Mots-clés ajoutés** : `for` et `break`.
 
 ### Test comparatif à la v0.2
 

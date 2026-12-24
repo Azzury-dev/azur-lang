@@ -1,0 +1,13 @@
+function main()
+  for i = 1, 10 do
+    print(i)
+  end
+  for i = n + 1, -1, -2 do
+    if i == 3 then
+      break
+    end
+  end
+  while true do
+    break
+  end
+end

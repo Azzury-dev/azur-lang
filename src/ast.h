@@ -30,6 +30,7 @@ typedef struct Variable Variable;
 struct Variable {
     Token name;
     Type type;
+    bool is_counter;    // Compteur d'un for : non modifiable.
     int block_depth;    // Sert seulement pendant la vérification.
     Variable *previous; // Sert seulement pendant la vérification.
     void *storage;      // [codegen] Sa case en mémoire. void * et non un type de
@@ -69,6 +70,8 @@ typedef enum {
     STATEMENT_CALL,   // token : le nom ; value est l'appel
     STATEMENT_IF,     // token : if ou elseif ; value (condition), body, else_body
     STATEMENT_WHILE,  // token : while ; value (condition), body
+    STATEMENT_FOR,    // token : le compteur ; value (début), limit, step, body
+    STATEMENT_BREAK,  // token : break
     STATEMENT_RETURN, // token : return ; value, ou NULL sans valeur
 } StatementKind;
 
@@ -81,10 +84,12 @@ struct Statement {
     bool has_type;
     Token type_name;
     Expression *value;
+    Expression *limit;
+    Expression *step; // NULL si le pas n'est pas écrit : il vaut 1.
     Statement *body;
     Statement *else_body;
     Statement *next;
-    Variable variable; // [checker] Celle que déclare un local (ou un oubli de local).
+    Variable variable; // [checker] Celle que déclare un local ou un for.
     Variable *target;  // [checker] Celle que modifie une affectation.
 };
 

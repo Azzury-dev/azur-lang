@@ -103,7 +103,7 @@ static void expect(Parser *parser, TokenKind kind) {
     stop_parsing(parser);
 }
 
-// opener est le mot-clé du bloc à fermer : function, if ou while.
+// opener est le mot-clé du bloc à fermer : function, if, while ou for.
 static void expect_end(Parser *parser, Token opener) {
     if (match(parser, TOKEN_END)) {
         return;
@@ -355,6 +355,26 @@ static Statement *parse_while(Parser *parser) {
     return statement;
 }
 
+// for = "for" NOM "=" expression "," expression ["," expression] "do" bloc "end"
+static Statement *parse_for(Parser *parser) {
+    Token opener = parser->current;
+    advance(parser);
+    Token name = expect_identifier(parser, DIAG_EXPECTED_NAME);
+    Statement *statement = ast_new_statement(STATEMENT_FOR, name);
+
+    expect(parser, TOKEN_ASSIGN);
+    statement->value = parse_expression(parser);
+    expect(parser, TOKEN_COMMA);
+    statement->limit = parse_expression(parser);
+    if (match(parser, TOKEN_COMMA)) {
+        statement->step = parse_expression(parser);
+    }
+    expect(parser, TOKEN_DO);
+    statement->body = parse_block(parser);
+    expect_end(parser, opener);
+    return statement;
+}
+
 // function n'est jamais permis dans un bloc : si on en voit un, c'est que le
 // end de la fonction précédente a été oublié.
 static bool is_at_block_end(const Parser *parser) {
@@ -375,6 +395,18 @@ static Statement *parse_return(Parser *parser) {
     }
     if (!is_at_block_end(parser)) {
         report_syntax_error(parser, DIAG_RETURN_NOT_LAST);
+    }
+    return statement;
+}
+
+// break = "break"
+// Toujours en dernier dans son bloc, comme return : ce qui suivrait ne serait
+// jamais exécuté.
+static Statement *parse_break(Parser *parser) {
+    Statement *statement = ast_new_statement(STATEMENT_BREAK, parser->current);
+    advance(parser);
+    if (!is_at_block_end(parser)) {
+        report_syntax_error(parser, DIAG_BREAK_NOT_LAST);
     }
     return statement;
 }
@@ -409,6 +441,10 @@ static Statement *parse_statement(Parser *parser) {
         return parse_if(parser, parser->current);
     case TOKEN_WHILE:
         return parse_while(parser);
+    case TOKEN_FOR:
+        return parse_for(parser);
+    case TOKEN_BREAK:
+        return parse_break(parser);
     case TOKEN_RETURN:
         return parse_return(parser);
     case TOKEN_IDENTIFIER:

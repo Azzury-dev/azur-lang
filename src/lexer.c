@@ -16,7 +16,8 @@ typedef struct {
 } Keyword;
 
 static const Keyword keywords[] = {
-    {"and", TOKEN_AND},       {"do", TOKEN_DO},
+    {"and", TOKEN_AND},       {"break", TOKEN_BREAK},
+    {"do", TOKEN_DO},         {"for", TOKEN_FOR},
     {"else", TOKEN_ELSE},     {"elseif", TOKEN_ELSEIF},
     {"end", TOKEN_END},       {"false", TOKEN_FALSE},
     {"function", TOKEN_FUNCTION}, {"if", TOKEN_IF},
@@ -32,11 +33,13 @@ static const char *const token_names[TOKEN_KIND_COUNT] = {
     [TOKEN_IDENTIFIER] = "identifier",
     [TOKEN_INTEGER] = "integer",
     [TOKEN_AND] = "and",
+    [TOKEN_BREAK] = "break",
     [TOKEN_DO] = "do",
     [TOKEN_ELSE] = "else",
     [TOKEN_ELSEIF] = "elseif",
     [TOKEN_END] = "end",
     [TOKEN_FALSE] = "false",
+    [TOKEN_FOR] = "for",
     [TOKEN_FUNCTION] = "function",
     [TOKEN_IF] = "if",
     [TOKEN_LOCAL] = "local",

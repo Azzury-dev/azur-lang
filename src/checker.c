@@ -20,6 +20,7 @@ typedef struct {
     Function *function;   // Fonction dont on vérifie le corps.
     Variable *variables;  // Variables visibles, la plus récente en premier.
     int block_depth;
+    int loop_depth;       // Nombre de boucles autour de l'instruction.
 } Checker;
 
 static SourcePosition error_at(const Checker *checker, Token token) {
@@ -434,6 +435,10 @@ static void check_assign(Checker *checker, Statement *statement) {
                          TYPE_UNKNOWN);
         return;
     }
+    if (statement->target->is_counter) {
+        diagnostic_report_source(error_at(checker, statement->token),
+                                 DIAG_COUNTER_ASSIGNED, token_text(statement->token));
+    }
     expect_type(checker, statement->value, statement->target->type,
                 DIAG_WRONG_VALUE, statement->token);
 }
@@ -442,6 +447,40 @@ static void check_condition(Checker *checker, Statement *statement) {
     check_value(checker, statement->value);
     expect_type(checker, statement->value, TYPE_BOOL, DIAG_WRONG_CONDITION,
                 statement->token);
+}
+
+static void check_loop_body(Checker *checker, Statement *body) {
+    checker->loop_depth++;
+    check_block(checker, body);
+    checker->loop_depth--;
+}
+
+static void check_bound(Checker *checker, const Statement *loop, Expression *bound) {
+    check_value(checker, bound);
+    expect_type(checker, bound, TYPE_INT, DIAG_WRONG_BOUND, loop->token);
+}
+
+static void check_for(Checker *checker, Statement *statement) {
+    // Avant de déclarer le compteur : les bornes ne le voient pas.
+    check_bound(checker, statement, statement->value);
+    check_bound(checker, statement, statement->limit);
+    if (statement->step != NULL) {
+        check_bound(checker, statement, statement->step);
+    }
+
+    enter_block(checker);
+    check_variable_name(checker, statement->token);
+    statement->variable.is_counter = true;
+    declare_variable(checker, &statement->variable, statement->token, TYPE_INT);
+    check_loop_body(checker, statement->body);
+    leave_block(checker);
+}
+
+static void check_break(Checker *checker, const Statement *statement) {
+    if (checker->loop_depth == 0) {
+        diagnostic_report_source(error_at(checker, statement->token),
+                                 DIAG_BREAK_OUTSIDE_LOOP, token_text(statement->token));
+    }
 }
 
 static void check_return(Checker *checker, Statement *statement) {
@@ -481,7 +520,13 @@ static void check_statement(Checker *checker, Statement *statement) {
         break;
     case STATEMENT_WHILE:
         check_condition(checker, statement);
-        check_block(checker, statement->body);
+        check_loop_body(checker, statement->body);
+        break;
+    case STATEMENT_FOR:
+        check_for(checker, statement);
+        break;
+    case STATEMENT_BREAK:
+        check_break(checker, statement);
         break;
     case STATEMENT_RETURN:
         check_return(checker, statement);
@@ -497,8 +542,8 @@ static void check_block(Checker *checker, Statement *statement) {
     leave_block(checker);
 }
 
-// Vrai si tous les chemins du bloc passent par un return. Un while ne compte
-// jamais : son corps peut ne pas être exécuté du tout.
+// Vrai si tous les chemins du bloc passent par un return. Une boucle ne
+// compte jamais : son corps peut ne pas être exécuté du tout.
 static bool always_returns(const Statement *statement) {
     for (; statement != NULL; statement = statement->next) {
         if (statement->kind == STATEMENT_RETURN) {

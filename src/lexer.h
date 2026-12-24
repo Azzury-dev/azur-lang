@@ -19,11 +19,13 @@ typedef enum {
 
     // Mots-clés
     TOKEN_AND,
+    TOKEN_BREAK,
     TOKEN_DO,
     TOKEN_ELSE,
     TOKEN_ELSEIF,
     TOKEN_END,
     TOKEN_FALSE,
+    TOKEN_FOR,
     TOKEN_FUNCTION,
     TOKEN_IF,
     TOKEN_LOCAL,

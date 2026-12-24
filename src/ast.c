@@ -65,6 +65,8 @@ static void free_statements(Statement *statement) {
     while (statement != NULL) {
         Statement *next = statement->next;
         free_expressions(statement->value);
+        free_expressions(statement->limit);
+        free_expressions(statement->step);
         free_statements(statement->body);
         free_statements(statement->else_body);
         free(statement);
@@ -166,6 +168,20 @@ static void print_indentation(int depth, FILE *output) {
     }
 }
 
+static void print_for_line(const Statement *statement, FILE *output) {
+    fputs("for ", output);
+    print_token(statement->token, output);
+    fputs(" = ", output);
+    ast_print_expression(statement->value, output);
+    fputs(", ", output);
+    ast_print_expression(statement->limit, output);
+    if (statement->step != NULL) {
+        fputs(", ", output);
+        ast_print_expression(statement->step, output);
+    }
+    fputc('\n', output);
+}
+
 // Première ligne d'une instruction, sans ses blocs.
 static void print_statement_line(const Statement *statement, FILE *output) {
     switch (statement->kind) {
@@ -189,6 +205,12 @@ static void print_statement_line(const Statement *statement, FILE *output) {
         break;
     case STATEMENT_WHILE:
         fputs("while ", output);
+        break;
+    case STATEMENT_FOR:
+        print_for_line(statement, output);
+        return;
+    case STATEMENT_BREAK:
+        fputs("break", output);
         break;
     case STATEMENT_RETURN:
         fputs(statement->value != NULL ? "return " : "return", output);

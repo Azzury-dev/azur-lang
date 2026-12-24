@@ -1,0 +1,81 @@
+function show(n: int): int
+  print(n)
+  return n
+end
+
+function find(limit: int): int
+  for i = 1, limit do
+    for j = 1, limit do
+      if i * j == 12 then
+        return i * 100 + j
+      end
+    end
+  end
+  return 0
+end
+
+function main()
+  for i = 1, 3 do
+    print(i)
+  end
+  for i = 3, 1, -1 do
+    print(i)
+  end
+  for i = 1, 10, 4 do
+    print(i)
+  end
+  -- Aucun tour.
+  for i = 2, 1 do
+    print(i)
+  end
+  for i = 1, 2, -1 do
+    print(i)
+  end
+
+  -- Bornes et pas calculés une seule fois.
+  for i = show(1), show(5), show(2) do
+    print(i * 10)
+  end
+
+  -- break ne quitte que la boucle la plus proche.
+  for i = 1, 2 do
+    for j = 1, 5 do
+      if j == 2 then
+        break
+      end
+      print(i * 100 + j)
+    end
+  end
+  local n = 0
+  while true do
+    n = n + 1
+    if n == 7 then
+      break
+    end
+  end
+  print(n)
+  print(find(6))
+
+  -- Le corps peut redéclarer le nom du compteur.
+  for i = 1, 2 do
+    local i = i * 2
+    i = i + 1
+    print(i)
+  end
+
+  -- Aucun dépassement aux limites des int.
+  local maximum = 9223372036854775807
+  local minimum = -maximum - 1
+  for i = maximum - 1, maximum do
+    print(i)
+  end
+  for i = minimum + 1, minimum, -1 do
+    print(i)
+  end
+  for i = minimum, maximum, maximum do
+    print(i)
+  end
+  for i = maximum, minimum, minimum do
+    print(i)
+  end
+end

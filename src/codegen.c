@@ -29,11 +29,13 @@ typedef struct {
     LLVMTypeRef bool_type;
     LLVMTypeRef nothing_type;
     LLVMValueRef function;  // Fonction en cours de traduction.
+    LLVMBasicBlockRef loop_end; // Où va un break. NULL hors d'une boucle.
     LLVMValueRef file_name; // Pour les erreurs à l'exécution.
     // Fonctions de runtime.c.
     LLVMValueRef print;
     LLVMValueRef overflow_error;
     LLVMValueRef division_error;
+    LLVMValueRef step_error;
 } Codegen;
 
 // --- Outils ---
@@ -360,20 +362,26 @@ static LLVMValueRef generate_expression(Codegen *codegen, const Expression *expr
 
 static void generate_block(Codegen *codegen, Statement *statement);
 
-// Réserve la case de la variable et y range sa première valeur.
-static void create_variable(Codegen *codegen, Variable *variable, LLVMValueRef value) {
+// Réserve une case en mémoire et y range sa première valeur.
+static LLVMValueRef create_slot(Codegen *codegen, LLVMTypeRef type,
+                                LLVMValueRef value, const char *name) {
     LLVMBasicBlockRef current = current_block(codegen);
     LLVMBasicBlockRef entry = LLVMGetEntryBasicBlock(codegen->function);
 
-    // La réservation se fait au début de la fonction. Placée dans un while, elle
+    // La réservation se fait au début de la fonction. Placée dans une boucle, elle
     // prendrait une nouvelle case sur la pile à chaque tour.
     LLVMPositionBuilder(codegen->builder, entry, LLVMGetFirstInstruction(entry));
-    variable->storage = LLVMBuildAlloca(codegen->builder,
-                                        llvm_type(codegen, variable->type), "variable");
-    LLVMSetValueName2(variable->storage, variable->name.start, variable->name.length);
+    LLVMValueRef slot = LLVMBuildAlloca(codegen->builder, type, name);
 
     continue_in(codegen, current);
-    LLVMBuildStore(codegen->builder, value, variable->storage);
+    LLVMBuildStore(codegen->builder, value, slot);
+    return slot;
+}
+
+static void create_variable(Codegen *codegen, Variable *variable, LLVMValueRef value) {
+    variable->storage = create_slot(codegen, llvm_type(codegen, variable->type),
+                                    value, "variable");
+    LLVMSetValueName2(variable->storage, variable->name.start, variable->name.length);
 }
 
 static void generate_if(Codegen *codegen, Statement *statement) {
@@ -398,6 +406,18 @@ static void generate_if(Codegen *codegen, Statement *statement) {
     continue_in(codegen, end);
 }
 
+// Traduit le corps d'une boucle, puis saute à next.
+static void generate_loop_body(Codegen *codegen, Statement *body,
+                               LLVMBasicBlockRef next, LLVMBasicBlockRef end) {
+    LLVMBasicBlockRef outer_end = codegen->loop_end;
+    codegen->loop_end = end;
+    generate_block(codegen, body);
+    if (!block_is_finished(codegen)) {
+        LLVMBuildBr(codegen->builder, next);
+    }
+    codegen->loop_end = outer_end;
+}
+
 static void generate_while(Codegen *codegen, Statement *statement) {
     LLVMBasicBlockRef condition_block = new_block(codegen, "while");
     LLVMBasicBlockRef body = new_block(codegen, "body");
@@ -409,10 +429,76 @@ static void generate_while(Codegen *codegen, Statement *statement) {
     LLVMBuildCondBr(codegen->builder, condition, body, end);
 
     continue_in(codegen, body);
-    generate_block(codegen, statement->body);
-    if (!block_is_finished(codegen)) {
-        LLVMBuildBr(codegen->builder, condition_block);
+    generate_loop_body(codegen, statement->body, condition_block, end);
+    continue_in(codegen, end);
+}
+
+// Bornes d'un for, calculées une seule fois avant la boucle.
+typedef struct {
+    LLVMValueRef start;
+    LLVMValueRef step;
+    LLVMValueRef runs;      // bool : y a-t-il au moins un tour ?
+    LLVMValueRef remaining; // Nombre de tours après le premier.
+} ForBounds;
+
+// Compter les tours évite de tester i <= limite : quand la limite est le plus
+// grand int, i devrait la dépasser pour sortir, et déborderait.
+static ForBounds generate_for_bounds(Codegen *codegen, const Statement *statement) {
+    LLVMBuilderRef builder = codegen->builder;
+    LLVMValueRef zero = int_constant(codegen, 0);
+    ForBounds bounds;
+    bounds.start = generate_expression(codegen, statement->value);
+    LLVMValueRef limit = generate_expression(codegen, statement->limit);
+    bounds.step = int_constant(codegen, 1);
+    if (statement->step != NULL) {
+        bounds.step = generate_expression(codegen, statement->step);
+        LLVMValueRef is_zero = compare(codegen, LLVMIntEQ, bounds.step, zero);
+        stop_if(codegen, is_zero, codegen->step_error, statement->step->token);
     }
+
+    LLVMValueRef goes_up = compare(codegen, LLVMIntSGT, bounds.step, zero);
+    LLVMValueRef low = LLVMBuildSelect(builder, goes_up, bounds.start, limit, "low");
+    LLVMValueRef high = LLVMBuildSelect(builder, goes_up, limit, bounds.start, "high");
+    bounds.runs = compare(codegen, LLVMIntSLE, low, high);
+
+    // Ces valeurs sont lues sans signe (UDiv), donc jusqu'à 2^64 : l'écart entre
+    // le plus petit et le plus grand int y tient.
+    LLVMValueRef distance = LLVMBuildSub(builder, high, low, "distance");
+    LLVMValueRef opposite = LLVMBuildSub(builder, zero, bounds.step, "opposite");
+    LLVMValueRef stride = LLVMBuildSelect(builder, goes_up, bounds.step, opposite, "stride");
+    bounds.remaining = LLVMBuildUDiv(builder, distance, stride, "remaining");
+    return bounds;
+}
+
+static void generate_for(Codegen *codegen, Statement *statement) {
+    LLVMBuilderRef builder = codegen->builder;
+    ForBounds bounds = generate_for_bounds(codegen, statement);
+    LLVMValueRef remaining =
+        create_slot(codegen, codegen->int_type, bounds.remaining, "remaining");
+    create_variable(codegen, &statement->variable, bounds.start);
+
+    LLVMBasicBlockRef body = new_block(codegen, "for");
+    LLVMBasicBlockRef next = new_block(codegen, "next");
+    LLVMBasicBlockRef advance = new_block(codegen, "advance");
+    LLVMBasicBlockRef end = new_block(codegen, "end_for");
+    LLVMBuildCondBr(builder, bounds.runs, body, end);
+
+    continue_in(codegen, body);
+    generate_loop_body(codegen, statement->body, next, end);
+
+    continue_in(codegen, next);
+    LLVMValueRef left = LLVMBuildLoad2(builder, codegen->int_type, remaining, "left");
+    LLVMValueRef is_last = compare(codegen, LLVMIntEQ, left, int_constant(codegen, 0));
+    LLVMBuildCondBr(builder, is_last, end, advance);
+
+    continue_in(codegen, advance);
+    LLVMBuildStore(builder, LLVMBuildSub(builder, left, int_constant(codegen, 1), "left"),
+                   remaining);
+    LLVMValueRef counter = LLVMBuildLoad2(builder, codegen->int_type,
+                                          statement->variable.storage, "counter");
+    LLVMBuildStore(builder, LLVMBuildAdd(builder, counter, bounds.step, "counter"),
+                   statement->variable.storage);
+    LLVMBuildBr(builder, body);
     continue_in(codegen, end);
 }
 
@@ -442,6 +528,12 @@ static void generate_statement(Codegen *codegen, Statement *statement) {
         break;
     case STATEMENT_WHILE:
         generate_while(codegen, statement);
+        break;
+    case STATEMENT_FOR:
+        generate_for(codegen, statement);
+        break;
+    case STATEMENT_BREAK:
+        LLVMBuildBr(codegen->builder, codegen->loop_end);
         break;
     case STATEMENT_RETURN:
         generate_return(codegen, statement);
@@ -530,6 +622,8 @@ static void declare_runtime(Codegen *codegen) {
         LLVMAddFunction(codegen->module, "azur_rt_overflow", error_type);
     codegen->division_error =
         LLVMAddFunction(codegen->module, "azur_rt_division_by_zero", error_type);
+    codegen->step_error =
+        LLVMAddFunction(codegen->module, "azur_rt_zero_step", error_type);
 }
 
 static void declare_file_name(Codegen *codegen, const char *file) {

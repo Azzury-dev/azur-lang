@@ -77,6 +77,8 @@ sur un petit programme en lisant `codegen.c`.
   fonction. L'optimiseur en fait ensuite des registres.
 - `if`, `while`, `and`, `or` créent des blocs. `continue_in` choisit le bloc où
   va la suite du code. Après un `return`, un bloc est fini : `block_is_finished`.
+- Un `for` compte ses tours à l'avance (`generate_for_bounds`). Tester `i <= fin`
+  à chaque tour ferait déborder `i` quand la fin est le plus grand `int`.
 - `stop_if` ajoute un contrôle : si la condition est vraie, le programme appelle
   une fonction de `runtime.c` qui affiche l'erreur et s'arrête.
 - Une fonction Azur `f` s'appelle `azur_fn_f` dans l'exécutable, et celles du

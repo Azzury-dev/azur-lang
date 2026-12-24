@@ -1,0 +1,1 @@
+tests/errors/end_missing_for.azr:3:13: erreur E0017 : 'end' attendu pour fermer 'for' (ligne 2) avant la fin du fichier

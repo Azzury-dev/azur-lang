@@ -41,6 +41,7 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_MISSING_END] = {"E0017", "'end' attendu pour fermer"},
     [DIAG_EXPECTED_FUNCTION] = {"E0018", "fonction attendue"},
     [DIAG_TOO_DEEP] = {"E0019", "code trop imbriqué ou expression trop longue, à découper"},
+    [DIAG_BREAK_NOT_LAST] = {"E0020", "fin de bloc attendue après 'break'"},
     [DIAG_UNKNOWN_VARIABLE] = {"E0101", "variable inconnue"},
     [DIAG_UNKNOWN_FUNCTION] = {"E0102", "fonction inconnue"},
     [DIAG_UNKNOWN_TYPE] = {"E0103", "type inconnu"},
@@ -62,6 +63,9 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_MISSING_RETURN] = {"E0118", "'return' manquant sur au moins un chemin de la fonction"},
     [DIAG_MISPLACED_NOT] = {"E0119", "'not' s'applique seulement à"},
     [DIAG_NAME_OF_FUNCTION] = {"E0120", "ce nom est déjà celui d'une fonction"},
+    [DIAG_BREAK_OUTSIDE_LOOP] = {"E0121", "'break' en dehors d'une boucle"},
+    [DIAG_COUNTER_ASSIGNED] = {"E0122", "le compteur d'un for ne peut pas être modifié"},
+    [DIAG_WRONG_BOUND] = {"E0123", "mauvais type pour une borne ou le pas de"},
     [DIAG_USAGE] = {"E0901", "utilisation : azur COMMANDE fichier.azr\n"
                    "  build   crée l'exécutable\n"
                    "  run     compile puis lance\n"

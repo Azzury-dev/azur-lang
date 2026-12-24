@@ -14,6 +14,7 @@
 void azur_rt_print(int64_t value);
 _Noreturn void azur_rt_overflow(const char *file, int64_t line, int64_t column);
 _Noreturn void azur_rt_division_by_zero(const char *file, int64_t line, int64_t column);
+_Noreturn void azur_rt_zero_step(const char *file, int64_t line, int64_t column);
 
 // La fonction main du programme Azur.
 void azur_fn_main(void);
@@ -24,6 +25,7 @@ void azur_fn_main(void);
 
 #define OVERFLOW_MESSAGE "E0201 : dépassement, le résultat ne tient pas dans un int"
 #define DIVISION_MESSAGE "E0202 : division par zéro"
+#define STEP_MESSAGE "E0204 : le pas d'un for ne peut pas être 0"
 #define OUTPUT_MESSAGE "azur: erreur E0203 : écriture de la sortie impossible\n"
 
 // --- Erreurs ---
@@ -43,6 +45,10 @@ _Noreturn void azur_rt_overflow(const char *file, int64_t line, int64_t column) 
 
 _Noreturn void azur_rt_division_by_zero(const char *file, int64_t line, int64_t column) {
     stop_with_error(file, line, column, DIVISION_MESSAGE);
+}
+
+_Noreturn void azur_rt_zero_step(const char *file, int64_t line, int64_t column) {
+    stop_with_error(file, line, column, STEP_MESSAGE);
 }
 
 // --- Fonctions fournies ---

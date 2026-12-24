@@ -69,9 +69,9 @@ static int test_names_exist(void) {
 
 static int test_keywords(void) {
     return check_kinds(
-        "and do else elseif end false function if local not or return then true while",
-        (TokenKind[]){TOKEN_AND, TOKEN_DO, TOKEN_ELSE, TOKEN_ELSEIF, TOKEN_END,
-                      TOKEN_FALSE, TOKEN_FUNCTION, TOKEN_IF, TOKEN_LOCAL, TOKEN_NOT,
+        "and break do else elseif end false for function if local not or return then true while",
+        (TokenKind[]){TOKEN_AND, TOKEN_BREAK, TOKEN_DO, TOKEN_ELSE, TOKEN_ELSEIF, TOKEN_END,
+                      TOKEN_FALSE, TOKEN_FOR, TOKEN_FUNCTION, TOKEN_IF, TOKEN_LOCAL, TOKEN_NOT,
                       TOKEN_OR, TOKEN_RETURN, TOKEN_THEN, TOKEN_TRUE, TOKEN_WHILE,
                       TOKEN_END_OF_FILE});
 }

@@ -1,0 +1,25 @@
+function main()
+  break
+end
+
+function other()
+  for i = true, 1, false do
+    i = 2
+  end
+  print(i)
+  if true then
+    break
+  end
+  for i = i, 2 do
+    while true do
+      break
+    end
+    break
+  end
+end
+
+function search(): int
+  for i = 1, 2 do
+    return i
+  end
+end
