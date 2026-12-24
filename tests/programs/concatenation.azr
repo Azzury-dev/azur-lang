@@ -1,0 +1,28 @@
+-- a .. b .. c est collé en une fois : l'ordre et les objets prêtés doivent rester justes.
+type P = { nom: string }
+local titre = "t" .. string(0)
+
+function changer(p: P, n: int): string
+  p.nom = "nom" .. string(n)
+  titre = "t" .. string(n)
+  return "<" .. string(n) .. ">"
+end
+
+function main()
+  local p: P = { nom = "nom" .. string(0) }
+  local t = { "x" .. string(1), "y" }
+  print(p.nom .. changer(p, 1) .. p.nom .. changer(p, 2) .. p.nom)
+  print(titre .. changer(p, 3) .. titre .. t[1] .. changer(p, 4) .. titre)
+  print("a" .. ("b" .. string(1) .. "c") .. "d" .. ("e" .. "f"))
+  print("" .. "" .. "")
+  print("1" .. "2" == "12" and "a" .. "b" .. "c" ~= "ab")
+  local texte = ""
+  for i = 1, 5 do
+    texte = texte .. string(i) .. "," .. texte
+    if i == 4 then
+      print(texte .. "!" .. string(#texte))
+    end
+  end
+  print(string(-9223372036854775807 - 1) .. " " .. string(9223372036854775807))
+  print(string(0) .. string(-1) .. string(10) .. string(-100))
+end

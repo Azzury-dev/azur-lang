@@ -61,7 +61,7 @@ String *azur_rt_string_from_float(double value);
 String *azur_rt_string_from_bool(bool value);
 int64_t azur_rt_string_length(const String *string);
 bool azur_rt_string_equal(const String *left, const String *right);
-String *azur_rt_concatenate(const String *left, const String *right);
+String *azur_rt_concatenate(const String **parts, int64_t count);
 
 void azur_rt_print_string(const String *string);
 void azur_rt_print_int(int64_t value);
@@ -321,10 +321,23 @@ String *azur_rt_string_from_c(const char *text) {
     return text != NULL ? copy_text(text) : NULL;
 }
 
+// Bien plus rapide que snprintf, qui doit d'abord lire son format.
 String *azur_rt_string_from_int(int64_t value) {
-    char text[32];
-    snprintf(text, sizeof(text), "%" PRId64, value);
-    return copy_text(text);
+    char text[20]; // Le plus petit int a 19 chiffres et un signe.
+    char *end = text + sizeof(text);
+    char *start = end;
+    // Sans signe, car l'opposé du plus petit int ne tient pas dans un int.
+    uint64_t rest = value < 0 ? 0 - (uint64_t)value : (uint64_t)value;
+    do {
+        start--;
+        *start = (char)('0' + rest % 10);
+        rest /= 10;
+    } while (rest > 0);
+    if (value < 0) {
+        start--;
+        *start = '-';
+    }
+    return copy_bytes(start, (size_t)(end - start));
 }
 
 String *azur_rt_string_from_float(double value) {
@@ -346,12 +359,16 @@ bool azur_rt_string_equal(const String *left, const String *right) {
            memcmp(left->bytes, right->bytes, (size_t)left->length) == 0;
 }
 
-String *azur_rt_concatenate(const String *left, const String *right) {
-    size_t left_length = (size_t)left->length;
-    size_t right_length = (size_t)right->length;
-    String *result = new_string(left_length + right_length);
-    memcpy(result->bytes, left->bytes, left_length);
-    memcpy(result->bytes + left_length, right->bytes, right_length);
+String *azur_rt_concatenate(const String **parts, int64_t count) {
+    int64_t length = 0;
+    for (int64_t i = 0; i < count; i++) {
+        length += parts[i]->length;
+    }
+    String *result = new_string((size_t)length);
+    char *end = result->bytes;
+    for (int64_t i = 0; i < count; i++) {
+        end = mempcpy(end, parts[i]->bytes, (size_t)parts[i]->length);
+    }
     return result;
 }
 

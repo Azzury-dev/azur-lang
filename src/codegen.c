@@ -568,16 +568,71 @@ static LLVMValueRef generate_float_operation(Codegen *codegen, Token token,
     }
 }
 
-// Pour .. == et ~=, les seules opérations sur des objets.
-static LLVMValueRef generate_object_operation(Codegen *codegen,
-                                              const Expression *binary) {
+// Place pour une valeur sur la pile. La réservation se fait au début de la fonction :
+// dans une boucle, elle prendrait une nouvelle place à chaque tour.
+static LLVMValueRef reserve_stack(Codegen *codegen, LLVMTypeRef type, const char *name) {
+    LLVMBasicBlockRef current = current_block(codegen);
+    LLVMBasicBlockRef entry = LLVMGetEntryBasicBlock(codegen->function);
+    LLVMPositionBuilder(codegen->builder, entry, LLVMGetFirstInstruction(entry));
+    LLVMValueRef slot = LLVMBuildAlloca(codegen->builder, type, name);
+    continue_in(codegen, current);
+    return slot;
+}
+
+static bool is_concatenation(const Expression *expression) {
+    return expression->kind == EXPRESSION_BINARY && expression->token.kind == TOKEN_DOT_DOT;
+}
+
+// a .. b .. c se lit (a .. b) .. c. Coller tous les morceaux d'un coup évite de créer un
+// texte pour rien à chaque étape.
+static LLVMValueRef generate_concatenation(Codegen *codegen, const Expression *binary) {
+    unsigned count = 2;
+    for (const Expression *left = binary->left; is_concatenation(left); left = left->left) {
+        count++;
+    }
+    // De droite à gauche, car c'est ainsi que l'arbre se parcourt.
+    const Expression **parts = allocate(count * sizeof(Expression *));
+    const Expression *rest = binary;
+    for (unsigned i = count - 1; i > 0; i--) {
+        parts[i] = rest->right;
+        rest = rest->left;
+    }
+    parts[0] = rest;
+
+    LLVMTypeRef type = LLVMArrayType2(codegen->object_type, count);
+    LLVMValueRef list = reserve_stack(codegen, type, "parts");
+    Operand *operands = allocate(count * sizeof(Operand));
+    for (unsigned i = 0; i < count; i++) {
+        bool used_now = true;
+        for (unsigned j = i + 1; j < count; j++) {
+            used_now = used_now && !contains_call(parts[j]);
+        }
+        operands[i] = generate_operand(codegen, parts[i], used_now);
+    }
+    for (unsigned i = 0; i < count; i++) {
+        LLVMValueRef index = int_constant(codegen, i);
+        LLVMBuildStore(codegen->builder, operands[i].value,
+                       LLVMBuildGEP2(codegen->builder, codegen->object_type, list, &index, 1,
+                                     "part"));
+    }
+    LLVMValueRef arguments[] = {list, int_constant(codegen, count)};
+    LLVMValueRef result = call_function(codegen, codegen->concatenate, arguments, 2);
+    for (unsigned i = 0; i < count; i++) {
+        release_operand(codegen, operands[i]);
+    }
+    free(operands);
+    free(parts);
+    return result;
+}
+
+// Pour == et ~= entre objets.
+static LLVMValueRef generate_object_comparison(Codegen *codegen,
+                                               const Expression *binary) {
     Operand left = generate_operand(codegen, binary->left, !contains_call(binary->right));
     Operand right = generate_operand(codegen, binary->right, true);
     LLVMValueRef arguments[] = {left.value, right.value};
     LLVMValueRef result;
-    if (binary->token.kind == TOKEN_DOT_DOT) {
-        result = call_function(codegen, codegen->concatenate, arguments, 2);
-    } else if (binary->left->type->kind == TYPE_STRING) {
+    if (binary->left->type->kind == TYPE_STRING) {
         result = call_function(codegen, codegen->string_equal, arguments, 2);
     } else {
         // Comme en Lua : deux tables sont égales si c'est la même.
@@ -651,8 +706,11 @@ static LLVMValueRef generate_binary(Codegen *codegen, const Expression *binary) 
     if (binary->left->kind == EXPRESSION_NIL || binary->right->kind == EXPRESSION_NIL) {
         return generate_nil_comparison(codegen, binary);
     }
+    if (token.kind == TOKEN_DOT_DOT) {
+        return generate_concatenation(codegen, binary);
+    }
     if (is_counted(binary->left->type)) {
-        return generate_object_operation(codegen, binary);
+        return generate_object_comparison(codegen, binary);
     }
 
     LLVMValueRef left = generate_expression(codegen, binary->left);
@@ -1055,15 +1113,7 @@ static void generate_block(Codegen *codegen, Statement *statement);
 // Réserve une case en mémoire et y range sa première valeur.
 static LLVMValueRef create_slot(Codegen *codegen, LLVMTypeRef type,
                                 LLVMValueRef value, const char *name) {
-    LLVMBasicBlockRef current = current_block(codegen);
-    LLVMBasicBlockRef entry = LLVMGetEntryBasicBlock(codegen->function);
-
-    // La réservation se fait au début de la fonction. Placée dans une boucle, elle
-    // prendrait une nouvelle case sur la pile à chaque tour.
-    LLVMPositionBuilder(codegen->builder, entry, LLVMGetFirstInstruction(entry));
-    LLVMValueRef slot = LLVMBuildAlloca(codegen->builder, type, name);
-
-    continue_in(codegen, current);
+    LLVMValueRef slot = reserve_stack(codegen, type, name);
     LLVMBuildStore(codegen->builder, value, slot);
     return slot;
 }
@@ -1527,6 +1577,7 @@ static void declare_array_functions(Codegen *codegen) {
 static void declare_string_functions(Codegen *codegen) {
     LLVMTypeRef string = codegen->object_type;
     LLVMTypeRef two_strings[] = {string, string};
+    LLVMTypeRef parts[] = {string, codegen->int_type}; // Une liste et sa longueur.
 
     codegen->print_string = declare_action(codegen, "azur_rt_print_string", string);
     codegen->string_from_int = declare_runtime_function(
@@ -1542,7 +1593,7 @@ static void declare_string_functions(Codegen *codegen) {
     codegen->string_from_c = declare_runtime_function(
         codegen, "azur_rt_string_from_c", string, &string, 1);
     codegen->concatenate = declare_runtime_function(
-        codegen, "azur_rt_concatenate", string, two_strings, 2);
+        codegen, "azur_rt_concatenate", string, parts, 2);
 }
 
 static void declare_object_functions(Codegen *codegen) {
