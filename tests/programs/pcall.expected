@@ -1,0 +1,23 @@
+false raté : n2
+false raté : n3
+false raté : struct
+false raté : n8
+false raté : n9
+false indice 5 hors limites (longueur 2)
+false seule la dernière case peut recevoir nil (indice 1, longueur 2)
+false raté : n13
+false division par zéro
+false indice 3 hors limites (longueur 2)
+false dépassement, le résultat ne tient pas dans un int
+false ce float ne tient pas dans un int
+false le pas d'un for ne peut pas être 0
+false n1 puis raté : n8
+false xxxxp43210
+erreur n-1
+rien
+trouvé n1
+true
+n16n2
+6
+1
+[code 0]

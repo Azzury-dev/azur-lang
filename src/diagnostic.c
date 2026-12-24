@@ -53,6 +53,9 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_PARAMETER_WITHOUT_TYPE] = {"E0025", "chaque paramètre a un type (nom: type) : ':' attendu"},
     [DIAG_FOR_IN] = {"E0026", "seul « for i = début, fin do » existe : '=' attendu"},
     [DIAG_ANONYMOUS_FUNCTION] = {"E0027", "une fonction n'est pas une valeur, déclare-la en haut du fichier : expression attendue"},
+    [DIAG_PCALL_IN_EXPRESSION] = {"E0028", "pcall s'écrit seulement local ok, résultat, message = pcall(f, x) : expression attendue"},
+    [DIAG_SEVERAL_VARIABLES] = {"E0029", "un local déclare une seule variable, sauf avec pcall (3 au plus) : 'pcall' attendu"},
+    [DIAG_PCALL_ARGUMENTS] = {"E0030", "pcall reçoit le nom d'une fonction puis ses arguments, pcall(f, x) et non pcall(f(x)) : ',' ou ')' attendu"},
     [DIAG_UNKNOWN_VARIABLE] = {"E0101", "variable inconnue"},
     [DIAG_UNKNOWN_FUNCTION] = {"E0102", "fonction inconnue"},
     [DIAG_UNKNOWN_TYPE] = {"E0103", "type inconnu"},
@@ -106,6 +109,9 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_CALL_IN_GLOBAL] = {"E0150", "un local en haut d'un fichier ne peut pas appeler une fonction de ce fichier"},
     [DIAG_PROVIDED_METHOD] = {"E0151", "méthode fournie par Azur, impossible à redéfinir"},
     [DIAG_GLOBAL_TOO_EARLY] = {"E0152", "ce local de fichier n'a pas encore de valeur ici, déclare-le plus haut"},
+    [DIAG_PCALL_FUNCTION] = {"E0153", "pcall demande une fonction écrite en Azur"},
+    [DIAG_PCALL_NO_RESULT] = {"E0154", "cette fonction ne renvoie rien, écris local ok, message = pcall(...)"},
+    [DIAG_PCALL_OUTSIDE] = {"E0155", "pcall est possible seulement dans une fonction"},
     [DIAG_USAGE] = {"E0901", "utilisation : azur COMMANDE fichier.azr\n"
                    "  build   crée l'exécutable\n"
                    "  run     compile puis lance (la suite est donnée au programme)\n"
@@ -157,7 +163,7 @@ static const LuaHint lua_hints[] = {
     {"split", "s:split(séparateur)"},
     {"math.floor", "int(x), qui coupe vers zéro, ou a // b"},
     {"math.sqrt", "extern \"m\" function sqrt(x: float): float"},
-    {"os.exit", "return dans main"},
+    {"os.exit", "return dans main, ou error(message)"},
 };
 
 // NULL si ce nom n'est pas connu.

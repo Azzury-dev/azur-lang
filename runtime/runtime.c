@@ -52,6 +52,7 @@ typedef struct {
 } Array;
 
 void azur_rt_destroy(Object *object);
+void azur_rt_release(Object *object);
 void azur_rt_drop(Object *object, Object **dead);
 Object *azur_rt_new_object(int64_t size, Destroy *destroy);
 String *azur_rt_string_from_int(int64_t value);
@@ -66,13 +67,16 @@ void azur_rt_print_string(const String *string);
 void azur_rt_print_int(int64_t value);
 void azur_rt_print_float(double value);
 void azur_rt_print_bool(bool value);
-_Noreturn void azur_rt_overflow(const char *file, int64_t line, int64_t column);
-_Noreturn void azur_rt_division_by_zero(const char *file, int64_t line, int64_t column);
-_Noreturn void azur_rt_zero_step(const char *file, int64_t line, int64_t column);
-_Noreturn void azur_rt_conversion(const char *file, int64_t line, int64_t column);
-_Noreturn void azur_rt_outside(const char *file, int64_t line, int64_t column,
-                               int64_t index, int64_t length);
-_Noreturn void azur_rt_c_int(const char *file, int64_t line, int64_t column);
+void azur_rt_overflow(const char *file, int64_t line, int64_t column);
+void azur_rt_division_by_zero(const char *file, int64_t line, int64_t column);
+void azur_rt_zero_step(const char *file, int64_t line, int64_t column);
+void azur_rt_conversion(const char *file, int64_t line, int64_t column);
+void azur_rt_outside(const char *file, int64_t line, int64_t column, int64_t index,
+                     int64_t length);
+void azur_rt_error(const char *file, int64_t line, int64_t column, const String *message);
+void azur_rt_begin_pcall(void);
+String *azur_rt_end_pcall(void);
+void azur_rt_c_int(const char *file, int64_t line, int64_t column);
 Array *azur_rt_new_array(int64_t length, int64_t element_size, bool has_objects);
 void azur_rt_array_append(const char *file, int64_t line, int64_t column, Array *array,
                           int64_t index, int64_t element_size);
@@ -99,14 +103,14 @@ void azur_start(void);
 // Tous les messages affichés par un programme compilé sont ici. Même format que
 // ceux du compilateur, avec les codes E02xx.
 
-#define OVERFLOW_MESSAGE "E0201 : dépassement, le résultat ne tient pas dans un int"
-#define DIVISION_MESSAGE "E0202 : division par zéro"
-#define STEP_MESSAGE "E0204 : le pas d'un for ne peut pas être 0"
-#define CONVERSION_MESSAGE "E0205 : ce float ne tient pas dans un int"
-#define OUTSIDE_MESSAGE "E0207 : indice %" PRId64 " hors limites (longueur %" PRId64 ")"
+#define OVERFLOW_MESSAGE "dépassement, le résultat ne tient pas dans un int"
+#define DIVISION_MESSAGE "division par zéro"
+#define STEP_MESSAGE "le pas d'un for ne peut pas être 0"
+#define CONVERSION_MESSAGE "ce float ne tient pas dans un int"
+#define OUTSIDE_MESSAGE "indice %" PRId64 " hors limites (longueur %" PRId64 ")"
 #define REMOVE_MESSAGE                                                              \
-    "E0208 : seule la dernière case peut recevoir nil (indice %" PRId64 ", longueur %" PRId64 ")"
-#define C_INT_MESSAGE "E0209 : cet int ne tient pas dans un c_int (32 bits)"
+    "seule la dernière case peut recevoir nil (indice %" PRId64 ", longueur %" PRId64 ")"
+#define C_INT_MESSAGE "cet int ne tient pas dans un c_int (32 bits)"
 #define STACK_MESSAGE                                                               \
     "azur: erreur E0210 : trop d'appels imbriqués, sans doute une récursion infinie\n"
 #define OUTPUT_MESSAGE "azur: erreur E0203 : écriture de la sortie impossible\n"
@@ -114,46 +118,88 @@ void azur_start(void);
 
 // --- Erreurs ---
 
-_Noreturn static void stop_with_error(const char *file, int64_t line, int64_t column,
-                                      const char *message) {
+static String *copy_bytes(const char *bytes, size_t length);
+
+// Vrai entre une erreur rattrapable et la fin du pcall qui la rattrape. Le code produit
+// lit cette variable après chaque appel : si elle est vraie, la fonction en cours rend ses
+// objets et revient aussitôt à son appelante.
+bool azur_rt_has_failed;
+static int64_t pcall_depth;   // Nombre de pcall en cours.
+static String *error_message; // Seulement quand azur_rt_has_failed est vrai.
+
+// Revient à l'appelant si un pcall est en cours, sinon arrête le programme.
+static void raise_error(const char *file, int64_t line, int64_t column, const char *code,
+                        const char *message, size_t length) {
+    if (pcall_depth > 0) {
+        error_message = copy_bytes(message, length);
+        azur_rt_has_failed = true;
+        return;
+    }
     // Ce que print a déjà affiché doit apparaître avant l'erreur.
     fflush(stdout);
-    fprintf(stderr, "%s:%" PRId64 ":%" PRId64 ": erreur %s\n",
-            file, line, column, message);
+    fprintf(stderr, "%s:%" PRId64 ":%" PRId64 ": erreur %s : ", file, line, column, code);
+    fwrite(message, 1, length, stderr);
+    fputc('\n', stderr);
     exit(EXIT_FAILURE);
 }
 
-_Noreturn void azur_rt_overflow(const char *file, int64_t line, int64_t column) {
-    stop_with_error(file, line, column, OVERFLOW_MESSAGE);
+static void raise_text(const char *file, int64_t line, int64_t column, const char *code,
+                       const char *message) {
+    raise_error(file, line, column, code, message, strlen(message));
 }
 
-_Noreturn void azur_rt_division_by_zero(const char *file, int64_t line, int64_t column) {
-    stop_with_error(file, line, column, DIVISION_MESSAGE);
+void azur_rt_overflow(const char *file, int64_t line, int64_t column) {
+    raise_text(file, line, column, "E0201", OVERFLOW_MESSAGE);
 }
 
-_Noreturn void azur_rt_zero_step(const char *file, int64_t line, int64_t column) {
-    stop_with_error(file, line, column, STEP_MESSAGE);
+void azur_rt_division_by_zero(const char *file, int64_t line, int64_t column) {
+    raise_text(file, line, column, "E0202", DIVISION_MESSAGE);
 }
 
-_Noreturn void azur_rt_conversion(const char *file, int64_t line, int64_t column) {
-    stop_with_error(file, line, column, CONVERSION_MESSAGE);
+void azur_rt_zero_step(const char *file, int64_t line, int64_t column) {
+    raise_text(file, line, column, "E0204", STEP_MESSAGE);
 }
 
-_Noreturn void azur_rt_c_int(const char *file, int64_t line, int64_t column) {
-    stop_with_error(file, line, column, C_INT_MESSAGE);
+void azur_rt_conversion(const char *file, int64_t line, int64_t column) {
+    raise_text(file, line, column, "E0205", CONVERSION_MESSAGE);
+}
+
+void azur_rt_c_int(const char *file, int64_t line, int64_t column) {
+    raise_text(file, line, column, "E0209", C_INT_MESSAGE);
+}
+
+// error("...") dans le programme.
+void azur_rt_error(const char *file, int64_t line, int64_t column, const String *message) {
+    raise_error(file, line, column, "E0211", message->bytes, (size_t)message->length);
 }
 
 // format contient deux %d : l'indice, puis la longueur.
-static _Noreturn void stop_with_index(const char *file, int64_t line, int64_t column,
-                                      const char *format, int64_t index, int64_t length) {
+static void raise_index_error(const char *file, int64_t line, int64_t column,
+                              const char *code, const char *format, int64_t index,
+                              int64_t length) {
     char message[128];
     snprintf(message, sizeof(message), format, index, length);
-    stop_with_error(file, line, column, message);
+    raise_text(file, line, column, code, message);
 }
 
-_Noreturn void azur_rt_outside(const char *file, int64_t line, int64_t column,
-                               int64_t index, int64_t length) {
-    stop_with_index(file, line, column, OUTSIDE_MESSAGE, index, length);
+void azur_rt_outside(const char *file, int64_t line, int64_t column, int64_t index,
+                     int64_t length) {
+    raise_index_error(file, line, column, "E0207", OUTSIDE_MESSAGE, index, length);
+}
+
+// Le code produit appelle la fonction entre begin_pcall et end_pcall.
+void azur_rt_begin_pcall(void) {
+    pcall_depth++;
+}
+
+// Renvoie le message de l'erreur, ou NULL si tout s'est bien passé.
+String *azur_rt_end_pcall(void) {
+    pcall_depth--;
+    if (!azur_rt_has_failed) {
+        return NULL;
+    }
+    azur_rt_has_failed = false;
+    return error_message;
 }
 
 // --- Objets ---
@@ -213,6 +259,15 @@ void azur_rt_destroy(Object *object) {
 }
 
 
+// Comme .release dans codegen.c, pour les endroits où la vitesse ne compte pas.
+void azur_rt_release(Object *object) {
+    Object *dead = NULL;
+    azur_rt_drop(object, &dead);
+    if (dead != NULL) {
+        azur_rt_destroy(dead);
+    }
+}
+
 // --- Tableaux ---
 
 static void destroy_array(Object *object, Object **dead) {
@@ -254,7 +309,9 @@ static void grow_array(Array *array, int64_t element_size) {
 void azur_rt_array_append(const char *file, int64_t line, int64_t column, Array *array,
                           int64_t index, int64_t element_size) {
     if (index != array->length + 1) {
-        stop_with_index(file, line, column, OUTSIDE_MESSAGE, index, array->length);
+        raise_index_error(file, line, column, "E0207", OUTSIDE_MESSAGE, index,
+                          array->length);
+        return;
     }
     grow_array(array, element_size);
     memset(array->data + array->length * element_size, 0, (size_t)element_size);
@@ -264,15 +321,13 @@ void azur_rt_array_append(const char *file, int64_t line, int64_t column, Array 
 void azur_rt_array_remove(const char *file, int64_t line, int64_t column, Array *array,
                           int64_t index) {
     if (index != array->length || index == 0) {
-        stop_with_index(file, line, column, REMOVE_MESSAGE, index, array->length);
+        raise_index_error(file, line, column, "E0208", REMOVE_MESSAGE, index,
+                          array->length);
+        return;
     }
     array->length--;
     if (array->object.destroy == destroy_array_of_objects) {
-        Object *dead = NULL;
-        azur_rt_drop(((Object **)array->data)[array->length], &dead);
-        if (dead != NULL) {
-            azur_rt_destroy(dead);
-        }
+        azur_rt_release(((Object **)array->data)[array->length]);
     }
 }
 

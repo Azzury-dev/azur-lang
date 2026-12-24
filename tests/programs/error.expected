@@ -1,0 +1,4 @@
+ok
+âge impossible : -1
+tests/programs/error.azr:5:5: erreur E0211 : âge impossible : -2
+[code 1]

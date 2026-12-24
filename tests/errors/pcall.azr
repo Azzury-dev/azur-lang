@@ -1,0 +1,57 @@
+extern "m" function sqrt(x: float): float
+
+local ok_global, a, b = pcall(f, 1)
+
+function f(n: int): int
+  return n
+end
+
+function rien()
+end
+
+function peut_etre(): int?
+  return nil
+end
+
+function main()
+  local ok, r, message = pcall(f, 1)
+  print(message)
+  if ok then
+    print(message)
+    print(r + 1)
+  else
+    print(r)
+    print(message)
+  end
+  message = nil
+  if not ok then
+    print(message)
+  end
+  local ok2, r2, m2 = pcall(rien)
+  local ok3, m3 = pcall(rien)
+  if not ok3 then
+    print(m3)
+  end
+  local ok4, r4 = pcall(peut_etre)
+  if ok4 then
+    print(r4)
+  end
+  pcall(f)
+  pcall(f, "a")
+  pcall(print, 1)
+  pcall(sqrt, 2.0)
+  pcall(inconnue, 1)
+  local ok, x = pcall(f, 1)
+  local f, y = pcall(f, 1)
+  error(1)
+  local e = error("a")
+  while ok3 do
+    if not ok3 then
+      print(m3)
+    end
+    m3 = nil
+  end
+end
+
+function error()
+end

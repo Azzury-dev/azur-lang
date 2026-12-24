@@ -102,9 +102,12 @@ end
   `extern "m" function sqrt(x: float): float`, puis appelle `sqrt(2.0)`.
 - **Boucles** : `for i = 1, n do` et `for i = n, 1, -1 do`, avec des `int`. `while`. `break`
   et `return` sont toujours en dernier dans leur bloc. Pas de `repeat`, ni de `goto`.
-- **Pas de** fonctions anonymes, de fermetures, de `+=`, ni de plusieurs `local` sur une ligne.
-- Un dépassement d'`int`, une division entière par zéro ou un indice hors limites arrête le
-  programme.
+- **Pas de** fonctions anonymes, de fermetures, de `+=`, ni de `local a, b = 1, 2`.
+- **Erreurs** : `error("message")` prend un `string`. `pcall` s'écrit seulement ainsi :
+  `local ok, resultat, message = pcall(f, x)`, ou `local ok, message = pcall(f, x)` si `f` ne
+  renvoie rien. Après `if ok then`, `resultat` n'est pas `nil`. Après `if not ok then`,
+  `message` ne l'est pas. `pcall` rattrape aussi un dépassement d'`int`, une division entière
+  par zéro et un indice hors limites, qui sinon arrêtent le programme.
 
 ## Fonctions fournies
 

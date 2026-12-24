@@ -1,0 +1,1 @@
+tests/errors/too_many_variables.azr:6:16: erreur E0010 : '=' attendu avant ','

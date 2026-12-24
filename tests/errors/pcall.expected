@@ -1,0 +1,18 @@
+tests/errors/pcall.azr:56:10: erreur E0106 : fonction fournie par Azur, impossible à redéfinir : 'error'
+tests/errors/pcall.azr:3:25: erreur E0155 : pcall est possible seulement dans une fonction : 'pcall'
+tests/errors/pcall.azr:18:9: erreur E0112 : mauvais type pour un argument de 'print' : int, float, bool ou string attendu, string? reçu
+tests/errors/pcall.azr:20:11: erreur E0112 : mauvais type pour un argument de 'print' : int, float, bool ou string attendu, string? reçu
+tests/errors/pcall.azr:23:11: erreur E0112 : mauvais type pour un argument de 'print' : int, float, bool ou string attendu, int? reçu
+tests/errors/pcall.azr:28:11: erreur E0112 : mauvais type pour un argument de 'print' : int, float, bool ou string attendu, string? reçu
+tests/errors/pcall.azr:30:18: erreur E0154 : cette fonction ne renvoie rien, écris local ok, message = pcall(...) : 'rien'
+tests/errors/pcall.azr:37:11: erreur E0112 : mauvais type pour un argument de 'print' : int, float, bool ou string attendu, int? reçu
+tests/errors/pcall.azr:39:9: erreur E0114 : mauvais nombre d'arguments pour 'f' : 1 attendu(s), 0 reçu(s)
+tests/errors/pcall.azr:40:12: erreur E0112 : mauvais type pour un argument de 'f' : int attendu, string reçu (pour convertir : s:to_int() ou s:to_float())
+tests/errors/pcall.azr:41:9: erreur E0153 : pcall demande une fonction écrite en Azur : 'print'
+tests/errors/pcall.azr:42:9: erreur E0153 : pcall demande une fonction écrite en Azur : 'sqrt'
+tests/errors/pcall.azr:43:9: erreur E0102 : fonction inconnue : 'inconnue'
+tests/errors/pcall.azr:44:9: erreur E0104 : variable déjà déclarée dans ce bloc : 'ok' (ligne 17)
+tests/errors/pcall.azr:45:9: erreur E0120 : ce nom est déjà celui d'une fonction : 'f'
+tests/errors/pcall.azr:46:9: erreur E0112 : mauvais type pour un argument de 'error' : string attendu, int reçu
+tests/errors/pcall.azr:47:13: erreur E0115 : cette fonction ne renvoie rien, son résultat est inutilisable : 'error'
+tests/errors/pcall.azr:50:13: erreur E0112 : mauvais type pour un argument de 'print' : int, float, bool ou string attendu, string? reçu

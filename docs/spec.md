@@ -372,6 +372,18 @@ La v0.1 étend certaines de ces règles à `float` et `string` : voir la section
 - **Récursion infinie** : le programme s’arrête avec l’erreur E0210. Tous les `print` déjà faits sont affichés. Une fonction qui finit par `return f(n)` compte comme une autre : elle ne devient jamais une boucle, et peut donc remplir la pile. Avec `ulimit -s unlimited`, cette erreur n’existe pas.
 - **Noms réservés ajoutés** : `read_line` et `program_args`. Les méthodes ci-dessus ne peuvent pas être redéfinies sur le même type, mais leurs noms restent libres ailleurs.
 
+### Détails de la v0.3
+
+- **`error(message)`** : prend un `string`. Compte comme une sortie de la fonction, au même titre qu’un `return`.
+- **Erreur non rattrapée** : le programme s’arrête avec le code E0211, le message et la position de `error`.
+- **`pcall`** : `local ok, résultat, message = pcall(f, a, b)`, et seulement sous cette forme. `f` est le nom d’une fonction écrite en Azur. Les derniers noms peuvent manquer, et `pcall(f, a)` seul est permis.
+- **Fonction sans résultat** : `local ok, message = pcall(f, a)`.
+- **`ok` et `nil`** : quand `ok` est vrai, `résultat` n’est plus un `T?` mais un `T`. Quand il est faux, `message` est un `string`. Cela cesse si l’une de ces variables est modifiée.
+- **Ce que `pcall` rattrape** : `error`, un contrat non respecté, et les erreurs E0201, E0202, E0204, E0205, E0207, E0208 et E0209. Le message ne contient ni code ni position.
+- **Ce qu’il ne rattrape pas** : une récursion infinie, la mémoire épuisée, une sortie impossible à écrire, et une erreur dans le calcul des arguments, qui a lieu avant l’appel.
+- **Mémoire** : une erreur rend tous les objets des fonctions qu’elle traverse. Les tables déjà modifiées le restent.
+- **Mot-clé ajouté** : `pcall`. **Nom réservé ajouté** : `error`.
+
 ### Test comparatif à la v0.2
 
 Cinq petits programmes sont écrits en Azur, Python, JavaScript et Rust. Trois mesures décident de la suite : la vitesse, la longueur du code et le nombre d’essais de l’IA avant un programme correct. Si Azur ne gagne sur aucune, le projet s’arrête ou change d’objectif.

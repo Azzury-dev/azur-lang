@@ -1,0 +1,1 @@
+tests/errors/pcall_expression.azr:6:9: erreur E0028 : pcall s'écrit seulement local ok, résultat, message = pcall(f, x) : expression attendue avant 'pcall'

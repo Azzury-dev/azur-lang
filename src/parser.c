@@ -277,21 +277,28 @@ static Expression *parse_table(Parser *parser) {
     return table;
 }
 
-// arguments = "(" [expression {"," expression}] ")"
+// expression {"," expression} ")"
 // Les ajoute à la fin de la liste de call, où slot désigne la prochaine case libre.
-static void parse_arguments(Parser *parser, Expression *call, Expression **slot) {
-    expect(parser, TOKEN_LEFT_PAREN);
-    if (!check(parser, TOKEN_RIGHT_PAREN)) {
-        do {
-            *slot = parse_expression(parser);
-            if (*slot == NULL) {
-                return; // Le jeton courant est déjà la fin du fichier.
-            }
-            slot = &(*slot)->next;
-        } while (match(parser, TOKEN_COMMA));
-    }
+static void parse_argument_list(Parser *parser, Expression *call, Expression **slot) {
+    do {
+        *slot = parse_expression(parser);
+        if (*slot == NULL) {
+            return; // Le jeton courant est déjà la fin du fichier.
+        }
+        slot = &(*slot)->next;
+    } while (match(parser, TOKEN_COMMA));
     update_height(parser, call);
     expect(parser, TOKEN_RIGHT_PAREN);
+}
+
+// arguments = "(" [expression {"," expression}] ")"
+static void parse_arguments(Parser *parser, Expression *call, Expression **slot) {
+    expect(parser, TOKEN_LEFT_PAREN);
+    if (match(parser, TOKEN_RIGHT_PAREN)) {
+        update_height(parser, call);
+    } else {
+        parse_argument_list(parser, call, slot);
+    }
 }
 
 static bool is_lua_library(Token name) {
@@ -417,6 +424,9 @@ static Expression *parse_primary(Parser *parser) {
     case TOKEN_FUNCTION:
         report_syntax_error(parser, DIAG_ANONYMOUS_FUNCTION);
         return NULL;
+    case TOKEN_PCALL:
+        report_syntax_error(parser, DIAG_PCALL_IN_EXPRESSION);
+        return NULL;
     default:
         report_syntax_error(parser, DIAG_EXPECTED_EXPRESSION);
         return NULL;
@@ -471,10 +481,51 @@ static Expression *parse_expression(Parser *parser) {
 
 static Statement *parse_block(Parser *parser);
 
+// pcall = "pcall" "(" NOM {"," expression} ")"
+// L'arbre contient l'appel protégé, comme s'il était écrit f(x).
+static Statement *parse_pcall(Parser *parser) {
+    Statement *statement = ast_new_statement(STATEMENT_PCALL, parser->current);
+    expect(parser, TOKEN_PCALL);
+    expect(parser, TOKEN_LEFT_PAREN);
+    Expression *call = ast_new_expression(EXPRESSION_CALL, expect_name(parser));
+    statement->value = call;
+    if (match(parser, TOKEN_COMMA)) {
+        parse_argument_list(parser, call, &call->arguments);
+    } else if (!match(parser, TOKEN_RIGHT_PAREN)) {
+        report_syntax_error(parser, DIAG_PCALL_ARGUMENTS);
+    }
+    return statement;
+}
+
+// Suite de « local ok », quand le jeton courant est une virgule ou que pcall suit le signe =.
+// noms = {"," NOM} "=" pcall
+static Statement *parse_local_pcall(Parser *parser, Token first) {
+    Token names[3] = {first};
+    int count = 1;
+    while (count < 3 && match(parser, TOKEN_COMMA)) {
+        names[count] = expect_name(parser);
+        count++;
+    }
+    expect(parser, TOKEN_ASSIGN);
+    if (!check(parser, TOKEN_PCALL)) {
+        report_syntax_error(parser, DIAG_SEVERAL_VARIABLES);
+    }
+    Statement *statement = parse_pcall(parser);
+    statement->variable.name = names[0];
+    statement->pcall_result.name = names[1];
+    statement->pcall_message.name = names[2];
+    return statement;
+}
+
 // local = "local" NOM [":" TYPE] "=" expression
+//       | "local" NOM noms
 static Statement *parse_local(Parser *parser) {
     expect(parser, TOKEN_LOCAL);
     Token name = expect_name(parser);
+    if (check(parser, TOKEN_COMMA) ||
+        (check(parser, TOKEN_ASSIGN) && next_kind(parser) == TOKEN_PCALL)) {
+        return parse_local_pcall(parser, name);
+    }
     Statement *statement = ast_new_statement(STATEMENT_LOCAL, name);
 
     if (match(parser, TOKEN_COLON)) {
@@ -607,6 +658,8 @@ static Statement *parse_statement(Parser *parser) {
     switch (parser->current.kind) {
     case TOKEN_LOCAL:
         return parse_local(parser);
+    case TOKEN_PCALL:
+        return parse_pcall(parser);
     case TOKEN_IF:
         return parse_if(parser, parser->current);
     case TOKEN_WHILE:

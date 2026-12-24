@@ -61,7 +61,7 @@ Robin a validé les choix de la v0.1 et de la v0.2 le 24 décembre 2026.
 | Compteurs écrits en LLVM | `retain` et `release` sont dans `codegen.c`, pas dans `runtime.c` | 21 % de moins sur `structs`, pour une quarantaine de lignes. |
 | Réserve de petits objets | Pas ajoutée | Gain sur un seul benchmark, et Valgrind ne verrait plus les objets utilisés après leur libération. |
 
-### Proposé, à valider
+### Proposé après la v0.2.1, à valider
 
 Tirés du test avec des IA (`docs/test-ia.md`). Rien n'est fait, car la spec ne les prévoit pas
 ou dit le contraire.
@@ -71,3 +71,13 @@ ou dit le contraire.
   `{float}` et `{string}`.
 - Un format à N décimales, une fonction qui retire les espaces autour d'un texte, l'inverse de
   `s:byte(i)`, et l'échappement `\r`.
+
+## v0.3
+
+| Sujet | Décision | Raison |
+| --- | --- | --- |
+| Méthode de `pcall` | Après chaque appel, un test : la fonction appelée a-t-elle échoué ? Si oui, on rend ses objets et on revient | Du code ordinaire, sans `longjmp` ni table d'exceptions, qui marchera aussi sous Windows. |
+| Coût de `pcall` | Ces tests n'existent que si le programme contient un `pcall` | `fib(40)` : aucun ralentissement sans `pcall`, 18 % avec. Au plus 4 % sur les benchmarks. |
+| Forme de `pcall` | Seulement `local ok, résultat, message = pcall(f, x)` | Azur n'a ni fonction en valeur, ni plusieurs valeurs ailleurs. `pcall` est donc un mot-clé. |
+| Message rattrapé | Sans code ni position | C'est le texte donné à `error`, à montrer tel quel. Lua y ajoute la position. |
+| `ok` vrai ou faux | Dit si le résultat et le message valent `nil` | L'exemple de la spec, `if not ok then print(message) end`, doit compiler. |

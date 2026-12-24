@@ -244,6 +244,18 @@ static void print_for_line(const Statement *statement, FILE *output) {
     fputc('\n', output);
 }
 
+static void print_pcall_line(const Statement *statement, FILE *output) {
+    const Token names[] = {statement->variable.name, statement->pcall_result.name,
+                           statement->pcall_message.name};
+    for (int i = 0; i < 3 && names[i].length > 0; i++) {
+        fputs(i == 0 ? "local " : ", ", output);
+        print_token(names[i], output);
+    }
+    fputs(names[0].length > 0 ? " = pcall " : "pcall ", output);
+    ast_print_expression(statement->value, output);
+    fputc('\n', output);
+}
+
 // Première ligne d'une instruction, sans ses blocs.
 static void print_statement_line(const Statement *statement, FILE *output) {
     switch (statement->kind) {
@@ -255,6 +267,9 @@ static void print_statement_line(const Statement *statement, FILE *output) {
         }
         fputs(" = ", output);
         break;
+    case STATEMENT_PCALL:
+        print_pcall_line(statement, output);
+        return;
     case STATEMENT_ASSIGN:
         ast_print_expression(statement->place, output);
         fputs(" = ", output);

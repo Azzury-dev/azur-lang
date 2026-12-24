@@ -26,6 +26,7 @@ typedef enum {
     BUILTIN_INT,   // int(x) : conversion
     BUILTIN_FLOAT, // float(n) : conversion
     BUILTIN_STRING, // string(x) : conversion
+    BUILTIN_ERROR,  // error(message)
 } Builtin;
 
 // Une variable déclarée par un local ou un paramètre. Elle est rangée dans le
@@ -39,6 +40,10 @@ struct Variable {
     bool is_not_nil;    // De type T?, mais qui ne vaut sûrement pas nil ici.
                         // Sert seulement pendant la vérification.
     bool is_assigned;   // Modifiée au moins une fois après sa déclaration.
+    // Pour la variable ok d'un pcall : celle qui n'est pas nil si ok est vrai, et celle
+    // qui ne l'est pas s'il est faux. Servent seulement pendant la vérification.
+    Variable *not_nil_if_true;
+    Variable *not_nil_if_false;
     int block_depth;    // Sert seulement pendant la vérification.
     Variable *previous; // Variable visible déclarée juste avant, ou NULL.
     bool is_lent;       // [codegen] Paramètre dont l'appelant garde l'objet.
@@ -89,6 +94,7 @@ struct Expression {
 
 typedef enum {
     STATEMENT_LOCAL,  // token : le nom ; type, value, variable
+    STATEMENT_PCALL,  // token : pcall ; value (l'appel protégé), variable et pcall_...
     STATEMENT_ASSIGN, // token : le premier nom ; place, value
     STATEMENT_CALL,   // token : le nom ; value est l'appel
     STATEMENT_IF,     // token : if ou elseif ; value (condition), body, else_body
@@ -112,7 +118,9 @@ struct Statement {
     Statement *body;
     Statement *else_body;
     Statement *next;
-    Variable variable; // [checker] Celle que déclare un local ou un for.
+    Variable variable; // [checker] Celle que déclare un local ou un for, ou le ok d'un pcall.
+    Variable pcall_result;  // Une variable sans nom n'est pas demandée par l'auteur.
+    Variable pcall_message;
 };
 
 typedef struct Parameter Parameter;
@@ -152,6 +160,7 @@ struct Module {
 
 typedef struct {
     Module *modules; // Le prélude, puis le fichier principal.
+    bool has_pcall; // [checker] Un pcall est écrit quelque part.
     TypeList types; // Tous les types écrits dans le programme ou déduits.
 } Program;
 

@@ -1,0 +1,1 @@
+tests/errors/several_variables.azr:6:16: erreur E0029 : un local déclare une seule variable, sauf avec pcall (3 au plus) : 'pcall' attendu avant '1'

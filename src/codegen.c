@@ -36,6 +36,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+// Objet possédé le temps d'un calcul, sans être encore dans une variable.
+typedef struct Held Held;
+struct Held {
+    LLVMValueRef object;
+    Held *previous;
+};
+
 typedef struct {
     LLVMContextRef context;
     LLVMModuleRef module; // Tout le code du programme.
@@ -51,6 +58,11 @@ typedef struct {
     LLVMBasicBlockRef loop_end; // Où va un break. NULL hors d'une boucle.
     Variable *variables;        // Variables visibles, la plus récente en premier.
     Variable *loop_variables;   // Celles qui restent visibles après un break.
+    Held *held;                 // Objets possédés par le calcul en cours.
+    LLVMBasicBlockRef failure;  // Dernier bloc créé par failure_block, et ce qu'il rend.
+    const Variable *failure_variables;
+    LLVMValueRef failure_held;
+    bool has_pcall;             // Le programme contient au moins un pcall.
     LLVMValueRef file_name; // Pour les erreurs à l'exécution.
     // Fonctions de runtime.c.
     LLVMValueRef print_int;
@@ -67,6 +79,7 @@ typedef struct {
     LLVMValueRef retain; // Écrites par generate_counting.
     LLVMValueRef release;
     LLVMValueRef destroy;
+    LLVMValueRef cold_release; // Fait comme release, sans être recopiée.
     LLVMValueRef drop;
     LLVMValueRef new_object;
     LLVMValueRef new_array;
@@ -78,6 +91,10 @@ typedef struct {
     LLVMValueRef conversion_error;
     LLVMValueRef outside_error;
     LLVMValueRef c_int_error;
+    LLVMValueRef user_error;
+    LLVMValueRef has_failed; // Variable de runtime.c, vraie pendant une erreur.
+    LLVMValueRef begin_pcall;
+    LLVMValueRef end_pcall;
 } Codegen;
 
 // --- Outils ---
@@ -236,15 +253,36 @@ static bool reads_variable(const Expression *expression) {
 
 // Libère les objets des variables déclarées depuis outer, qui reste intacte. NULL
 // désigne toutes celles de la fonction. La liste continue avec les locaux de fichier, qui
-// vivent jusqu'à la fin du programme.
-static void release_variables(const Codegen *codegen, const Variable *outer) {
+// vivent jusqu'à la fin du programme. release_function est release ou cold_release.
+static void release_variables_with(const Codegen *codegen, const Variable *outer,
+                                   LLVMValueRef release_function) {
     for (const Variable *variable = codegen->variables;
          variable != outer && !variable->is_global; variable = variable->previous) {
         if (is_counted(variable->type) && !variable->is_lent) {
-            release(codegen, LLVMBuildLoad2(codegen->builder, codegen->object_type,
-                                            variable->storage, "object"));
+            LLVMValueRef object = LLVMBuildLoad2(codegen->builder, codegen->object_type,
+                                                 variable->storage, "object");
+            call_function(codegen, release_function, &object, 1);
         }
     }
+}
+
+static void release_variables(const Codegen *codegen, const Variable *outer) {
+    release_variables_with(codegen, outer, codegen->release);
+}
+
+// À appeler pour tout objet possédé pendant que du code qui peut échouer s'exécute : une
+// erreur le rendra. Chaque hold a son let_go, dans l'ordre inverse.
+static void hold(Codegen *codegen, LLVMValueRef object) {
+    Held *held = allocate(sizeof(Held));
+    held->object = object;
+    held->previous = codegen->held;
+    codegen->held = held;
+}
+
+static void let_go(Codegen *codegen) {
+    Held *held = codegen->held;
+    codegen->held = held->previous;
+    free(held);
 }
 
 // --- Structs ---
@@ -348,17 +386,74 @@ static void call_with_position(Codegen *codegen, LLVMValueRef function, Token to
     call_function(codegen, function, arguments, 3 + count);
 }
 
-// Si condition est vraie, le programme s'arrête en appelant error_function.
-// Sinon, il continue : la suite du code va dans un nouveau bloc.
-static void stop_if(Codegen *codegen, LLVMValueRef condition,
+// Rend tout ce que la fonction possède, puis revient à l'appelante, qui fera de même
+// jusqu'au pcall.
+static void generate_failure(Codegen *codegen) {
+    for (Held *held = codegen->held; held != NULL; held = held->previous) {
+        call_function(codegen, codegen->cold_release, &held->object, 1);
+    }
+    release_variables_with(codegen, NULL, codegen->cold_release);
+    LLVMTypeRef result = LLVMGetReturnType(LLVMGlobalGetValueType(codegen->function));
+    if (result == codegen->nothing_type) {
+        LLVMBuildRetVoid(codegen->builder);
+    } else {
+        LLVMBuildRet(codegen->builder, LLVMConstNull(result)); // Personne ne le lira.
+    }
+}
+
+// Bloc où aller quand une erreur se produit ici. Le même sert tant que la fonction possède
+// les mêmes objets.
+static LLVMBasicBlockRef failure_block(Codegen *codegen) {
+    LLVMValueRef last_held = codegen->held != NULL ? codegen->held->object : NULL;
+    if (codegen->failure != NULL && codegen->failure_variables == codegen->variables &&
+        codegen->failure_held == last_held) {
+        return codegen->failure;
+    }
+    LLVMBasicBlockRef current = current_block(codegen);
+    codegen->failure = new_block(codegen, "failure");
+    codegen->failure_variables = codegen->variables;
+    codegen->failure_held = last_held;
+
+    continue_in(codegen, codegen->failure);
+    if (codegen->has_pcall) {
+        generate_failure(codegen);
+    } else {
+        LLVMBuildUnreachable(codegen->builder); // L'erreur a déjà arrêté le programme.
+    }
+    continue_in(codegen, current);
+    return codegen->failure;
+}
+
+// À appeler après toute fonction qui peut échouer : si c'est le cas, on revient à
+// l'appelante. Sinon, la suite du code va dans un nouveau bloc. Sans aucun pcall dans le
+// programme, une erreur l'arrête toujours : ces tests, qui ralentissent fib(40) de 18 %,
+// sont alors inutiles.
+static void leave_if_failed(Codegen *codegen) {
+    if (!codegen->has_pcall) {
+        return;
+    }
+    LLVMBasicBlockRef failure = failure_block(codegen);
+    LLVMBasicBlockRef valid = new_block(codegen, "valid");
+    LLVMTypeRef byte = LLVMInt8TypeInContext(codegen->context); // Un bool du C.
+    LLVMValueRef has_failed =
+        LLVMBuildLoad2(codegen->builder, byte, codegen->has_failed, "has_failed");
+    LLVMValueRef is_valid = LLVMBuildIsNull(codegen->builder, has_failed, "is_valid");
+    LLVMBuildCondBr(codegen->builder, is_valid, valid, failure);
+    continue_in(codegen, valid);
+}
+
+// Si condition est vraie, signale une erreur avec error_function puis quitte la fonction.
+// Sinon, la suite du code va dans un nouveau bloc.
+static void fail_if(Codegen *codegen, LLVMValueRef condition,
                     LLVMValueRef error_function, Token token) {
+    LLVMBasicBlockRef failure = failure_block(codegen);
     LLVMBasicBlockRef error = new_block(codegen, "error");
     LLVMBasicBlockRef valid = new_block(codegen, "valid");
     LLVMBuildCondBr(codegen->builder, condition, error, valid);
 
     continue_in(codegen, error);
     call_with_position(codegen, error_function, token, NULL, 0);
-    LLVMBuildUnreachable(codegen->builder); // error_function ne revient jamais.
+    LLVMBuildBr(codegen->builder, failure);
 
     continue_in(codegen, valid);
 }
@@ -378,20 +473,20 @@ static LLVMValueRef checked_operation(Codegen *codegen, const char *intrinsic,
     LLVMValueRef result = LLVMBuildExtractValue(codegen->builder, both, 0, "result");
     LLVMValueRef overflow = LLVMBuildExtractValue(codegen->builder, both, 1, "overflow");
 
-    stop_if(codegen, overflow, codegen->overflow_error, token);
+    fail_if(codegen, overflow, codegen->overflow_error, token);
     return result;
 }
 
 // Commun à // et % : diviser par zéro ferait planter le processeur.
-static void stop_if_zero(Codegen *codegen, LLVMValueRef divisor, Token token) {
+static void fail_if_zero(Codegen *codegen, LLVMValueRef divisor, Token token) {
     LLVMValueRef by_zero = LLVMBuildICmp(codegen->builder, LLVMIntEQ, divisor,
                                          int_constant(codegen, 0), "by_zero");
-    stop_if(codegen, by_zero, codegen->division_error, token);
+    fail_if(codegen, by_zero, codegen->division_error, token);
 }
 
 // Le plus petit int // -1 ferait aussi planter le processeur : le résultat est
 // trop grand d'une unité pour un int.
-static void stop_if_quotient_too_large(Codegen *codegen, LLVMValueRef left,
+static void fail_if_quotient_too_large(Codegen *codegen, LLVMValueRef left,
                                        LLVMValueRef right, Token token) {
     LLVMBuilderRef builder = codegen->builder;
     LLVMValueRef is_minimum = LLVMBuildICmp(builder, LLVMIntEQ, left,
@@ -399,7 +494,7 @@ static void stop_if_quotient_too_large(Codegen *codegen, LLVMValueRef left,
     LLVMValueRef by_minus_one = LLVMBuildICmp(builder, LLVMIntEQ, right,
                                               int_constant(codegen, -1), "by_minus_one");
     LLVMValueRef overflow = LLVMBuildAnd(builder, is_minimum, by_minus_one, "overflow");
-    stop_if(codegen, overflow, codegen->overflow_error, token);
+    fail_if(codegen, overflow, codegen->overflow_error, token);
 }
 
 // Le processeur arrondit vers zéro, Azur vers le bas : -7 // 2 donne -4 et non
@@ -409,8 +504,8 @@ static LLVMValueRef floor_division(Codegen *codegen, LLVMValueRef left,
                                    LLVMValueRef right, Token token) {
     LLVMBuilderRef builder = codegen->builder;
     LLVMValueRef zero = int_constant(codegen, 0);
-    stop_if_zero(codegen, right, token);
-    stop_if_quotient_too_large(codegen, left, right, token);
+    fail_if_zero(codegen, right, token);
+    fail_if_quotient_too_large(codegen, left, right, token);
 
     LLVMValueRef quotient = LLVMBuildSDiv(builder, left, right, "quotient");
     LLVMValueRef remainder = LLVMBuildSRem(builder, left, right, "remainder");
@@ -430,7 +525,7 @@ static LLVMValueRef floor_remainder(Codegen *codegen, LLVMValueRef left,
                                     LLVMValueRef right, Token token) {
     LLVMBuilderRef builder = codegen->builder;
     LLVMValueRef zero = int_constant(codegen, 0);
-    stop_if_zero(codegen, right, token);
+    fail_if_zero(codegen, right, token);
 
     // Le processeur calcule le quotient en même temps que le reste. Avec le plus
     // petit int et -1, ce quotient dépasse et le programme planterait, alors que
@@ -469,7 +564,7 @@ static LLVMValueRef float_to_int(Codegen *codegen, LLVMValueRef value, Token tok
     LLVMValueRef high_enough = LLVMBuildFCmp(builder, LLVMRealOGE, value, lowest, "high_enough");
     LLVMValueRef low_enough = LLVMBuildFCmp(builder, LLVMRealOLT, value, above, "low_enough");
     LLVMValueRef fits = LLVMBuildAnd(builder, high_enough, low_enough, "fits");
-    stop_if(codegen, LLVMBuildNot(builder, fits, "too_large"),
+    fail_if(codegen, LLVMBuildNot(builder, fits, "too_large"),
             codegen->conversion_error, token);
     return LLVMBuildFPToSI(builder, value, codegen->int_type, "int");
 }
@@ -524,11 +619,17 @@ static Operand generate_operand(Codegen *codegen, const Expression *expression,
         return (Operand){generate_access(codegen, expression, true), false};
     }
     bool is_owned = is_counted(expression->type) && !reads_variable(expression);
-    return (Operand){generate_expression(codegen, expression), is_owned};
+    LLVMValueRef value = generate_expression(codegen, expression);
+    if (is_owned) {
+        hold(codegen, value);
+    }
+    return (Operand){value, is_owned};
 }
 
-static void release_operand(const Codegen *codegen, Operand operand) {
+// Rien ne doit pouvoir échouer entre les release_operand d'une même opération.
+static void release_operand(Codegen *codegen, Operand operand) {
     if (operand.must_release) {
+        let_go(codegen);
         release(codegen, operand.value);
     }
 }
@@ -822,13 +923,14 @@ static LLVMValueRef generate_index(Codegen *codegen, const Expression *access, b
         generate_operand(codegen, access->left, !contains_call(access->right));
     LLVMValueRef index = generate_expression(codegen, access->right);
 
+    LLVMBasicBlockRef failure = failure_block(codegen);
     LLVMBasicBlockRef error = new_block(codegen, "outside");
     LLVMBasicBlockRef valid = new_block(codegen, "inside");
     LLVMBuildCondBr(codegen->builder, is_outside(codegen, array.value, index), error, valid);
     continue_in(codegen, error);
     LLVMValueRef details[] = {index, load_array_field(codegen, array.value, ARRAY_LENGTH)};
     call_with_position(codegen, codegen->outside_error, access->token, details, 2);
-    LLVMBuildUnreachable(codegen->builder);
+    LLVMBuildBr(codegen->builder, failure);
 
     continue_in(codegen, valid);
     LLVMValueRef value = LLVMBuildLoad2(
@@ -845,11 +947,39 @@ static LLVMValueRef element_size(const Codegen *codegen, const Type *array_type)
     return LLVMSizeOf(llvm_type(codegen, array_type->element));
 }
 
-static LLVMValueRef generate_array(Codegen *codegen, const Expression *table) {
-    int64_t length = 0;
-    for (const Expression *entry = table->arguments; entry != NULL; entry = entry->next) {
-        length++;
+static unsigned count_expressions(const Expression *expression) {
+    unsigned count = 0;
+    for (; expression != NULL; expression = expression->next) {
+        count++;
     }
+    return count;
+}
+
+// Calcule toutes les valeurs d'une table avant de la créer : si l'une échoue, il n'y a
+// ainsi jamais de table à moitié remplie à rendre. L'appelant possède ces valeurs, et doit
+// libérer la liste.
+static LLVMValueRef *generate_entries(Codegen *codegen, const Expression *table) {
+    unsigned count = count_expressions(table->arguments);
+    LLVMValueRef *values = allocate(count * sizeof(LLVMValueRef));
+    unsigned index = 0;
+    unsigned held = 0;
+    for (const Expression *entry = table->arguments; entry != NULL; entry = entry->next) {
+        values[index] = generate_owned(codegen, entry);
+        if (is_counted(entry->type)) {
+            hold(codegen, values[index]);
+            held++;
+        }
+        index++;
+    }
+    for (; held > 0; held--) {
+        let_go(codegen); // Rien ne peut plus échouer avant leur rangement.
+    }
+    return values;
+}
+
+static LLVMValueRef generate_array(Codegen *codegen, const Expression *table) {
+    LLVMValueRef *values = generate_entries(codegen, table);
+    unsigned length = count_expressions(table->arguments);
     LLVMValueRef arguments[] = {
         int_constant(codegen, length),
         element_size(codegen, table->type),
@@ -857,14 +987,12 @@ static LLVMValueRef generate_array(Codegen *codegen, const Expression *table) {
     };
     LLVMValueRef array = call_function(codegen, codegen->new_array, arguments, 3);
 
-    int64_t index = 1;
-    for (const Expression *entry = table->arguments; entry != NULL; entry = entry->next) {
-        LLVMValueRef value = generate_owned(codegen, entry);
-        LLVMBuildStore(codegen->builder, value,
+    for (unsigned i = 0; i < length; i++) {
+        LLVMBuildStore(codegen->builder, values[i],
                        element_address(codegen, table->type, array,
-                                       int_constant(codegen, index)));
-        index++;
+                                       int_constant(codegen, i + 1)));
     }
+    free(values);
     return array;
 }
 
@@ -908,6 +1036,16 @@ static LLVMValueRef generate_print(Codegen *codegen, const Expression *argument)
     return result;
 }
 
+// error(message). Ce qui suit dans le même bloc n'est jamais exécuté.
+static void generate_error(Codegen *codegen, const Expression *call) {
+    Operand message = generate_operand(codegen, call->arguments, true);
+    call_with_position(codegen, codegen->user_error, call->token, &message.value, 1);
+    LLVMBuildBr(codegen->builder, failure_block(codegen));
+
+    continue_in(codegen, new_block(codegen, "after_error"));
+    release_operand(codegen, message);
+}
+
 static LLVMValueRef generate_string_conversion(Codegen *codegen, const Type *type,
                                                LLVMValueRef value) {
     LLVMValueRef function = type->kind == TYPE_FLOAT  ? codegen->string_from_float
@@ -921,6 +1059,10 @@ static LLVMValueRef generate_builtin_call(Codegen *codegen, const Expression *ca
     if (call->builtin == BUILTIN_PRINT) {
         return generate_print(codegen, argument);
     }
+    if (call->builtin == BUILTIN_ERROR) {
+        generate_error(codegen, call);
+        return NULL;
+    }
     LLVMValueRef value = generate_expression(codegen, argument);
     switch (call->builtin) {
     case BUILTIN_INT:
@@ -930,6 +1072,7 @@ static LLVMValueRef generate_builtin_call(Codegen *codegen, const Expression *ca
     case BUILTIN_STRING:
         return generate_string_conversion(codegen, argument->type, value);
     case BUILTIN_PRINT:
+    case BUILTIN_ERROR:
     case BUILTIN_NONE:
         break;
     }
@@ -952,7 +1095,7 @@ static LLVMValueRef int_to_c_int(Codegen *codegen, LLVMValueRef value, Token tok
     LLVMValueRef result = LLVMBuildTrunc(builder, value, codegen->c_int_type, "c_int");
     // Si des bits ont été perdus, revenir à 64 bits donne un autre nombre.
     LLVMValueRef back = LLVMBuildSExt(builder, result, codegen->int_type, "back");
-    stop_if(codegen, compare(codegen, LLVMIntNE, back, value), codegen->c_int_error, token);
+    fail_if(codegen, compare(codegen, LLVMIntNE, back, value), codegen->c_int_error, token);
     return result;
 }
 
@@ -995,37 +1138,50 @@ static LLVMValueRef call_extern(Codegen *codegen, const Expression *call,
     return convert_from_c(codegen, call->function->return_type, result);
 }
 
-static LLVMValueRef generate_call(Codegen *codegen, const Expression *call) {
-    if (call->builtin != BUILTIN_NONE) {
-        return generate_builtin_call(codegen, call);
-    }
+// Arguments d'un appel, à rendre avec release_arguments.
+typedef struct {
+    Operand *operands;
+    LLVMValueRef *values;
+    unsigned count;
+} Arguments;
 
-    unsigned count = 0;
-    for (const Expression *argument = call->arguments; argument != NULL;
-         argument = argument->next) {
-        count++;
-    }
-
-    Operand *operands = allocate(count * sizeof(Operand));
-    LLVMValueRef *values = allocate(count * sizeof(LLVMValueRef));
+static Arguments generate_arguments(Codegen *codegen, const Expression *call) {
+    unsigned count = count_expressions(call->arguments);
+    Arguments arguments = {allocate(count * sizeof(Operand)),
+                           allocate(count * sizeof(LLVMValueRef)), count};
     unsigned index = 0;
     for (const Expression *argument = call->arguments; argument != NULL;
          argument = argument->next) {
         // La fonction appelée peut modifier un champ : on ne le prête donc pas.
-        operands[index] = generate_operand(codegen, argument, false);
-        values[index] = operands[index].value;
+        arguments.operands[index] = generate_operand(codegen, argument, false);
+        arguments.values[index] = arguments.operands[index].value;
         index++;
     }
+    return arguments;
+}
 
-    LLVMValueRef result = ast_is_extern(call->function)
-                              ? call_extern(codegen, call, values, count)
-                              : call_function(codegen, call->function->code, values, count);
-
-    for (index = 0; index < count; index++) {
-        release_operand(codegen, operands[index]);
+static void release_arguments(Codegen *codegen, Arguments arguments) {
+    for (unsigned i = 0; i < arguments.count; i++) {
+        release_operand(codegen, arguments.operands[i]);
     }
-    free(values);
-    free(operands);
+    free(arguments.values);
+    free(arguments.operands);
+}
+
+static LLVMValueRef generate_call(Codegen *codegen, const Expression *call) {
+    if (call->builtin != BUILTIN_NONE) {
+        return generate_builtin_call(codegen, call);
+    }
+    Arguments arguments = generate_arguments(codegen, call);
+    LLVMValueRef result;
+    if (ast_is_extern(call->function)) {
+        result = call_extern(codegen, call, arguments.values, arguments.count);
+    } else {
+        result = call_function(codegen, call->function->code, arguments.values,
+                               arguments.count);
+        leave_if_failed(codegen);
+    }
+    release_arguments(codegen, arguments);
     return result;
 }
 
@@ -1097,6 +1253,7 @@ static void set_missing_fields(Codegen *codegen, const Expression *table,
 }
 
 static LLVMValueRef generate_struct(Codegen *codegen, const Expression *table) {
+    LLVMValueRef *values = generate_entries(codegen, table);
     const Structure *structure = table->type->structure;
     LLVMValueRef destroy = structure->destroy != NULL
                                ? structure->destroy
@@ -1104,11 +1261,13 @@ static LLVMValueRef generate_struct(Codegen *codegen, const Expression *table) {
     LLVMValueRef arguments[] = {LLVMSizeOf(structure->layout), destroy};
     LLVMValueRef object = call_function(codegen, codegen->new_object, arguments, 2);
 
+    unsigned index = 0;
     for (const Expression *entry = table->arguments; entry != NULL; entry = entry->next) {
-        LLVMValueRef value = generate_owned(codegen, entry);
-        LLVMBuildStore(codegen->builder, value,
+        LLVMBuildStore(codegen->builder, values[index],
                        field_address(codegen, table->type, object, entry->entry_field));
+        index++;
     }
+    free(values);
     set_missing_fields(codegen, table, object);
     return object;
 }
@@ -1260,7 +1419,7 @@ static ForBounds generate_for_bounds(Codegen *codegen, const Statement *statemen
     if (statement->step != NULL) {
         bounds.step = generate_expression(codegen, statement->step);
         LLVMValueRef is_zero = compare(codegen, LLVMIntEQ, bounds.step, zero);
-        stop_if(codegen, is_zero, codegen->step_error, statement->step->token);
+        fail_if(codegen, is_zero, codegen->step_error, statement->step->token);
     }
 
     LLVMValueRef goes_up = compare(codegen, LLVMIntSGT, bounds.step, zero);
@@ -1362,6 +1521,7 @@ static void set_element(Codegen *codegen, const Expression *place, LLVMValueRef 
     continue_in(codegen, append);
     LLVMValueRef others[] = {array, index, element_size(codegen, array_type)};
     call_with_position(codegen, codegen->array_append, place->token, others, 3);
+    leave_if_failed(codegen);
     LLVMBuildBr(codegen->builder, store);
 
     // Une case ajoutée contient des zéros, donc nil : la remplacer ne libère rien.
@@ -1378,9 +1538,17 @@ static void generate_assign_index(Codegen *codegen, const Expression *place,
     if (new_value->kind == EXPRESSION_NIL) {
         LLVMValueRef others[] = {array.value, index};
         call_with_position(codegen, codegen->array_remove, place->token, others, 2);
+        leave_if_failed(codegen);
     } else {
         LLVMValueRef value = generate_owned(codegen, new_value);
+        bool must_hold = is_counted(place->type); // Ajouter une case peut échouer.
+        if (must_hold) {
+            hold(codegen, value);
+        }
         set_element(codegen, place, array.value, index, value);
+        if (must_hold) {
+            let_go(codegen);
+        }
     }
     release_operand(codegen, array);
 }
@@ -1404,11 +1572,48 @@ static void generate_ignored_call(Codegen *codegen, const Expression *call) {
     }
 }
 
+// Donne value à une variable de pcall, ou la rend si l'auteur n'a pas nommé celle-ci.
+static void keep_or_release(Codegen *codegen, Variable *variable, const Type *type,
+                            LLVMValueRef value) {
+    if (variable->name.length > 0) {
+        create_variable(codegen, variable, value);
+    } else if (is_counted(type)) {
+        release(codegen, value);
+    }
+}
+
+// local ok, result, message = pcall(f, a, b). En cas d'erreur, f a déjà rendu ses objets et
+// renvoyé des zéros : nil pour un objet. Une erreur dans le calcul des arguments n'est pas
+// rattrapée, comme en Lua.
+static void generate_pcall(Codegen *codegen, Statement *statement) {
+    const Expression *call = statement->value;
+    Arguments arguments = generate_arguments(codegen, call);
+    call_function(codegen, codegen->begin_pcall, NULL, 0);
+    LLVMValueRef result = call_function(codegen, call->function->code, arguments.values,
+                                        arguments.count);
+    LLVMValueRef message = call_function(codegen, codegen->end_pcall, NULL, 0);
+    release_arguments(codegen, arguments);
+
+    LLVMValueRef ok = LLVMBuildIsNull(codegen->builder, message, "ok");
+    const Type *type = call->type;
+    if (type->kind != TYPE_NOTHING && type->kind != TYPE_OPTIONAL && !is_counted(type)) {
+        LLVMValueRef empty = LLVMConstNull(optional_type(codegen, llvm_type(codegen, type)));
+        result = LLVMBuildInsertValue(codegen->builder, empty, result, 1, "result");
+        result = LLVMBuildInsertValue(codegen->builder, result, ok, 0, "result");
+    }
+    keep_or_release(codegen, &statement->variable, &type_bool, ok);
+    keep_or_release(codegen, &statement->pcall_result, type, result);
+    keep_or_release(codegen, &statement->pcall_message, &type_string, message);
+}
+
 static void generate_statement(Codegen *codegen, Statement *statement) {
     switch (statement->kind) {
     case STATEMENT_LOCAL:
         create_variable(codegen, &statement->variable,
                         generate_owned(codegen, statement->value));
+        break;
+    case STATEMENT_PCALL:
+        generate_pcall(codegen, statement);
         break;
     case STATEMENT_ASSIGN:
         generate_assign(codegen, statement);
@@ -1517,6 +1722,7 @@ static void create_parameter(Codegen *codegen, Variable *variable, LLVMValueRef 
 static void generate_function(Codegen *codegen, Function *function) {
     codegen->file_name = function->module->file_name;
     codegen->function = function->code;
+    codegen->failure = NULL; // Il appartient à la fonction précédente.
     continue_in(codegen, new_block(codegen, "entry"));
 
     // Un paramètre est modifiable comme un local : il a donc aussi sa case.
@@ -1567,6 +1773,7 @@ static void generate_start(Codegen *codegen, const Program *program) {
     LLVMTypeRef type = LLVMFunctionType(codegen->nothing_type, NULL, 0, false);
     codegen->function = LLVMAddFunction(codegen->module, "azur_start", type);
     codegen->variables = NULL;
+    codegen->failure = NULL;
     continue_in(codegen, new_block(codegen, "entry"));
 
     for (const Module *module = program->modules; module != NULL; module = module->next) {
@@ -1674,10 +1881,22 @@ static void declare_object_functions(Codegen *codegen) {
     LLVMTypeRef creation_types[] = {codegen->int_type, object};
 
     codegen->destroy = declare_action(codegen, "azur_rt_destroy", object);
+    codegen->cold_release = declare_action(codegen, "azur_rt_release", object);
     codegen->drop = declare_runtime_function(codegen, "azur_rt_drop",
                                              codegen->nothing_type, drop_types, 2);
     codegen->new_object = declare_runtime_function(codegen, "azur_rt_new_object", object,
                                                    creation_types, 2);
+}
+
+static void declare_pcall_functions(Codegen *codegen) {
+    LLVMTypeRef byte = LLVMInt8TypeInContext(codegen->context); // Un bool du C.
+    codegen->has_failed = LLVMAddGlobal(codegen->module, byte, "azur_rt_has_failed");
+    codegen->user_error =
+        declare_with_position(codegen, "azur_rt_error", &codegen->object_type, 1);
+    codegen->begin_pcall = declare_runtime_function(codegen, "azur_rt_begin_pcall",
+                                                    codegen->nothing_type, NULL, 0);
+    codegen->end_pcall = declare_runtime_function(codegen, "azur_rt_end_pcall",
+                                                  codegen->object_type, NULL, 0);
 }
 
 // Ces déclarations doivent rester identiques à celles de runtime.c.
@@ -1696,6 +1915,7 @@ static void declare_runtime(Codegen *codegen) {
     codegen->step_error = declare_error(codegen, "azur_rt_zero_step");
     codegen->conversion_error = declare_error(codegen, "azur_rt_conversion");
     codegen->c_int_error = declare_error(codegen, "azur_rt_c_int");
+    declare_pcall_functions(codegen);
 }
 
 static LLVMValueRef file_name_constant(Codegen *codegen, const char *file) {
@@ -1762,6 +1982,7 @@ static void generate_functions(Codegen *codegen, const Module *module) {
 // Traduit tout le programme et vérifie le résultat. En cas de succès,
 // l'appelant doit appeler dispose_codegen.
 static bool generate_module(Codegen *codegen, Program *program) {
+    codegen->has_pcall = program->has_pcall;
     codegen->context = LLVMContextCreate();
     codegen->module = LLVMModuleCreateWithNameInContext("azur", codegen->context);
     codegen->builder = LLVMCreateBuilderInContext(codegen->context);

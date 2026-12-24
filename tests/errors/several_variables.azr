@@ -1,0 +1,7 @@
+function f(n: int): int
+  return n
+end
+
+function main()
+  local a, b = 1, 2
+end

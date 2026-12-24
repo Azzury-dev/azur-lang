@@ -29,6 +29,7 @@ typedef struct {
     bool in_global;       // Pendant le calcul d'un local en haut du fichier.
     bool in_extern;       // Pendant la vérification d'une signature extern.
     bool loop_has_break;  // Un break a été vu dans la boucle en cours.
+    bool has_pcall;       // Un pcall a été vu dans le programme.
 } Checker;
 
 static SourcePosition error_at(const Checker *checker, Token token) {
@@ -111,6 +112,7 @@ static const BuiltinName builtin_names[] = {
     {{.start = "int", .length = 3}, BUILTIN_INT},
     {{.start = "float", .length = 5}, BUILTIN_FLOAT},
     {{.start = "string", .length = 6}, BUILTIN_STRING},
+    {{.start = "error", .length = 5}, BUILTIN_ERROR},
 };
 static const size_t builtin_count = sizeof(builtin_names) / sizeof(builtin_names[0]);
 
@@ -237,6 +239,8 @@ static void declare_variable(Checker *checker, Variable *variable, Token name,
     variable->is_assigned = false;
     variable->is_not_nil = false;
     variable->is_global = checker->in_global;
+    variable->not_nil_if_true = NULL;
+    variable->not_nil_if_false = NULL;
     variable->previous = checker->variables;
     checker->variables = variable;
 }
@@ -480,7 +484,7 @@ static bool is_printable(const Type *type) {
            type->kind == TYPE_UNKNOWN;
 }
 
-// print, int, float et string ont toutes un seul argument. Les autres fonctions fournies
+// print, int, float, string et error ont toutes un seul argument. Les autres fonctions fournies
 // sont dans prelude.azr.
 static const Type *check_builtin_call(Checker *checker, const Expression *call) {
     bool valid = expect_argument_count(checker, call, 1, 1);
@@ -510,6 +514,11 @@ static const Type *check_builtin_call(Checker *checker, const Expression *call) 
             diagnostic_report_type(error_at(checker, argument->token),
                                    DIAG_WRONG_ARGUMENT, token_text(call->token),
                                    "int, float, bool ou string", argument->type->name);
+        }
+        break;
+    case BUILTIN_ERROR:
+        if (valid) {
+            expect_type(checker, argument, &type_string, DIAG_WRONG_ARGUMENT, call->token);
         }
         break;
     case BUILTIN_NONE:
@@ -820,11 +829,33 @@ static void merge_not_nil(Checker *checker, bool *other) {
     free(other);
 }
 
+// variable va changer : ce que nous apprend le ok d'un pcall ne vaut plus pour elle.
+static void forget_pcall(Checker *checker, const Variable *changed) {
+    for (Variable *variable = checker->variables; variable != NULL;
+         variable = variable->previous) {
+        if (variable == changed || variable->not_nil_if_true == changed) {
+            variable->not_nil_if_true = NULL;
+        }
+        if (variable == changed || variable->not_nil_if_false == changed) {
+            variable->not_nil_if_false = NULL;
+        }
+    }
+}
+
 // Retient ce que nous apprend une condition déjà vérifiée, si elle vaut outcome.
 static void learn_from(const Expression *condition, bool outcome) {
     TokenKind operator = condition->token.kind;
     if (condition->kind == EXPRESSION_UNARY && operator == TOKEN_NOT) {
         learn_from(condition->right, !outcome);
+        return;
+    }
+    if (condition->kind == EXPRESSION_VARIABLE && condition->variable != NULL) {
+        // Le ok d'un pcall. Pour les autres variables, les deux valent NULL.
+        Variable *learned = outcome ? condition->variable->not_nil_if_true
+                                    : condition->variable->not_nil_if_false;
+        if (learned != NULL) {
+            learned->is_not_nil = true;
+        }
         return;
     }
     if (condition->kind != EXPRESSION_BINARY) {
@@ -865,6 +896,7 @@ static void forget_assigned(Checker *checker, const Statement *statement) {
             Variable *variable = find_variable(checker, statement->token);
             if (variable != NULL) {
                 variable->is_not_nil = false;
+                forget_pcall(checker, variable);
             }
         }
         forget_assigned(checker, statement->body);
@@ -1140,6 +1172,61 @@ static void check_local(Checker *checker, Statement *statement) {
     learn_value(&statement->variable, statement->value);
 }
 
+// Déclare une variable de pcall, si l'auteur l'a nommée.
+static void declare_pcall_variable(Checker *checker, Variable *variable, const Type *type) {
+    if (variable->name.length > 0) {
+        check_variable_name(checker, variable->name);
+        declare_variable(checker, variable, variable->name, type);
+    }
+}
+
+// Le T? qui contient le résultat d'un pcall.
+static const Type *pcall_result_type(Checker *checker, const Expression *call) {
+    const Type *type = call->type;
+    if (type->kind == TYPE_OPTIONAL || type->kind == TYPE_UNKNOWN) {
+        return type;
+    }
+    // type est déjà résolu : personne ne le modifiera malgré la conversion.
+    return types_new_optional(checker->types, (Type *)type, call->token);
+}
+
+// local ok, résultat, message = pcall(f, x), ou local ok, message = pcall(f, x) si f ne
+// renvoie rien.
+static void check_pcall(Checker *checker, Statement *statement) {
+    checker->has_pcall = true;
+    Expression *call = statement->value;
+    Variable *ok = &statement->variable;
+    Variable *result = &statement->pcall_result;
+    Variable *message = &statement->pcall_message;
+
+    const Type *type = check_call(checker, call);
+    if (call->builtin != BUILTIN_NONE ||
+        (call->function != NULL && ast_is_extern(call->function))) {
+        diagnostic_report_source(error_at(checker, call->token), DIAG_PCALL_FUNCTION,
+                                 token_text(call->token));
+        type = &type_unknown;
+    }
+    if (type->kind == TYPE_NOTHING) {
+        if (message->name.length > 0) {
+            diagnostic_report_source(error_at(checker, message->name),
+                                     DIAG_PCALL_NO_RESULT, token_text(call->token));
+        } else {
+            message->name = result->name;
+            result->name = (Token){0};
+        }
+    }
+
+    declare_pcall_variable(checker, ok, &type_bool);
+    if (type->kind != TYPE_NOTHING) {
+        declare_pcall_variable(checker, result, pcall_result_type(checker, call));
+    }
+    declare_pcall_variable(checker, message, &type_optional_string);
+    if (result->name.length > 0 && result->type != type) { // Un T? peut rester nil.
+        ok->not_nil_if_true = result;
+    }
+    ok->not_nil_if_false = message->name.length > 0 ? message : NULL;
+}
+
 // Un champ ou une case de tableau.
 static void check_assign_inside(Checker *checker, Statement *statement) {
     Expression *place = statement->place;
@@ -1177,6 +1264,7 @@ static void check_assign_variable(Checker *checker, Statement *statement) {
     }
     expect_type(checker, statement->value, variable->type, DIAG_WRONG_VALUE,
                 statement->token);
+    forget_pcall(checker, variable);
     learn_value(variable, statement->value);
 }
 
@@ -1186,11 +1274,15 @@ static void check_condition(Checker *checker, Statement *statement) {
                 statement->token);
 }
 
-// Vrai si tous les chemins du bloc passent par un return, ou aussi par un break si
-// break_counts. Une boucle ne compte jamais : son corps peut ne pas être exécuté.
+static bool calls_error(const Statement *statement) {
+    return statement->kind == STATEMENT_CALL && statement->value->builtin == BUILTIN_ERROR;
+}
+
+// Vrai si tous les chemins du bloc passent par un return ou un error, ou aussi par un break
+// si break_counts. Une boucle ne compte jamais : son corps peut ne pas être exécuté.
 static bool always_leaves(const Statement *statement, bool break_counts) {
     for (; statement != NULL; statement = statement->next) {
-        if (statement->kind == STATEMENT_RETURN ||
+        if (statement->kind == STATEMENT_RETURN || calls_error(statement) ||
             (statement->kind == STATEMENT_BREAK && break_counts)) {
             return true;
         }
@@ -1306,6 +1398,9 @@ static void check_statement(Checker *checker, Statement *statement) {
     switch (statement->kind) {
     case STATEMENT_LOCAL:
         check_local(checker, statement);
+        break;
+    case STATEMENT_PCALL:
+        check_pcall(checker, statement);
         break;
     case STATEMENT_ASSIGN:
         if (statement->place->kind == EXPRESSION_VARIABLE) {
@@ -1569,7 +1664,12 @@ static void check_bodies(Checker *checker, const Module *module) {
     checker->variables = NULL; // Ceux du module précédent ne sont pas visibles ici.
     checker->in_global = true;
     for (Statement *global = module->globals; global != NULL; global = global->next) {
-        check_local(checker, global);
+        if (global->kind == STATEMENT_PCALL) {
+            diagnostic_report_source(error_at(checker, global->token), DIAG_PCALL_OUTSIDE,
+                                     token_text(global->token));
+        } else {
+            check_local(checker, global);
+        }
     }
     checker->in_global = false;
     for (Function *function = module->functions; function != NULL;
@@ -1593,5 +1693,6 @@ bool checker_check(Diagnostics *diagnostics, Program *program) {
         diagnostics->file = module->file;
         check_bodies(&checker, module);
     }
+    program->has_pcall = checker.has_pcall;
     return diagnostics->count == 0;
 }

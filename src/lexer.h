@@ -35,6 +35,7 @@ typedef enum {
     TOKEN_NIL,
     TOKEN_NOT,
     TOKEN_OR,
+    TOKEN_PCALL,
     TOKEN_RETURN,
     TOKEN_THEN,
     TOKEN_TRUE,

@@ -26,7 +26,8 @@ static const Keyword keywords[] = {
     {"function", TOKEN_FUNCTION}, {"if", TOKEN_IF},
     {"local", TOKEN_LOCAL},   {"nil", TOKEN_NIL},
     {"not", TOKEN_NOT},
-    {"or", TOKEN_OR},         {"return", TOKEN_RETURN},
+    {"or", TOKEN_OR},         {"pcall", TOKEN_PCALL},
+    {"return", TOKEN_RETURN},
     {"then", TOKEN_THEN},     {"true", TOKEN_TRUE},
     {"type", TOKEN_TYPE},     {"while", TOKEN_WHILE},
 };
@@ -53,6 +54,7 @@ static const char *const token_names[TOKEN_KIND_COUNT] = {
     [TOKEN_NIL] = "nil",
     [TOKEN_NOT] = "not",
     [TOKEN_OR] = "or",
+    [TOKEN_PCALL] = "pcall",
     [TOKEN_RETURN] = "return",
     [TOKEN_THEN] = "then",
     [TOKEN_TRUE] = "true",

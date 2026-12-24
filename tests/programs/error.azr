@@ -1,0 +1,17 @@
+function verifie(age: int): string
+  if age >= 0 then
+    return "ok"
+  else
+    error("âge impossible : " .. string(age))
+  end
+end
+
+function main()
+  print(verifie(3))
+  local ok, r, message = pcall(verifie, -1)
+  if not ok then
+    print(message)
+  end
+  print(verifie(-2))
+  print("jamais affiché")
+end

@@ -151,6 +151,25 @@ c'est une paire : un bool qui dit si la valeur existe, puis la valeur.
 **Limite connue** : deux tables qui se désignent l'une l'autre ne sont jamais libérées.
 `weak` (v0.4) réglera ce cas.
 
+## Les erreurs à l'exécution et pcall
+
+Une erreur appelle une fonction `azur_rt_...` de `runtime.c`, qui finit dans `raise_error`.
+Sans `pcall` en cours, le programme s'arrête là. Sinon :
+
+1. `raise_error` garde le message, met `azur_rt_has_failed` à vrai et revient.
+2. Le code produit saute au bloc donné par `failure_block`. Celui-ci rend les variables de
+   la fonction et les objets du calcul en cours, puis fait un `return` sans vraie valeur.
+3. L'appelante lit `azur_rt_has_failed` juste après l'appel (`leave_if_failed`) et fait de
+   même, jusqu'à la fonction qui contient le `pcall`.
+4. `azur_rt_end_pcall` remet la variable à faux et donne le message.
+
+Les objets du calcul en cours sont dans la liste `held` du générateur. `generate_operand` et
+`release_operand` la tiennent à jour. **Si tu gardes un objet possédé pendant que du code qui
+peut échouer s'exécute, entoure-le de `hold` et `let_go`**, sinon une erreur le perdra. Ajoute
+alors le cas à `tests/programs/pcall.azr`.
+
+Sans aucun `pcall` dans le programme, `leave_if_failed` ne produit rien.
+
 ## Le runtime
 
 `runtime.c` contient `print`, les erreurs à l'exécution et le vrai `main`, qui
