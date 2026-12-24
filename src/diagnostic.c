@@ -48,6 +48,11 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_BREAK_NOT_LAST] = {"E0020", "fin de bloc attendue après 'break'"},
     [DIAG_CALL_WITH_DOT] = {"E0021", "une méthode s'appelle avec ':' et non '.' : ':' attendu"},
     [DIAG_EXPECTED_LIBRARY] = {"E0022", "nom de bibliothèque entre guillemets attendu"},
+    [DIAG_LUA_FUNCTION] = {"E0023", "cette fonction de Lua n'existe pas en Azur"},
+    [DIAG_WRONG_ARRAY_TYPE] = {"E0024", "un tableau s'écrit {T}, par exemple {int} : type mal écrit"},
+    [DIAG_PARAMETER_WITHOUT_TYPE] = {"E0025", "chaque paramètre a un type (nom: type) : ':' attendu"},
+    [DIAG_FOR_IN] = {"E0026", "seul « for i = début, fin do » existe : '=' attendu"},
+    [DIAG_ANONYMOUS_FUNCTION] = {"E0027", "une fonction n'est pas une valeur, déclare-la en haut du fichier : expression attendue"},
     [DIAG_UNKNOWN_VARIABLE] = {"E0101", "variable inconnue"},
     [DIAG_UNKNOWN_FUNCTION] = {"E0102", "fonction inconnue"},
     [DIAG_UNKNOWN_TYPE] = {"E0103", "type inconnu"},
@@ -78,7 +83,7 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_UNKNOWN_FIELD] = {"E0127", "champ inconnu"},
     [DIAG_MISSING_FIELD] = {"E0128", "valeur absente pour le champ"},
     [DIAG_UNNAMED_FIELD] = {"E0129", "nom de champ attendu (champ = valeur) pour une table de type"},
-    [DIAG_TABLE_WITHOUT_TYPE] = {"E0130", "type à préciser pour cette table (local t: Nom = {...})"},
+    [DIAG_TABLE_WITHOUT_TYPE] = {"E0130", "type à préciser pour cette table (local t: Nom = {...} ou local t: {int} = {})"},
     [DIAG_UNEXPECTED_TABLE] = {"E0131", "table donnée à la place d'une valeur de type"},
     [DIAG_WRONG_FIELD_VALUE] = {"E0132", "mauvais type pour le champ"},
     [DIAG_WRONG_FIELD_OWNER] = {"E0133", "valeur sans champs, impossible d'y trouver"},
@@ -115,6 +120,56 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_LINKER_FAILED] = {"E0907", "le linker (cc) est absent ou a échoué, exécutable non créé"},
     [DIAG_CANNOT_RUN] = {"E0908", "lancement du programme impossible"},
 };
+
+// --- Habitudes de Lua ---
+
+typedef struct {
+    const char *name;
+    const char *azur;
+} LuaHint;
+
+// Ce que quelqu'un qui connaît Lua ou Luau écrit par habitude, et son équivalent. Tirés
+// de vrais essais avec des IA : voir docs/test-ia.md.
+static const LuaHint lua_hints[] = {
+    {"io.read", "read_line()"},
+    {"io", "read_line()"},
+    {"io.write", "print(x)"},
+    {"input", "read_line()"},
+    {"tostring", "string(x)"},
+    {"tonumber", "s:to_int() ou s:to_float()"},
+    {"number", "int ou float"},
+    {"boolean", "bool"},
+    {"table", "{T}, ou type Nom = { champ: T }"},
+    {"list", "{T}"},
+    {"array", "{T}"},
+    {"insert", "t[#t + 1] = valeur"},
+    {"table.insert", "t[#t + 1] = valeur"},
+    {"remove", "t[#t] = nil"},
+    {"table.remove", "t[#t] = nil"},
+    {"table.concat", "textes:join(séparateur)"},
+    {"concat", "textes:join(séparateur)"},
+    {"len", "#s"},
+    {"string.len", "#s"},
+    {"string.sub", "s:sub(i, j)"},
+    {"string.find", "s:find(texte)"},
+    {"string.byte", "s:byte(i)"},
+    {"string.split", "s:split(séparateur)"},
+    {"split", "s:split(séparateur)"},
+    {"math.floor", "int(x), qui coupe vers zéro, ou a // b"},
+    {"math.sqrt", "extern \"m\" function sqrt(x: float): float"},
+    {"os.exit", "return dans main"},
+};
+
+// NULL si ce nom n'est pas connu.
+static const char *find_lua_hint(SourceText name) {
+    for (size_t i = 0; i < sizeof(lua_hints) / sizeof(lua_hints[0]); i++) {
+        if (strlen(lua_hints[i].name) == name.length &&
+            memcmp(lua_hints[i].name, name.start, name.length) == 0) {
+            return lua_hints[i].azur;
+        }
+    }
+    return NULL;
+}
 
 // --- JSON ---
 
@@ -302,6 +357,11 @@ void diagnostic_report_unknown(SourcePosition position, DiagnosticKind kind,
     start_report(&report, position, kind);
     fputs(" : ", report.stream);
     print_quoted(report.stream, name);
+    const char *hint = find_lua_hint(name);
+    if (hint != NULL) {
+        fprintf(report.stream, " (en Azur : %s)", hint);
+        suggestion = (SourceText){0}; // Un nom proche serait moins utile.
+    }
     // En JSON, la suggestion a son propre champ.
     if (suggestion.length > 0 && !position.diagnostics->json) {
         fputs(", essaie ", report.stream);
@@ -331,6 +391,12 @@ void diagnostic_report_type(SourcePosition position, DiagnosticKind kind,
     size_t length = strlen(expected);
     if (strncmp(actual, expected, length) == 0 && strcmp(actual + length, "?") == 0) {
         fputs(" (à tester avant avec ~= nil, dans une variable)", report.stream);
+    } else if (kind == DIAG_WRONG_OPERAND &&
+               (subject.start[0] == 'o' || subject.start[0] == 'a')) { // or, and
+        fputs(" (pour une valeur par défaut, utilise if)", report.stream);
+    } else if (kind == DIAG_WRONG_ARGUMENT && strcmp(actual, "string") == 0 &&
+               (strcmp(expected, "int") == 0 || strcmp(expected, "float") == 0)) {
+        fputs(" (pour convertir : s:to_int() ou s:to_float())", report.stream);
     }
     finish_report(&report, (SourceText){0});
 }

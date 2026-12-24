@@ -1,0 +1,1 @@
+tests/errors/lua_for_in.azr:2:8: erreur E0026 : seul « for i = début, fin do » existe : '=' attendu avant ','

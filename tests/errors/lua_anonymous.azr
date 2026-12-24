@@ -1,0 +1,3 @@
+function main()
+  trier(mots, function(a, b) return a < b end)
+end

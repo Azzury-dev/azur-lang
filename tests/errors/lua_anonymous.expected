@@ -1,0 +1,1 @@
+tests/errors/lua_anonymous.azr:2:15: erreur E0027 : une fonction n'est pas une valeur, déclare-la en haut du fichier : expression attendue avant 'function'

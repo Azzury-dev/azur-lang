@@ -10,7 +10,7 @@ tests/errors/extern.azr:6:21: erreur E0105 : fonction déjà définie : 'd' (lig
 tests/errors/extern.azr:7:21: erreur E0106 : fonction fournie par Azur, impossible à redéfinir : 'print'
 tests/errors/extern.azr:10:15: erreur E0145 : type réservé aux fonctions extern : 'c_int'
 tests/errors/extern.azr:14:12: erreur E0145 : type réservé aux fonctions extern : 'c_int'
-tests/errors/extern.azr:15:5: erreur E0112 : mauvais type pour un argument de 'd' : int attendu, string reçu
+tests/errors/extern.azr:15:5: erreur E0112 : mauvais type pour un argument de 'd' : int attendu, string reçu (pour convertir : s:to_int() ou s:to_float())
 tests/errors/extern.azr:15:10: erreur E0112 : mauvais type pour un argument de 'd' : string attendu, int reçu
 tests/errors/extern.azr:16:3: erreur E0114 : mauvais nombre d'arguments pour 'd' : 2 attendu(s), 1 reçu(s)
 tests/errors/extern.azr:17:9: erreur E0112 : mauvais type pour un argument de 'print' : int, float, bool ou string attendu, string? reçu

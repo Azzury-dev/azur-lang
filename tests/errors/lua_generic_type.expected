@@ -1,0 +1,1 @@
+tests/errors/lua_generic_type.azr:2:16: erreur E0024 : un tableau s'écrit {T}, par exemple {int} : type mal écrit avant '<'

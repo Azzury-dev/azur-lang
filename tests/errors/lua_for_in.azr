@@ -1,0 +1,4 @@
+function main()
+  for i, mot in ipairs(mots) do
+  end
+end

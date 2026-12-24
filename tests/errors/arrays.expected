@@ -1,6 +1,6 @@
 tests/errors/arrays.azr:1:15: erreur E0136 : un tableau ne peut pas contenir nil : '{int?}'
 tests/errors/arrays.azr:1:27: erreur E0103 : type inconnu : 'Inconnu'
-tests/errors/arrays.azr:8:13: erreur E0130 : type à préciser pour cette table (local t: Nom = {...}) : '{'
+tests/errors/arrays.azr:8:13: erreur E0130 : type à préciser pour cette table (local t: Nom = {...} ou local t: {int} = {}) : '{'
 tests/errors/arrays.azr:9:15: erreur E0136 : un tableau ne peut pas contenir nil : 'nil'
 tests/errors/arrays.azr:10:18: erreur E0138 : mauvais type pour une valeur de '{int}' : int attendu, float reçu
 tests/errors/arrays.azr:10:23: erreur E0138 : mauvais type pour une valeur de '{int}' : int attendu, string reçu

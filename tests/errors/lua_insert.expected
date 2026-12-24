@@ -1,0 +1,1 @@
+tests/errors/lua_insert.azr:3:3: erreur E0023 : cette fonction de Lua n'existe pas en Azur : 'table.insert' (en Azur : t[#t + 1] = valeur)

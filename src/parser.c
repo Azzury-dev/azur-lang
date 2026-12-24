@@ -11,6 +11,8 @@
 
 #include "parser.h"
 
+#include <string.h>
+
 typedef struct {
     Diagnostics *diagnostics;
     Lexer lexer;
@@ -185,6 +187,10 @@ static Type *parse_type(Parser *parser) {
             report_syntax_error(parser, DIAG_EXPECTED_TYPE);
         }
         type = types_new_named(parser->types, token);
+        // int[] et array<int> viennent d'autres langages.
+        if (check(parser, TOKEN_LEFT_BRACKET) || check(parser, TOKEN_LESS)) {
+            report_syntax_error(parser, DIAG_WRONG_ARRAY_TYPE);
+        }
     }
     // Deux ? sont lus mais refusés par le vérificateur, dont le message est plus clair.
     for (int i = 0; i < 2 && match(parser, TOKEN_QUESTION); i++) {
@@ -288,12 +294,41 @@ static void parse_arguments(Parser *parser, Expression *call, Expression **slot)
     expect(parser, TOKEN_RIGHT_PAREN);
 }
 
+static bool is_lua_library(Token name) {
+    const char *libraries[] = {"io", "table", "string", "math", "os"};
+    for (size_t i = 0; i < sizeof(libraries) / sizeof(libraries[0]); i++) {
+        if (strlen(libraries[i]) == name.length &&
+            memcmp(libraries[i], name.start, name.length) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// access est suivi d'une parenthèse : l'auteur appelle une méthode avec un point, ou bien
+// une fonction de Lua comme io.read.
+static void report_call_with_dot(Parser *parser, const Expression *access) {
+    Token owner = access->left->token;
+    if (access->left->kind != EXPRESSION_VARIABLE || !is_lua_library(owner)) {
+        report_syntax_error(parser, DIAG_CALL_WITH_DOT);
+        return;
+    }
+    if (!has_error(parser)) {
+        const char *end = access->token.start + access->token.length;
+        diagnostic_report_unknown(
+            (SourcePosition){parser->diagnostics, owner.line, owner.column},
+            DIAG_LUA_FUNCTION, (SourceText){owner.start, (size_t)(end - owner.start)},
+            (SourceText){0});
+    }
+    stop_parsing(parser);
+}
+
 // "." NOM. Le point est déjà consommé.
 static Expression *parse_field_access(Parser *parser, Expression *owner) {
     Expression *access = ast_new_expression(EXPRESSION_FIELD, expect_name(parser));
     access->left = owner;
     if (check(parser, TOKEN_LEFT_PAREN)) {
-        report_syntax_error(parser, DIAG_CALL_WITH_DOT);
+        report_call_with_dot(parser, access);
     }
     return access;
 }
@@ -379,6 +414,9 @@ static Expression *parse_primary(Parser *parser) {
         expect(parser, TOKEN_RIGHT_PAREN);
         return inside != NULL ? parse_accesses(parser, inside) : NULL;
     }
+    case TOKEN_FUNCTION:
+        report_syntax_error(parser, DIAG_ANONYMOUS_FUNCTION);
+        return NULL;
     default:
         report_syntax_error(parser, DIAG_EXPECTED_EXPRESSION);
         return NULL;
@@ -490,7 +528,9 @@ static Statement *parse_for(Parser *parser) {
     Token name = expect_name(parser);
     Statement *statement = ast_new_statement(STATEMENT_FOR, name);
 
-    expect(parser, TOKEN_ASSIGN);
+    if (!match(parser, TOKEN_ASSIGN)) {
+        report_syntax_error(parser, DIAG_FOR_IN);
+    }
     statement->value = parse_expression(parser);
     expect(parser, TOKEN_COMMA);
     statement->limit = parse_expression(parser);
@@ -640,7 +680,9 @@ static Parameter *parse_parameters(Parser *parser) {
     }
     do {
         Token name = expect_name(parser);
-        expect(parser, TOKEN_COLON);
+        if (!match(parser, TOKEN_COLON)) {
+            report_syntax_error(parser, DIAG_PARAMETER_WITHOUT_TYPE);
+        }
         *slot = ast_new_parameter(name, parse_type(parser));
         slot = &(*slot)->next;
     } while (match(parser, TOKEN_COMMA));

@@ -7,7 +7,7 @@ tests/errors/methods.azr:22:10: erreur E0103 : type inconnu : 'Inconnu'
 tests/errors/methods.azr:22:26: erreur E0103 : type inconnu : 'Inconnu'
 tests/errors/methods.azr:27:5: erreur E0114 : mauvais nombre d'arguments pour 'un' : 1 à 2 attendus, 0 reçu(s)
 tests/errors/methods.azr:28:19: erreur E0132 : mauvais type pour le champ 'x' : int attendu, float reçu
-tests/errors/methods.azr:28:8: erreur E0112 : mauvais type pour un argument de 'un' : int attendu, string reçu
+tests/errors/methods.azr:28:8: erreur E0112 : mauvais type pour un argument de 'un' : int attendu, string reçu (pour convertir : s:to_int() ou s:to_float())
 tests/errors/methods.azr:29:5: erreur E0143 : méthode inconnue pour ce type : 'nu'
 tests/errors/methods.azr:30:3: erreur E0102 : fonction inconnue : 'un'
 tests/errors/methods.azr:32:5: erreur E0144 : mauvais type pour appeler la méthode 'un' : P attendu, P? reçu (à tester avant avec ~= nil, dans une variable)

@@ -1,0 +1,1 @@
+tests/errors/lua_io.azr:2:17: erreur E0023 : cette fonction de Lua n'existe pas en Azur : 'io.read' (en Azur : read_line())

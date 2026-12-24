@@ -3,7 +3,7 @@ tests/errors/types_operands.azr:5:14: erreur E0109 : mauvais type pour l'opérat
 tests/errors/types_operands.azr:5:18: erreur E0109 : mauvais type pour l'opérateur '*' : int attendu, bool reçu
 tests/errors/types_operands.azr:6:15: erreur E0109 : mauvais type pour l'opérateur '-' : int attendu, bool reçu
 tests/errors/types_operands.azr:7:18: erreur E0109 : mauvais type pour l'opérateur 'not' : bool attendu, int reçu
-tests/errors/types_operands.azr:8:14: erreur E0109 : mauvais type pour l'opérateur 'and' : bool attendu, int reçu
+tests/errors/types_operands.azr:8:14: erreur E0109 : mauvais type pour l'opérateur 'and' : bool attendu, int reçu (pour une valeur par défaut, utilise if)
 tests/errors/types_operands.azr:9:14: erreur E0109 : mauvais type pour l'opérateur '<' : int attendu, bool reçu
 tests/errors/types_operands.azr:10:19: erreur E0109 : mauvais type pour l'opérateur '==' : int attendu, bool reçu
 tests/errors/types_operands.azr:11:19: erreur E0109 : mauvais type pour l'opérateur '~=' : bool attendu, int reçu
