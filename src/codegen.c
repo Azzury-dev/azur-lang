@@ -82,6 +82,7 @@ typedef struct {
     LLVMValueRef string_from_bool;
     LLVMValueRef string_length;
     LLVMValueRef string_equal;
+    LLVMValueRef string_compare;
     LLVMValueRef string_from_c;
     LLVMValueRef concatenate;
     LLVMValueRef retain; // Written by generate_counting.
@@ -1031,6 +1032,17 @@ static LLVMValueRef generate_int_operation(Codegen *codegen, Token token,
     }
 }
 
+// < <= > >= between strings: we compare to zero what the runtime says of their order.
+static LLVMValueRef generate_string_order(Codegen *codegen, const Expression *binary) {
+    Operand left = generate_operand(codegen, binary->left, !contains_call(binary->right));
+    Operand right = generate_operand(codegen, binary->right, true);
+    LLVMValueRef arguments[] = {left.value, right.value};
+    LLVMValueRef order = call_function(codegen, codegen->string_compare, arguments, 2);
+    release_operand(codegen, right);
+    release_operand(codegen, left);
+    return generate_int_operation(codegen, binary->token, order, int_constant(codegen, 0));
+}
+
 static LLVMValueRef generate_nil_comparison(Codegen *codegen, const Expression *binary) {
     const Expression *compared =
         binary->left->kind == EXPRESSION_NIL ? binary->right : binary->left;
@@ -1109,8 +1121,11 @@ static LLVMValueRef generate_binary(Codegen *codegen, const Expression *binary) 
     if (token.kind == TOKEN_DOT_DOT) {
         return generate_concatenation(codegen, binary);
     }
+    bool is_equality =
+        token.kind == TOKEN_EQUAL_EQUAL || token.kind == TOKEN_NOT_EQUAL;
     if (is_counted(ast_value_type(binary->left))) {
-        return generate_object_comparison(codegen, binary);
+        return is_equality ? generate_object_comparison(codegen, binary)
+                           : generate_string_order(codegen, binary);
     }
 
     LLVMValueRef left = generate_expression(codegen, binary->left);
@@ -2969,6 +2984,8 @@ static void declare_string_functions(Codegen *codegen) {
         codegen, "azur_rt_string_length", codegen->int_type, &string, 1);
     codegen->string_equal = declare_runtime_function(
         codegen, "azur_rt_string_equal", codegen->bool_type, two_strings, 2);
+    codegen->string_compare = declare_runtime_function(
+        codegen, "azur_rt_string_compare", codegen->int_type, two_strings, 2);
     codegen->string_from_c = declare_runtime_function(
         codegen, "azur_rt_string_from_c", string, &string, 1);
     codegen->concatenate = declare_runtime_function(
@@ -3050,9 +3067,9 @@ static void dispose_codegen(Codegen *codegen) {
     LLVMContextDispose(codegen->context);
 }
 
-// The prelude contains many functions, most of which are not used.
+// The library contains many functions, most of which are not used.
 static bool is_needed(const Function *function) {
-    return !function->module->is_prelude || function->is_called;
+    return !function->module->is_library || function->is_called;
 }
 
 static void declare_module(Codegen *codegen, Module *module) {

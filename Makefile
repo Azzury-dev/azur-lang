@@ -37,8 +37,9 @@ build/test_lexer: build/test_lexer.o $(LEXER_SOURCES:src/%.c=build/%.o)
 build/%.o: src/%.c | build
 	$(CC) $(CFLAGS) -MMD -c $< -o $@
 
+# One section per function: the linker can then leave out those the program does not use.
 build/%.o: runtime/%.c | build
-	$(CC) $(CFLAGS) -O2 -MMD -c $< -o $@
+	$(CC) $(CFLAGS) -O2 -ffunction-sections -fdata-sections -MMD -c $< -o $@
 
 build/%.o: tests/%.c | build
 	$(CC) $(CFLAGS) -Isrc -MMD -c $< -o $@

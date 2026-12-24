@@ -1,1 +1,1 @@
-tests/errors/lua_insert.azr:3:3: error E0023: this Lua function does not exist in Azur: 'table.insert' (in Azur: t[#t + 1] = value)
+tests/errors/lua_insert.azr:3:3: error E0023: this Lua function does not exist in Azur: 'table.insert' (in Azur: t[#t + 1] = value, or t:insert(position, value))

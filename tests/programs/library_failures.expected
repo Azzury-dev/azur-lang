@@ -1,0 +1,8 @@
+remove: position 9 in an array of 2 elements
+insert: position 4 in an array of 2 elements
+remove: position 0 in an array of 0 elements
+char: a byte goes from 0 to 255
+format: the number of decimals goes from 0 to 100
+stopb2
+3
+[code 0]

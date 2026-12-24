@@ -268,9 +268,15 @@ calls `azur_start`. Produced by `generate_start`, it computes the file
 `prelude.azr` contains the functions provided by Azur, written in Azur. The checker
 shows them to all files, and only those that are used are translated.
 
+A method of the library for `{T}` or `{[K]: T}` is **generic** (`is_generic`). It is only read, neither
+checked nor translated. When `find_or_create_method` meets a new receiver, for example `{int}`,
+`parser_parse_instance` reads its text again with `int` in place of `T`. This gives an ordinary
+function, placed just after the generic one: the next calls find it like any other. A program
+cannot write one: `T` would be an unknown type there.
+
 ## How to add a provided function
 
-1. `runtime/prelude.azr`: write it in Azur. A method is added as in a program.
+1. `runtime/prelude.azr`: write it in Azur, with `export`. A method is added as in a program.
 2. If it needs C, write an `azur_rt_...` function in `runtime.c`, and declare it
    with `extern "azur"` at the top of the prelude. Nothing checks that the parameters
    match. A string or an array returned by C must be new: Azur owns it.
@@ -292,7 +298,7 @@ is already open.
 The message of an infinite recursion (E0210) does not give the line: `runtime.c` receives
 only a Linux signal (`watch_stack`). LLVM must not turn `return f(n)` into a
 loop, otherwise the stack never fills: see `disable-tail-calls` in
-`declare_function`.
+`add_internal_function`.
 
 ## Errors
 

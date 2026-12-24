@@ -137,6 +137,14 @@ So the priorities are the library and `x or value`, before the shortcuts.
 | `local function` | Added | Like Lua, and the only way for an inner function to call itself. |
 | Its name cannot be modified | E0178 | It would need a function that owns itself, never freed. |
 | Captured variable | Copied if nobody modifies it, otherwise shared | The author sees only the behavior of Lua, and pays only when needed. |
+| Result of an anonymous function | Guessed from its first `return` if nothing says it | `pcall(function() return f(x) end)` stays short. The parameters cannot be guessed. |
+| Generic methods | Only in the library | `sort` and `contains` for any array, without adding generics to the language before v1. |
+| `t:sort()` | In place, stable, without argument only for `int`, `float` and `string` | Like Lua. The stable order avoids surprises between two runs or two languages. |
+| `t:insert(i, v)` | Position required | To add at the end, `t[#t + 1] = v` stays the single way. |
+| Names | `contains`, `starts_with`, `trim`, `replace`, `upper`... | Those of Lua if they exist, otherwise the most common ones, that AIs guess. |
+| `s:replace` | Without patterns | Like `find` and `split`. |
+| `x:format(2)` | Only on a `float` | An `int` is written with `string(n)` and aligned with `pad_left`. |
+| `export` in the prelude | Required for a visible function | Its internal functions no longer take names from the programs. |
 | `print` as a value | Refused, E0176 | It accepts several types: no function type describes it. |
 | E0021 and E0023 | Reported by the checker | `p.on_hit(5)` is now valid if the field is a function. |
 | E0027 | Not used anymore | Anonymous functions exist. The number will not be reused. |

@@ -192,13 +192,19 @@ struct Function {
     Variable result; // [checker] The returned value, seen by the ensures.
     Statement *body;
     Function *next;
+    // Method of the library for any array {T} or dictionary {[K]: T}. It is never checked nor
+    // translated: each receiver it meets gives an instance, a function like the others.
+    bool is_generic;
+    Token start; // For is_generic: where to read it again.
     bool has_lambda; // Contains an anonymous function.
     // For an anonymous function.
+    bool guesses_result; // [checker] Its first return, not seen yet, will give return_type.
     Function *outer;   // [checker] Function where it is written, or NULL.
     Capture *captures; // [checker]
     Variable self;     // [checker] After local function f: f, seen from its body.
     const Type *type; // [checker] Seen by whoever calls it.
-    bool is_called; // [checker] Avoids translating the whole prelude every time.
+    bool is_checked; // [checker] Its body.
+    bool is_called; // [checker] Avoids translating the whole library every time.
     void *code; // [codegen] The LLVM function.
     void *value; // [codegen] The object given when its name is used as a value.
 };
@@ -217,7 +223,8 @@ struct Module {
     char *file;   // Its path, allocated.
     char *source;     // Its text, allocated: the tokens point into it.
     size_t length;    // Number of bytes of source.
-    bool is_prelude;  // File provided by Azur, visible from all the others.
+    bool is_library;  // File provided by Azur: the prelude or import "std/...".
+    bool is_prelude;  // Visible from all the others without import.
     bool is_loading;  // [modules] Not all its imports are loaded.
     Import *imports;
     Structure *structures;

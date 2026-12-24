@@ -1,0 +1,24 @@
+function main()
+  local numbers = { 1, 2 }
+  local ok, value, message = pcall(function() return numbers:remove(9) end)
+  print(message or "")
+  local ok2, message2 = pcall(function() numbers:insert(4, 1) end)
+  print(message2 or "")
+  local empty: {string} = {}
+  local ok3, value3, message3 = pcall(function() return empty:remove() end)
+  print(message3 or "")
+  local ok4, value4, message4 = pcall(char, 256)
+  print(message4 or "")
+  local ok5, value5, message5 = pcall(function() return (1.0):format(-1) end)
+  print(message5 or "")
+  -- The array was being sorted: nothing must be lost.
+  local texts = { "a" .. "1", "b" .. "2", "c" .. "3" }
+  local ok6, message6 = pcall(function()
+    texts:sort(function(a, b)
+      if a == "b2" then error("stop" .. a) end
+      return a > b
+    end)
+  end)
+  print(message6 or "")
+  print(#texts)
+end

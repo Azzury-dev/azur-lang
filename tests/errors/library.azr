@@ -1,0 +1,30 @@
+type Player = { hp: int }
+type Item = { price: int }
+
+function {Item}.sort(self: {Item})
+end
+
+function main()
+  local players: {Player} = {}
+  players:sort()
+  players:sort(function(a, b) return a.hp end)
+  players:contains(1)
+  players:sorted()
+  local maybe: {int}? = nil
+  maybe:contains(1)
+  local numbers = { 1 }
+  numbers:insert("a", 1)
+  local texts: {string} = numbers:filter(function(n) return n > 0 end)
+  numbers:merge_sort(function(a, b) return a < b end)
+  print("a" < 1)
+  print(1 < "a")
+  local lengths = function(s: string) return #s end
+  print(lengths(1))
+  local nothing = function() return nil end
+  local first = function(n: int)
+    if n > 0 then return n end
+    return "a"
+  end
+  local keys = numbers:keys()
+  (1.5):format("a")
+end

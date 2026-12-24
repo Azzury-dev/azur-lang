@@ -1,10 +1,14 @@
 -- Role: the functions and methods provided by Azur, written in Azur.
 -- Receives: nothing, this file is compiled with every program.
--- Produces: everything that is not extern can be used anywhere. A function that nobody
---           uses is not put in the executable.
+-- Produces: everything marked export can be used anywhere. A function that nobody uses is not
+--           put in the executable.
 --
 -- The extern functions are in runtime.c. They may only use simple types: int, float,
 -- bool, string and arrays. So the T? are created here.
+--
+-- A method of {T} or {[K]: T} exists for every array or dictionary: the compiler reads it
+-- again for each type that calls it, with T and K replaced. Only this file and those of
+-- std/ can do this.
 
 extern "azur" function azur_rt_sub(text: string, first: int, last: int): string
 extern "azur" function azur_rt_find(text: string, searched: string, start: int): int
@@ -15,11 +19,15 @@ extern "azur" function azur_rt_is_int(text: string): bool
 extern "azur" function azur_rt_to_int(text: string): int
 extern "azur" function azur_rt_is_float(text: string): bool
 extern "azur" function azur_rt_to_float(text: string): float
+extern "azur" function azur_rt_upper(text: string): string
+extern "azur" function azur_rt_lower(text: string): string
+extern "azur" function azur_rt_char(byte: int): string
+extern "azur" function azur_rt_format(value: float, decimals: int): string
 extern "azur" function azur_rt_read_line(): string?
 extern "azur" function azur_rt_program_args(): {string}
 
 -- Bytes first to last. A negative number counts from the end: -1 is the last one.
-function string.sub(self: string, first: int, last: int?): string
+export function string.sub(self: string, first: int, last: int?): string
   if last == nil then
     return azur_rt_sub(self, first, -1)
   end
@@ -27,7 +35,7 @@ function string.sub(self: string, first: int, last: int?): string
 end
 
 -- Position of searched, looked for from start (1 by default).
-function string.find(self: string, searched: string, start: int?): int?
+export function string.find(self: string, searched: string, start: int?): int?
   local position = 0
   if start == nil then
     position = azur_rt_find(self, searched, 1)
@@ -40,16 +48,16 @@ function string.find(self: string, searched: string, start: int?): int?
   return position
 end
 
-function string.split(self: string, separator: string): {string}
+export function string.split(self: string, separator: string): {string}
   return azur_rt_split(self, separator)
 end
 
-function {string}.join(self: {string}, separator: string): string
+export function {string}.join(self: {string}, separator: string): string
   return azur_rt_join(self, separator)
 end
 
 -- Value of the byte, from 0 to 255. nil if this position does not exist.
-function string.byte(self: string, index: int): int?
+export function string.byte(self: string, index: int): int?
   local value = azur_rt_byte(self, index)
   if value < 0 then
     return nil
@@ -57,26 +65,227 @@ function string.byte(self: string, index: int): int?
   return value
 end
 
-function string.to_int(self: string): int?
+export function string.to_int(self: string): int?
   if azur_rt_is_int(self) then
     return azur_rt_to_int(self)
   end
   return nil
 end
 
-function string.to_float(self: string): float?
+export function string.to_float(self: string): float?
   if azur_rt_is_float(self) then
     return azur_rt_to_float(self)
   end
   return nil
 end
 
+-- --- Strings ---
+
+export function string.contains(self: string, searched: string): bool
+  return azur_rt_find(self, searched, 1) > 0
+end
+
+export function string.starts_with(self: string, start: string): bool
+  return azur_rt_sub(self, 1, #start) == start
+end
+
+export function string.ends_with(self: string, finish: string): bool
+  return #finish <= #self and azur_rt_sub(self, #self - #finish + 1, -1) == finish
+end
+
+-- Without the spaces, tabs and line breaks at both ends.
+export function string.trim(self: string): string
+  local first = 1
+  local last = #self
+  while first <= last and is_space(azur_rt_byte(self, first)) do first += 1 end
+  while last >= first and is_space(azur_rt_byte(self, last)) do last -= 1 end
+  return azur_rt_sub(self, first, last)
+end
+
+-- Space, or one of \t \n \v \f \r.
+function is_space(byte: int): bool
+  return byte == 32 or (byte >= 9 and byte <= 13)
+end
+
+-- Every old becomes new. An empty old changes nothing.
+export function string.replace(self: string, old: string, new: string): string
+  if old == "" then return self end
+  return azur_rt_join(azur_rt_split(self, old), new)
+end
+
+-- upper and lower only change the letters without accents.
+export function string.upper(self: string): string
+  return azur_rt_upper(self)
+end
+
+export function string.lower(self: string): string
+  return azur_rt_lower(self)
+end
+
+-- self, count times in a row.
+export function string.rep(self: string, count: int): string
+  local parts: {string} = {}
+  for i = 1, count do parts[i] = self end
+  return azur_rt_join(parts, "")
+end
+
+-- Adds spaces, or fill, until the string has length bytes. fill must be a single byte.
+export function string.pad_left(self: string, length: int, fill: string?): string
+  return (fill or " "):rep(length - #self) .. self
+end
+
+export function string.pad_right(self: string, length: int, fill: string?): string
+  return self .. (fill or " "):rep(length - #self)
+end
+
+-- (3.14159):format(2) gives "3.14".
+export function float.format(self: float, decimals: int): string
+  if decimals < 0 or decimals > 100 then
+    error("format: the number of decimals goes from 0 to 100")
+  end
+  return azur_rt_format(self, decimals)
+end
+
+-- The string of a single byte: the opposite of byte.
+export function char(byte: int): string
+  if byte < 0 or byte > 255 then
+    error("char: a byte goes from 0 to 255")
+  end
+  return azur_rt_char(byte)
+end
+
+-- --- Arrays ---
+
+-- Position of the first element equal to value.
+export function {T}.find(self: {T}, value: T): int?
+  for i, element in ipairs(self) do
+    if element == value then return i end
+  end
+  return nil
+end
+
+export function {T}.contains(self: {T}, value: T): bool
+  return self:find(value) ~= nil
+end
+
+-- Puts value at this position, and moves the following elements.
+export function {T}.insert(self: {T}, position: int, value: T)
+  if position < 1 or position > #self + 1 then
+    error(`insert: position {position} in an array of {#self} elements`)
+  end
+  self[#self + 1] = value
+  for i = #self, position + 1, -1 do self[i] = self[i - 1] end
+  self[position] = value
+end
+
+-- Removes the element at this position, the last one by default, and gives it.
+export function {T}.remove(self: {T}, position: int?): T
+  local first = position or #self
+  if first < 1 or first > #self then
+    error(`remove: position {first} in an array of {#self} elements`)
+  end
+  local removed = self[first]
+  for i = first, #self - 1 do self[i] = self[i + 1] end
+  self[#self] = nil
+  return removed
+end
+
+-- New array with the elements for which keep gives true.
+export function {T}.filter(self: {T}, keep: (T) -> bool): {T}
+  local kept: {T} = {}
+  for i, element in ipairs(self) do
+    if keep(element) then kept[#kept + 1] = element end
+  end
+  return kept
+end
+
+-- Sorts the array itself. before(a, b) says if a must come before b. Two equal elements
+-- keep their order.
+export function {T}.sort(self: {T}, before: (T, T) -> bool)
+  self:merge_sort(before)
+end
+
+export function {int}.sort(self: {int}, before: ((int, int) -> bool)?)
+  self:merge_sort(before or function(a, b) return a < b end)
+end
+
+export function {float}.sort(self: {float}, before: ((float, float) -> bool)?)
+  self:merge_sort(before or function(a, b) return a < b end)
+end
+
+export function {string}.sort(self: {string}, before: ((string, string) -> bool)?)
+  self:merge_sort(before or function(a, b) return a < b end)
+end
+
+-- Sorted pieces of size 1, then 2, then 4... are merged two by two, from one array to the
+-- other.
+function {T}.merge_sort(self: {T}, before: (T, T) -> bool)
+  local length = #self
+  local source: {T} = {}
+  local target = self
+  for i, element in ipairs(self) do source[i] = element end
+  local size = 1
+  while size < length do
+    for first = 1, length, 2 * size do
+      source:merge(target, first, size, before)
+    end
+    local sorted = target
+    target = source
+    source = sorted
+    size *= 2
+  end
+  if size > 1 and source ~= self then
+    for i, element in ipairs(source) do self[i] = element end
+  end
+end
+
+-- Merges two neighboring pieces of self, each of this size, into the same place of target.
+function {T}.merge(self: {T}, target: {T}, first: int, size: int, before: (T, T) -> bool)
+  local left = first
+  local middle = first + size
+  local right = middle
+  local finish = middle + size
+  if middle > #self + 1 then middle = #self + 1 end
+  if finish > #self + 1 then finish = #self + 1 end
+  for i = first, finish - 1 do
+    if left < middle and (right >= finish or not before(self[right], self[left])) then
+      target[i] = self[left]
+      left += 1
+    else
+      target[i] = self[right]
+      right += 1
+    end
+  end
+end
+
+-- --- Dictionaries ---
+
+-- The keys, in insertion order.
+export function {[K]: T}.keys(self: {[K]: T}): {K}
+  local keys: {K} = {}
+  for key, value in pairs(self) do keys[#keys + 1] = key end
+  return keys
+end
+
+-- --- Input ---
+
 -- Next line of the input, without its line break. nil at the end.
-function read_line(): string?
+export function read_line(): string?
   return azur_rt_read_line()
 end
 
+-- All the lines that remain in the input.
+export function read_lines(): {string}
+  local lines: {string} = {}
+  local line = read_line()
+  while line ~= nil do
+    lines[#lines + 1] = line
+    line = read_line()
+  end
+  return lines
+end
+
 -- What follows the name of the program on the command line.
-function program_args(): {string}
+export function program_args(): {string}
   return azur_rt_program_args()
 end

@@ -1,0 +1,80 @@
+type Player = { name: string, hp: int }
+
+function show(numbers: {int}): string
+  local texts: {string} = {}
+  for i, n in ipairs(numbers) do texts[i] = string(n) end
+  return texts:join(" ")
+end
+
+function check(name: string, ok: bool)
+  if not ok then print(`wrong: {name}`) end
+end
+
+function main()
+  -- sort
+  for length = 0, 40 do
+    local numbers: {int} = {}
+    for i = 1, length do numbers[i] = (i * 7919) % 23 end
+    numbers:sort()
+    for i = 2, length do check("sort", numbers[i - 1] <= numbers[i]) end
+    check("length", #numbers == length)
+  end
+  local down = { 3, 1, 2 }
+  down:sort(function(a, b) return a > b end)
+  print(show(down))
+  local floats = { 2.5, -1.0, 0.5 }
+  floats:sort()
+  print(`{floats[1]} {floats[3]}`)
+  local words = { "pear", "Zoe", "apple", "", "app" }
+  words:sort()
+  print(words:join(","))
+
+  local players: {Player} = {}
+  for i = 1, 6 do players[i] = { name = `p{i}`, hp = i % 3 } end
+  players:sort(function(a, b) return a.hp > b.hp end) -- Equal players keep their order.
+  local names: {string} = {}
+  for i, p in ipairs(players) do names[i] = p.name end
+  print(names:join(" "))
+  local alive = players:filter(function(p) return p.hp > 0 end)
+  print(`{#alive} {alive:contains(players[1])} {alive:contains(players[6])}`)
+
+  -- arrays
+  local numbers = { 10, 20, 30 }
+  numbers:insert(1, 5)
+  numbers:insert(5, 40)
+  numbers:insert(3, 15)
+  print(show(numbers))
+  print(`{numbers:remove(1)} {numbers:remove()} {show(numbers)}`)
+  print(`{numbers:find(15) or 0} {numbers:find(99) or 0} {numbers:contains(30)}`)
+  local w = { "a" .. "b", "c" .. "d" }
+  local gone = w:remove(1)
+  print(gone .. w[1])
+  local grid = { { 1 }, { 2, 3 } }
+  grid:insert(1, { 4, 5, 6 })
+  print(#grid[1])
+  local ok, value, message = pcall(function() return numbers:remove(9) end)
+
+  -- dictionaries
+  local ages: {[string]: int} = {}
+  ages["bob"] = 3
+  ages["al"] = 4
+  local keys = ages:keys()
+  keys:sort()
+  print(keys:join(" "))
+  local by_id: {[int]: Player} = {}
+  by_id[7] = players[1]
+  print(show(by_id:keys()))
+
+  -- strings
+  print("[" .. (" \t a b \r\n"):trim() .. "]" .. ("   "):trim() .. ("x"):trim())
+  print(`{("abc"):contains("bc")} {("abc"):contains("d")} {("abc"):contains("")}`)
+  print(`{("abc"):starts_with("ab")} {("abc"):starts_with("abcd")} {("abc"):starts_with("")}`)
+  print(`{("abc"):ends_with("bc")} {("abc"):ends_with("xabc")} {("abc"):ends_with("")}`)
+  print(("a-b-c"):replace("-", "+") .. ("abc"):replace("", "x") .. ("aaa"):replace("aa", "b"))
+  print(("Héllo z{"):upper() .. ("HÉLLO Z["):lower())
+  print("[" .. ("ab"):rep(3) .. ("ab"):rep(0) .. ("ab"):rep(-1) .. "]")
+  print(("7"):pad_left(3) .. "|" .. ("7"):pad_right(3) .. "|" .. ("7"):pad_left(3, "0") .. ("long"):pad_left(2))
+  print((3.14159):format(2) .. " " .. (2.5):format(0) .. " " .. (-0.001):format(1) .. " " .. (1.0):format(3))
+  print(char(65) .. char(10) .. `{char(200):byte(1) or 0}`)
+  print(`{"a" < "b"} {"a" < "a"} {"a" <= "a"} {"ab" > "a"} {"Z" >= "a"} {"é" > "z"} {"" < "a"}`)
+end

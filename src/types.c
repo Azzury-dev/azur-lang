@@ -13,19 +13,22 @@
 #include <stdlib.h>
 #include <string.h>
 
-const Type type_unknown = {.kind = TYPE_UNKNOWN, .name = "?"};
-const Type type_nothing = {.kind = TYPE_NOTHING, .name = "?"};
-const Type type_int = {.kind = TYPE_INT, .name = "int"};
-const Type type_float = {.kind = TYPE_FLOAT, .name = "float"};
-const Type type_bool = {.kind = TYPE_BOOL, .name = "bool"};
-const Type type_string = {.kind = TYPE_STRING, .name = "string"};
-const Type type_nil = {.kind = TYPE_NIL, .name = "nil"};
+const Type type_unknown = {.is_resolved = true, .kind = TYPE_UNKNOWN, .name = "?"};
+const Type type_nothing = {.is_resolved = true, .kind = TYPE_NOTHING, .name = "?"};
+const Type type_int = {.is_resolved = true, .kind = TYPE_INT, .name = "int"};
+const Type type_float = {.is_resolved = true, .kind = TYPE_FLOAT, .name = "float"};
+const Type type_bool = {.is_resolved = true, .kind = TYPE_BOOL, .name = "bool"};
+const Type type_string = {.is_resolved = true, .kind = TYPE_STRING, .name = "string"};
+const Type type_nil = {.is_resolved = true, .kind = TYPE_NIL, .name = "nil"};
 // element is never modified: the conversion is safe.
 const Type type_optional_string = {
+    .is_resolved = true,
     .kind = TYPE_OPTIONAL, .name = "string?", .element = (Type *)&type_string};
-const Type type_any = {.kind = TYPE_ANY, .name = "any"};
-const Type type_any_table = {.kind = TYPE_DICTIONARY, .name = "any",
-                             .key = (Type *)&type_any, .element = (Type *)&type_any};
+const Type type_any = {.is_resolved = true, .kind = TYPE_ANY, .name = "any"};
+const Type type_any_table = {
+    .is_resolved = true,
+    .kind = TYPE_DICTIONARY, .name = "any", .key = (Type *)&type_any,
+    .element = (Type *)&type_any};
 
 // name must be allocated: the list will free it.
 static Type *new_type(TypeList *list, TypeKind kind, char *name, Token token) {

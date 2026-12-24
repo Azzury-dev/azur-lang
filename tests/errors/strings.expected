@@ -2,8 +2,6 @@ tests/errors/strings.azr:3:19: error E0109: wrong type for operator '..': expect
 tests/errors/strings.azr:4:14: error E0109: wrong type for operator '..': expected string, got float
 tests/errors/strings.azr:5:14: error E0109: wrong type for operator '+': expected int, got string
 tests/errors/strings.azr:5:18: error E0109: wrong type for operator '+': expected int, got string
-tests/errors/strings.azr:6:14: error E0109: wrong type for operator '<': expected int, got string
-tests/errors/strings.azr:6:18: error E0109: wrong type for operator '<': expected int, got string
 tests/errors/strings.azr:7:19: error E0109: wrong type for operator '==': expected string, got int
 tests/errors/strings.azr:8:15: error E0109: wrong type for operator '#': expected string, array or dictionary, got int
 tests/errors/strings.azr:9:15: error E0109: wrong type for operator '-': expected int, got string
@@ -12,6 +10,5 @@ tests/errors/strings.azr:11:7: error E0111: wrong type for variable 's': expecte
 tests/errors/strings.azr:12:16: error E0112: wrong type for an argument of 'string': expected int, float or bool, got string
 tests/errors/strings.azr:13:6: error E0110: wrong type for the condition of 'if': expected bool, got string
 tests/errors/strings.azr:15:6: error E0119: 'not' only applies to 's': write instead not (s == "b") or s ~= "b"
-tests/errors/strings.azr:17:10: error E0109: wrong type for operator 'not': expected bool, got string
-tests/errors/strings.azr:17:14: error E0109: wrong type for operator '<': expected int, got string
+tests/errors/strings.azr:17:6: error E0119: 'not' only applies to 's': write instead not (s < s) or s >= s
 tests/errors/strings.azr:19:9: error E0120: this name is already a function: 'string'

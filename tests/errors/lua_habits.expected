@@ -1,8 +1,7 @@
 tests/errors/lua_habits.azr:1:15: error E0103: unknown type: 'table' (in Azur: {T}, {[string]: T}, or type Name = { field: T })
 tests/errors/lua_habits.azr:1:25: error E0103: unknown type: 'number' (in Azur: int or float)
 tests/errors/lua_habits.azr:1:36: error E0103: unknown type: 'boolean' (in Azur: bool)
-tests/errors/lua_habits.azr:6:5: error E0143: unknown method for this type: 'insert' (in Azur: t[#t + 1] = value)
-tests/errors/lua_habits.azr:7:5: error E0143: unknown method for this type: 'remove' (in Azur: t[#t] = nil)
+tests/errors/lua_habits.azr:6:5: error E0114: wrong number of arguments for 'insert': expected 2, got 1 (in Azur: t[#t + 1] = value, or t:insert(position, value))
 tests/errors/lua_habits.azr:8:17: error E0130: this table needs a type (local t: Name = {...}, local t: {int} = {} or local t: {[string]: int} = {}): '{'
 tests/errors/lua_habits.azr:10:9: error E0102: unknown function: 'tostring' (in Azur: string(x))
 tests/errors/lua_habits.azr:11:13: error E0102: unknown function: 'tonumber' (in Azur: s:to_int() or s:to_float())

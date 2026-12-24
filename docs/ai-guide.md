@@ -57,10 +57,9 @@ end
 - **Numbers**: `int` and `float` never mix. `1` is an `int`, `1.0` a `float`. Convert
   with `float(n)` and `int(x)` (cuts toward zero).
   `/` gives a `float`. `//` and `%` need `int`s and round down:
-  `-7 // 2` is `-4`. No `^`. `string(2.0)` gives `"2.0"`, with no possible format: for
-  2 decimals, compute in hundredths with `int(x * 100.0 + 0.5)`.
-- **Strings**: `` `Bob has {hp} HP` `` writes values in a text. `..` only joins `string`s. No `<`
-  between strings: for alphabetical order, compare the `s:byte(i)`.
+  `-7 // 2` is `-4`. No `^`. `string(2.0)` gives `"2.0"`, `x:format(2)` gives 2 decimals.
+- **Strings**: `` `Bob has {hp} HP` `` writes values in a text. `..` only joins `string`s. `<`
+  compares two strings byte by byte.
   Escapes: `\n \t \r \" \\`, and `\{` in a text with values.
 - **Conditions**: `if`, `while`, `and`, `or`, `not` need `bool`s. Write
   `if x ~= nil then`, not `if x then`. `a and b or c` is not a choice: use `if`.
@@ -96,8 +95,8 @@ end
   understood alone.
 - **Arrays**: from `1` to `#t`. Reading elsewhere stops the program: no `nil`. An empty
   array needs a type: `local t: {int} = {}`. You only add at
-  element `#t + 1`: `t[#t + 1] = v`, and you only remove the last one: `t[#t] = nil`. There is
-  neither `table.insert` nor `table.sort`.
+  element `#t + 1`: `t[#t + 1] = v`, and `t[#t] = nil` removes the last one. In the middle:
+  `t:insert(i, v)`, `t:remove(i)`.
 - **Dictionaries**: `local d: {[string]: int} = {}`, keys `string` or `int`. `d[k]` is an
   `int?`: `local v = d[k]` then `if v ~= nil then`, or `d[k] = (d[k] or 0) + 1`. `d[k] = nil` removes, `#d` counts the keys.
   `d.name` does not exist: write `d["name"]`.
@@ -121,7 +120,8 @@ end
 - **Shortcuts**: `+= -= *= ..=`.
 - **Functions as values**: type `(int, string) -> bool`, `() -> ()` for nothing,
   `((int) -> int)?` for a function or `nil`. Closures and `local function f(n: int): int` work
-  as in Lua. The types are only optional where a function is expected: see below. `print`
+  as in Lua. Where a function is expected, the types are optional: see below. Elsewhere, write
+  those of the parameters. `print`
   itself is not a value. A variable captured and modified is never known as not `nil`: copy it first.
 - **No** `local a, b = 1, 2`.
 - **Errors**: `error("message")` takes a `string`. `f` can be an anonymous function. `pcall` is only written like this:
@@ -163,37 +163,35 @@ end
 | `s:find(text)` | Position or `nil` (`int?`). No patterns |
 | `s:split(" ")` | `{string}`. Two separators in a row give an empty string `""` |
 | `texts:join(",")` | Joins a `{string}`, faster than `..` in a loop |
+| `s:contains(x)`, `s:starts_with(x)`, `s:ends_with(x)` | `bool` |
+| `s:trim()`, `s:upper()`, `s:lower()`, `s:replace(old, new)`, `s:rep(n)` | New `string` |
+| `s:pad_left(8)`, `s:pad_right(8)`, `s:pad_left(2, "0")` | Completed to this length, to align |
+| `x:format(2)` | `float` to `string` with 2 decimals |
+| `t:sort()` | Sorts a `{int}`, `{float}` or `{string}` in place, gives nothing |
+| `t:sort(function(a, b) return a.hp > b.hp end)` | Any array. Equal elements keep their order |
+| `t:find(v)`, `t:contains(v)` | Position (`int?`), `bool` |
+| `t:insert(i, v)`, `t:remove(i)`, `t:remove()` | `remove` gives the removed element, the last one by default |
+| `t:filter(function(p) return p.hp > 0 end)` | New array |
+| `d:keys()` | `{K}`, to sort the keys: `local names = d:keys()` then `names:sort()` |
+| `char(65)` | `"A"`, the opposite of `s:byte(1)` |
 | `s:byte(i)` | Value of the byte, `int?`: `nil` out of bounds |
 | `s:to_int()`, `s:to_float()` | `int?`, `float?`, or `nil`. Spaces and sign allowed. `"1.5"` is not an `int` |
 | `read_line()` | Next line without its line break, `string?`, `nil` at the end |
+| `read_lines()` | All the remaining lines, `{string}` |
 | `program_args()` | Arguments of the program, `{string}` |
 
 ```lua
-function sort(t: {int})
-  for i = 2, #t do
-    local value = t[i]
-    local j = i - 1
-    while j >= 1 and t[j] > value do
-      t[j + 1] = t[j]
-      j -= 1
-    end
-    t[j + 1] = value
-  end
-end
-
 function main()
-  local numbers: {int} = {}
-  local line = read_line()
-  while line ~= nil do
-    local n = line:to_int()
-    if n ~= nil then
-      numbers[#numbers + 1] = n
+  local counts: {[string]: int} = {}
+  for i, line in ipairs(read_lines()) do
+    for j, word in ipairs(line:trim():lower():split(" ")) do
+      counts[word] = (counts[word] or 0) + 1
     end
-    line = read_line()
   end
-  sort(numbers)
-  for i = 1, #numbers do
-    print(numbers[i])
+  local words = counts:keys()
+  words:sort(function(a, b) return (counts[a] or 0) > (counts[b] or 0) end)
+  for i, word in ipairs(words) do
+    print(`{word:pad_right(10)} {counts[word] or 0}`)
   end
 end
 ```

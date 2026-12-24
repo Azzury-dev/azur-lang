@@ -148,13 +148,13 @@ static bool run_command(char **arguments) {
     return WIFEXITED(status) && WEXITSTATUS(status) == 0;
 }
 
-// The prelude's extern functions are in runtime.o, already given to the linker.
+// The library's extern functions are in runtime.o, already given to the linker.
 static size_t count_externs(const Program *program) {
     size_t count = 0;
     for (const Module *module = program->modules; module != NULL; module = module->next) {
         for (const Function *function = module->functions; function != NULL;
              function = function->next) {
-            count += ast_is_extern(function) && !module->is_prelude ? 1 : 0;
+            count += ast_is_extern(function) && !module->is_library ? 1 : 0;
         }
     }
     return count;
@@ -175,7 +175,7 @@ static void add_libraries(const Program *program, char **arguments) {
     for (const Module *module = program->modules; module != NULL; module = module->next) {
         for (const Function *function = module->functions; function != NULL;
              function = function->next) {
-            if (ast_is_extern(function) && !module->is_prelude) {
+            if (ast_is_extern(function) && !module->is_library) {
                 *arguments = library_option(function->library);
                 arguments++;
             }
@@ -187,7 +187,8 @@ static void add_libraries(const Program *program, char **arguments) {
 // which we would otherwise have to look for ourselves to call ld.
 static bool link_program(const Program *program, char *object, char *output) {
     char *runtime = path_beside_compiler("runtime.o");
-    char *start[] = {"cc", object, runtime, "-o", output};
+    // --gc-sections leaves out the functions of the runtime that the program does not use.
+    char *start[] = {"cc", "-Wl,--gc-sections", object, runtime, "-o", output};
     size_t start_count = sizeof(start) / sizeof(start[0]);
     size_t count = start_count + count_externs(program);
     char **arguments = allocate((count + 1) * sizeof(char *)); // The last one stays NULL.

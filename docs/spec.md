@@ -432,14 +432,27 @@ v0.1 extends some of these rules to `float` and `string`: see the next section.
 - **`azur fmt`**: rewrites `x = x + 1` as `x += 1`, unless the place contains a call or the change would lose a comment.
 - **Functions as values**: the type `(int, string) -> bool` takes an `int` and a `string` and gives a `bool`. `() -> ()` takes and gives nothing. `((int) -> int)?` is a function or `nil`. Two functions are equal if they are the same object.
 - **What gives a function**: the name of a function written in Azur, without parentheses (`square`, `player.create`), or an anonymous function `function(n: int): int return n * 2 end`. `print`, the other provided functions and the `extern` functions are not values: write a function around.
-- **Types not written**: where a function is expected, an anonymous function can omit the types of its parameters and of its result: `apply(function(n) return n * 2 end, 5)`. Elsewhere, a parameter without a type is an error, and a function without a result type returns nothing.
+- **Types not written**: where a function is expected, an anonymous function can omit the types of its parameters and of its result: `apply(function(n) return n * 2 end, 5)`. Elsewhere, a parameter without a type is an error, and the first `return` gives the type of the result. After `local function f`, the types are always written.
 - **`local function f(...) ... end`**: a function inside another, which can call itself. It cannot be replaced afterwards.
 - **Captured variables**: an anonymous function uses the variables around it, as in Lua: if one of the two modifies a variable, the other sees it. Each turn of a loop has its own variables.
 - **`nil` and captured variables**: a variable captured and modified somewhere can change at any call. Testing it proves nothing: copy it first, like a field.
 - **Calls**: `f(x)`, `p.on_hit(5)` for a field, `handlers[1](5)`, `make()(5)`. `pcall(f, x)` accepts any function.
+- **Provided without import**: the methods and functions of the table below, all in `runtime/prelude.azr`. An unused function is not put in the executable.
 - **Limits**: a function does not go into an `any`, and is not printed. As for tables, a function stored in a table that it captures is never freed: capture a `weak` field instead, or set the field to `nil`. A file `local` can hold a function, but none can run while the file `local`s are computed.
+- **Order of strings**: `<`, `<=`, `>` and `>=` compare two strings byte by byte. Uppercase letters without accents therefore come before lowercase ones, and accented letters after.
 - **Escape added**: `\r`.
 - **Keyword added**: `continue`.
+
+| For | Provided |
+| --- | --- |
+| Any array | `t:sort(before)`, `t:find(v)`, `t:contains(v)`, `t:insert(i, v)`, `t:remove(i?)`, `t:filter(keep)` |
+| `{int}`, `{float}`, `{string}` | `t:sort()`, from the smallest to the largest |
+| Any dictionary | `d:keys()`, in insertion order |
+| `string` | `s:contains(x)`, `s:starts_with(x)`, `s:ends_with(x)`, `s:trim()`, `s:replace(old, new)`, `s:upper()`, `s:lower()`, `s:rep(n)`, `s:pad_left(length, fill?)`, `s:pad_right(length, fill?)` |
+| `float` | `x:format(decimals)` |
+| Others | `char(byte)`, `read_lines()` |
+
+`sort` changes the array itself, and two equal elements keep their order. `find` and `contains` compare like `==`: two tables are equal if they are the same one. `insert` and `remove` stop the program outside of the array (error E0211). A program cannot give a method of this table to an array or a dictionary.
 
 ### Comparative test at v0.2
 

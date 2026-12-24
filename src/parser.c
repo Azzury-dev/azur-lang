@@ -20,9 +20,11 @@ typedef struct {
     Token current;  // Next token to consume.
     int depth; // Number of blocks and expressions being read.
     int tallest; // Height of the tallest expression of the function being read.
+    Type *element; // For parser_parse_instance: what T and K designate. Otherwise NULL.
+    Type *key;
     bool has_lambda; // An anonymous function was read in the function being read.
     TypeList *types; // Receives all the types created.
-    Module *module;  // File being read.
+    const Module *module; // File being read.
     const Lexer *after_text; // While reading a value of a text: where the text ends.
 } Parser;
 
@@ -273,6 +275,25 @@ static Type *parse_function_type(Parser *parser) {
     return function;
 }
 
+static bool is_letter(Token token, char letter) {
+    return token.length == 1 && token.start[0] == letter;
+}
+
+// Type designated by a name, already consumed.
+static Type *parse_named_type(Parser *parser, Token name) {
+    if (is_module_access(parser, name)) {
+        advance(parser);
+        return types_new_imported(parser->types, name, expect_name(parser));
+    }
+    if (parser->element != NULL && is_letter(name, 'T')) {
+        return parser->element;
+    }
+    if (parser->key != NULL && is_letter(name, 'K')) {
+        return parser->key;
+    }
+    return types_new_named(parser->types, name);
+}
+
 // type = ([NAME "."] NAME | table type | function type) ["?"]
 static Type *parse_type(Parser *parser) {
     Token token = parser->current;
@@ -287,12 +308,7 @@ static Type *parse_type(Parser *parser) {
         if (!match(parser, TOKEN_IDENTIFIER)) {
             report_syntax_error(parser, DIAG_EXPECTED_TYPE);
         }
-        if (is_module_access(parser, token)) {
-            advance(parser);
-            type = types_new_imported(parser->types, token, expect_name(parser));
-        } else {
-            type = types_new_named(parser->types, token);
-        }
+        type = parse_named_type(parser, token);
         // int[] and array<int> come from other languages.
         if (check(parser, TOKEN_LEFT_BRACKET) || check(parser, TOKEN_LESS)) {
             report_syntax_error(parser, DIAG_WRONG_ARRAY_TYPE);
@@ -1059,6 +1075,12 @@ static Contract *parse_contracts(Parser *parser) {
     return first;
 }
 
+// {T} or {[K]: T}, in a file provided by Azur.
+static bool is_generic_receiver(const Parser *parser, const Type *receiver) {
+    return parser->module->is_library && receiver != NULL && receiver->element != NULL &&
+           receiver->element->kind == TYPE_NAMED && is_letter(receiver->element->token, 'T');
+}
+
 // function = "function" [type "."] NAME signature contracts block "end"
 static Function *parse_function(Parser *parser) {
     Token opener = parser->current;
@@ -1070,6 +1092,8 @@ static Function *parse_function(Parser *parser) {
     }
     Function *function = ast_new_function(expect_new_name(parser));
     function->receiver = receiver;
+    function->is_generic = is_generic_receiver(parser, receiver);
+    function->start = opener;
     parser->has_lambda = false;
     parse_signature(parser, function, false);
     function->contracts = parse_contracts(parser);
@@ -1118,6 +1142,25 @@ static Import *parse_import(Parser *parser) {
 
 // module = {import} {["export"] function | ["export"] extern function
 //          | ["export"] type declaration | local}
+Function *parser_parse_instance(Diagnostics *diagnostics, const Function *generic,
+                                Type *element, Type *key, TypeList *types) {
+    const Module *module = generic->module;
+    size_t offset = (size_t)(generic->start.start - module->source);
+    Parser parser = {.diagnostics = diagnostics,
+                     .lexer = lexer_create(generic->start.start, module->length - offset),
+                     .types = types,
+                     .module = generic->module,
+                     .element = element,
+                     .key = key};
+    parser.lexer.line = generic->start.line;
+    parser.lexer.column = generic->start.column;
+    parser.current = next_valid_token(&parser);
+    Function *instance = parse_function(&parser);
+    instance->module = generic->module;
+    instance->is_exported = generic->is_exported;
+    return instance;
+}
+
 bool parser_parse(Diagnostics *diagnostics, Module *module, TypeList *types) {
     Parser parser = {.diagnostics = diagnostics,
                      .lexer = lexer_create(module->source, module->length),

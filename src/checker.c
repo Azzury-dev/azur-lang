@@ -13,6 +13,7 @@
 #include "checker.h"
 
 #include "memory.h"
+#include "parser.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -154,7 +155,7 @@ static bool is_visible(const Checker *checker, const Function *function) {
         return true;
     }
     if (function->module->is_prelude) {
-        return !ast_is_extern(function);
+        return function->is_exported;
     }
     if (function->receiver == NULL || !function->is_exported) {
         return false;
@@ -169,12 +170,14 @@ static bool is_visible(const Checker *checker, const Function *function) {
 
 // To walk through all the functions visible from the current file. previous is
 // the last one found, or NULL to start. Returns NULL at the end.
-static Function *next_function(const Checker *checker, const Function *previous) {
+// is_generic chooses between the ordinary functions and the generic methods.
+static Function *next_visible(const Checker *checker, const Function *previous,
+                              bool is_generic) {
     const Module *module = previous != NULL ? previous->module : checker->modules;
     Function *function = previous != NULL ? previous->next : module->functions;
     while (true) {
         for (; function != NULL; function = function->next) {
-            if (is_visible(checker, function)) {
+            if (function->is_generic == is_generic && is_visible(checker, function)) {
                 return function;
             }
         }
@@ -186,11 +189,27 @@ static Function *next_function(const Checker *checker, const Function *previous)
     }
 }
 
+static Function *next_function(const Checker *checker, const Function *previous) {
+    return next_visible(checker, previous, false);
+}
+
 static Function *find_function(const Checker *checker, Token name) {
     for (Function *function = next_function(checker, NULL); function != NULL;
          function = next_function(checker, function)) {
         if (function->receiver == NULL && same_name(function->name, name)) {
             return function;
+        }
+    }
+    return NULL;
+}
+
+// Method of the library written for all the arrays or all the dictionaries, or NULL.
+static Function *find_generic_method(const Checker *checker, const Type *receiver,
+                                     Token name) {
+    for (Function *method = next_visible(checker, NULL, true); method != NULL;
+         method = next_visible(checker, method, true)) {
+        if (method->receiver->kind == receiver->kind && same_name(method->name, name)) {
+            return method;
         }
     }
     return NULL;
@@ -542,6 +561,10 @@ static const Type *resolve_function(Checker *checker, Type *type) {
 
 // Replaces a type written in the source with what it designates. Returns that type.
 static const Type *resolve_type(Checker *checker, Type *type) {
+    if (type->is_resolved) {
+        return type;
+    }
+    type->is_resolved = true;
     if (type->kind == TYPE_FUNCTION) {
         type->kind = resolve_function(checker, type)->kind;
         return type;
@@ -947,7 +970,8 @@ static void report_unknown_method(Checker *checker, Token name, const Type *rece
         return;
     }
     if (receiver->kind == TYPE_OPTIONAL &&
-        find_method(checker, receiver->element, name) != NULL) {
+        (find_method(checker, receiver->element, name) != NULL ||
+         find_generic_method(checker, receiver->element, name) != NULL)) {
         diagnostic_report_type(error_at(checker, name), DIAG_WRONG_RECEIVER,
                                token_text(name), receiver->element->name, receiver->name);
         return;
@@ -963,14 +987,56 @@ static void report_unknown_method(Checker *checker, Token name, const Type *rece
             consider_name(&suggestion, function->name);
         }
     }
+    for (const Function *generic = next_visible(checker, NULL, true); generic != NULL;
+         generic = next_visible(checker, generic, true)) {
+        if (generic->receiver->kind == receiver->kind) {
+            consider_name(&suggestion, generic->name);
+        }
+    }
     diagnostic_report_unknown(error_at(checker, name), DIAG_UNKNOWN_METHOD,
                               token_text(name), token_text(suggestion.best));
+}
+
+static void check_signature(Checker *checker, Function *function);
+static void check_body(Checker *checker, Function *function);
+
+// The method generic for this receiver: {int} for {T}, for example. It then stays in the
+// module, where find_method finds it for the next calls.
+static Function *create_instance(Checker *checker, Function *generic, const Type *receiver) {
+    Function *instance = parser_parse_instance(checker->diagnostics, generic,
+                                               receiver->element, receiver->key,
+                                               checker->types);
+    instance->next = generic->next;
+    generic->next = instance;
+
+    Checker outer = *checker;
+    checker->module = generic->module;
+    checker->diagnostics->file = generic->module->file;
+    checker->variables = NULL;
+    checker->in_global = false;
+    checker->loop_depth = 0;
+    checker->function = instance;
+    check_signature(checker, instance);
+    check_body(checker, instance);
+    outer.has_pcall = checker->has_pcall;
+    *checker = outer;
+    checker->diagnostics->file = checker->module->file;
+    return instance;
+}
+
+static Function *find_or_create_method(Checker *checker, const Type *receiver, Token name) {
+    Function *method = find_method(checker, receiver, name);
+    if (method != NULL) {
+        return method;
+    }
+    Function *generic = find_generic_method(checker, receiver, name);
+    return generic != NULL ? create_instance(checker, generic, receiver) : NULL;
 }
 
 // Like check_call, but the function also depends on the type before the colon.
 static const Type *check_method_call(Checker *checker, Expression *call) {
     const Type *receiver = check_value(checker, call->arguments);
-    Function *method = find_method(checker, receiver, call->token);
+    Function *method = find_or_create_method(checker, receiver, call->token);
     // Parameter 0, self, matches what is before the colon.
     check_argument_values(checker, call->arguments->next,
                           method != NULL ? method->type : NULL, 1);
@@ -1491,7 +1557,8 @@ static const Type *binary_result(Checker *checker, const Expression *binary) {
     case TOKEN_LESS_EQUAL:
     case TOKEN_GREATER:
     case TOKEN_GREATER_EQUAL:
-        return expect_operands(checker, binary, number, &type_bool);
+        return expect_operands(checker, binary, left == TYPE_STRING ? &type_string : number,
+                               &type_bool);
     case TOKEN_DOT_DOT:
         return expect_operands(checker, binary, &type_string, &type_string);
     case TOKEN_AND:
@@ -1529,7 +1596,7 @@ static const Type *check_comparison_after_not(Checker *checker, Expression *bina
     TokenKind comparison = binary->token.kind;
     bool is_equality = comparison == TOKEN_EQUAL_EQUAL || comparison == TOKEN_NOT_EQUAL;
     bool comparable = left_type->kind == TYPE_INT || left_type->kind == TYPE_FLOAT ||
-                      (left_type->kind == TYPE_STRING && is_equality);
+                      left_type->kind == TYPE_STRING;
     bool compares_any = is_equality && left_type->kind == TYPE_ANY;
     bool tests_nil = is_equality && left_type->kind == TYPE_OPTIONAL &&
                      right_type->kind == TYPE_NIL;
@@ -1683,10 +1750,11 @@ static void complete_signature(Checker *checker, Function *lambda, const Type *w
         lambda->return_type = wanted->element;
     } else if (is_faulty) {
         lambda->return_type = (Type *)&type_unknown;
+    } else {
+        // A local function can call itself: its type must be known before its body.
+        lambda->guesses_result = !ast_has_local_name(lambda);
     }
 }
-
-static void check_body(Checker *checker, Function *function);
 
 // The body is checked where it is written: it sees the variables around it. A local function
 // also sees itself. It is not a capture: a function that holds itself would never be freed.
@@ -1720,6 +1788,7 @@ static const Type *check_lambda(Checker *checker, const Expression *expression,
                        expected != NULL && expected->kind == TYPE_UNKNOWN);
     lambda->type = function_type(checker, lambda);
     check_lambda_body(checker, lambda);
+    lambda->type = function_type(checker, lambda); // Its result may have been guessed.
     return lambda->type;
 }
 
@@ -2086,11 +2155,26 @@ static void check_continue(Checker *checker, const Statement *statement) {
     }
 }
 
+// Type of the result of an anonymous function, from its first return. NULL if it gives no
+// value, or if the value does not say its type: return nil.
+static Type *guess_result(Checker *checker, const Statement *statement) {
+    if (statement->value == NULL) {
+        return NULL;
+    }
+    const Type *type = check_value(checker, statement->value);
+    return type->kind != TYPE_NIL ? (Type *)type : NULL;
+}
+
 static void check_return(Checker *checker, Statement *statement) {
-    const Function *function = checker->function;
+    Function *function = checker->function;
+    bool is_checked = function->guesses_result;
+    if (function->guesses_result) {
+        function->guesses_result = false;
+        function->return_type = guess_result(checker, statement);
+    }
     SourceText function_name = token_text(function->name);
 
-    if (statement->value != NULL) {
+    if (statement->value != NULL && !is_checked) {
         check_value_as(checker, statement->value, function->return_type);
     }
     if (function->return_type != NULL && statement->value == NULL) {
@@ -2222,7 +2306,9 @@ static void check_method_name(Checker *checker, const Function *method) {
         diagnostic_report_source(error_at(checker, receiver->token),
                                  DIAG_OPTIONAL_RECEIVER, type_text(receiver));
     }
-    if (first->module != method->module) {
+    bool hides_generic = !method->module->is_library &&
+                         find_generic_method(checker, receiver, method->name) != NULL;
+    if (first->module != method->module || hides_generic) {
         diagnostic_report_source(error_at(checker, method->name), DIAG_PROVIDED_METHOD,
                                  token_text(method->name));
     } else if (first != method) {
@@ -2362,8 +2448,8 @@ static void check_signature(Checker *checker, Function *function) {
     if (function->receiver != NULL) {
         check_self(checker, function);
     }
-    // The prelude calls the runtime: it is allowed every type.
-    if (ast_is_extern(function) && !checker->module->is_prelude) {
+    // The library calls the runtime: it is allowed every type.
+    if (ast_is_extern(function) && !checker->module->is_library) {
         check_extern(checker, function);
     }
 }
@@ -2445,6 +2531,7 @@ static void check_contracts(Checker *checker, Function *function) {
 
 // Second pass.
 static void check_body(Checker *checker, Function *function) {
+    function->is_checked = true;
     // The parameters are in the same block as the body: a local cannot
     // therefore reuse their name.
     enter_block(checker);
@@ -2503,7 +2590,9 @@ static void check_declarations(Checker *checker, const Module *module) {
     }
     for (Function *function = module->functions; function != NULL;
          function = function->next) {
-        check_signature(checker, function);
+        if (!function->is_generic) {
+            check_signature(checker, function);
+        }
     }
 }
 
@@ -2527,7 +2616,8 @@ static void check_bodies(Checker *checker, const Module *module) {
     for (Function *function = module->functions; function != NULL;
          function = function->next) {
         checker->function = function;
-        if (!ast_is_extern(function)) {
+        // An instance of a generic method was checked when it was created.
+        if (!ast_is_extern(function) && !function->is_generic && !function->is_checked) {
             check_body(checker, function);
         }
     }

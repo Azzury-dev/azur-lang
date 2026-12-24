@@ -57,6 +57,7 @@ struct Structure {
 
 struct Type {
     TypeKind kind;
+    bool is_resolved; // [checker] What its names designate is known.
     const char *name; // As written in Azur, for messages.
     Token token;      // Where it is written, for error positions.
     Token module;     // For player.Player: player. Otherwise length 0.

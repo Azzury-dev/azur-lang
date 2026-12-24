@@ -117,6 +117,7 @@ String *azur_rt_string_from_float(double value);
 String *azur_rt_string_from_bool(bool value);
 int64_t azur_rt_string_length(const String *string);
 bool azur_rt_string_equal(const String *left, const String *right);
+int64_t azur_rt_string_compare(const String *left, const String *right);
 String *azur_rt_concatenate(const String **parts, int64_t count);
 
 void azur_rt_print_string(const String *string);
@@ -175,6 +176,10 @@ int64_t azur_rt_find(const String *text, const String *searched, int64_t start);
 Array *azur_rt_split(const String *text, const String *separator);
 String *azur_rt_join(const Array *texts, const String *separator);
 int64_t azur_rt_byte(const String *text, int64_t index);
+String *azur_rt_upper(const String *text);
+String *azur_rt_lower(const String *text);
+String *azur_rt_char(int64_t byte);
+String *azur_rt_format(double value, int64_t decimals);
 bool azur_rt_is_int(const String *text);
 int64_t azur_rt_to_int(const String *text);
 bool azur_rt_is_float(const String *text);
@@ -942,6 +947,14 @@ bool azur_rt_string_equal(const String *left, const String *right) {
            memcmp(left->bytes, right->bytes, (size_t)left->length) == 0;
 }
 
+// Byte by byte, like strcmp: negative if left comes first. For UTF-8, it is the order of the
+// characters.
+int64_t azur_rt_string_compare(const String *left, const String *right) {
+    int64_t shortest = left->length < right->length ? left->length : right->length;
+    int order = memcmp(left->bytes, right->bytes, (size_t)shortest);
+    return order != 0 ? order : left->length - right->length;
+}
+
 String *azur_rt_concatenate(const String **parts, int64_t count) {
     int64_t length = 0;
     for (int64_t i = 0; i < count; i++) {
@@ -997,6 +1010,38 @@ int64_t azur_rt_byte(const String *text, int64_t index) {
         return -1;
     }
     return (unsigned char)text->bytes[index - 1];
+}
+
+// Adds difference to each byte between first and last: from 'a' to 'A', for example.
+static String *shift_bytes(const String *text, char first, char last, int difference) {
+    String *result = copy_bytes(text->bytes, (size_t)text->length);
+    for (int64_t i = 0; i < result->length; i++) {
+        char byte = result->bytes[i];
+        if (byte >= first && byte <= last) {
+            result->bytes[i] = (char)(byte + difference);
+        }
+    }
+    return result;
+}
+
+String *azur_rt_upper(const String *text) {
+    return shift_bytes(text, 'a', 'z', 'A' - 'a');
+}
+
+String *azur_rt_lower(const String *text) {
+    return shift_bytes(text, 'A', 'Z', 'a' - 'A');
+}
+
+String *azur_rt_char(int64_t byte) {
+    char text = (char)byte;
+    return copy_bytes(&text, 1);
+}
+
+String *azur_rt_format(double value, int64_t decimals) {
+    // The largest float has 309 digits, and prelude.azr allows 100 decimals.
+    char text[512];
+    snprintf(text, sizeof(text), "%.*f", (int)decimals, value);
+    return copy_text(text);
 }
 
 // Adds a string at the end of an array of string, which then owns it.

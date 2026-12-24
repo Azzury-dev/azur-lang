@@ -1,5 +1,4 @@
 tests/errors/functions.azr:3:15: error E0150: a local at the top of a file can neither call a function of this file nor give one to a call: 'apply'
-tests/errors/functions.azr:4:25: error E0116: value returned by a function without a return type: 'function'
 tests/errors/functions.azr:9:13: error E0176: only a function written in Azur is a value, write function(x: T) ... end around: 'sqrt'
 tests/errors/functions.azr:10:13: error E0176: only a function written in Azur is a value, write function(x: T) ... end around: 'print'
 tests/errors/functions.azr:11:27: error E0111: wrong type for variable 'h': expected (int) -> int, got (string) -> int

@@ -177,6 +177,7 @@ static bool load_file(Diagnostics *diagnostics, Program *program, const char *pa
         return false;
     }
     module->is_prelude = is_prelude;
+    module->is_library = is_prelude;
     return parse_module(diagnostics, program, module);
 }
 

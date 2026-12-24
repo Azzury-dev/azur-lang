@@ -183,10 +183,9 @@ static const LuaHint lua_hints[] = {
     {"ipairs", "for i, value in ipairs(t) do"},
     {"list", "{T}"},
     {"array", "{T}"},
-    {"insert", "t[#t + 1] = value"},
-    {"table.insert", "t[#t + 1] = value"},
-    {"remove", "t[#t] = nil"},
-    {"table.remove", "t[#t] = nil"},
+    {"table.remove", "t[#t] = nil, or t:remove(position)"},
+    {"table.sort", "t:sort() or t:sort(function(a, b) return a < b end)"},
+    {"table.insert", "t[#t + 1] = value, or t:insert(position, value)"},
     {"table.concat", "strings:join(separator)"},
     {"concat", "strings:join(separator)"},
     {"len", "#s"},
@@ -195,6 +194,17 @@ static const LuaHint lua_hints[] = {
     {"string.find", "s:find(text)"},
     {"string.byte", "s:byte(i)"},
     {"string.split", "s:split(separator)"},
+    {"string.upper", "s:upper()"},
+    {"string.lower", "s:lower()"},
+    {"string.rep", "s:rep(count)"},
+    {"string.char", "char(byte)"},
+    {"string.gsub", "s:replace(old, new)"},
+    {"gsub", "s:replace(old, new)"},
+    {"strip", "s:trim()"},
+    {"string.format", "`{a} {b:format(2)}`, with s:pad_left(length) to align"},
+    {"push", "t[#t + 1] = value"},
+    {"append", "t[#t + 1] = value"},
+    {"pop", "t:remove()"},
     {"split", "s:split(separator)"},
     {"math.floor", "int(x), which cuts towards zero, or a // b"},
     {"math.sqrt", "extern \"m\" function sqrt(x: float): float"},
@@ -203,15 +213,25 @@ static const LuaHint lua_hints[] = {
     {"os.exit", "return in main, or error(message)"},
 };
 
+// The methods whose name exists in Lua with other arguments.
+static const LuaHint argument_hints[] = {
+    {"insert", "t[#t + 1] = value, or t:insert(position, value)"},
+    {"sort", "t:sort(function(a, b) return a.field < b.field end)"},
+};
+
 // NULL if this name is not known.
-static const char *find_lua_hint(SourceText name) {
-    for (size_t i = 0; i < sizeof(lua_hints) / sizeof(lua_hints[0]); i++) {
-        if (strlen(lua_hints[i].name) == name.length &&
-            memcmp(lua_hints[i].name, name.start, name.length) == 0) {
-            return lua_hints[i].azur;
+static const char *find_hint(const LuaHint *hints, size_t count, SourceText name) {
+    for (size_t i = 0; i < count; i++) {
+        if (strlen(hints[i].name) == name.length &&
+            memcmp(hints[i].name, name.start, name.length) == 0) {
+            return hints[i].azur;
         }
     }
     return NULL;
+}
+
+static const char *find_lua_hint(SourceText name) {
+    return find_hint(lua_hints, sizeof(lua_hints) / sizeof(lua_hints[0]), name);
 }
 
 // --- JSON ---
@@ -463,6 +483,11 @@ void diagnostic_report_argument_count(SourcePosition position, SourceText functi
         fprintf(report.stream, ": expected %d to %d, got %d", minimum, maximum, actual);
     } else {
         fprintf(report.stream, ": expected %d, got %d", maximum, actual);
+    }
+    const char *hint =
+        find_hint(argument_hints, sizeof(argument_hints) / sizeof(argument_hints[0]), function);
+    if (hint != NULL) {
+        fprintf(report.stream, " (in Azur: %s)", hint);
     }
     finish_report(&report, (SourceText){0});
 }
