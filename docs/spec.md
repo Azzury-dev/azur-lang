@@ -271,9 +271,13 @@ Chaque version doit compiler de vrais programmes avant de passer à la suivante.
 3. **v0.2** : structs, tableaux, méthodes, comptage de références, libs C, `T?`.
 4. **v0.3** : `error`, `pcall`, contrats, modules.
 5. **v0.4** : dictionnaires, `any`, `weak`, `azur fmt`.
-6. **v0.5** : Windows.
-7. **v1** : coroutines et bot Discord de démonstration.
-8. **Ensuite** : transpileur Luau pour Roblox, puis compilateur réécrit en Azur, capable de se compiler lui-même.
+6. **v0.5** : projet en anglais, fonctions comme valeurs, fonctions anonymes avec capture, bibliothèque standard, `+= -= *= ..=`, textes avec valeurs `` `Bob has {hp} HP` ``.
+7. **v0.6** : packages : `azur init`, `add`, `remove`, `install`, `update`, fichier de projet et fichier de verrouillage.
+8. **v0.7** : pointeurs opaques et fonctions Azur passées au C, coroutines, `std/http` et `std/websocket`.
+9. **v0.8** : `make install`, README, extension VS Code, tests automatiques sur GitHub.
+10. **v1.0-rc1** : package Discord et bot de démonstration, second test avec une IA, relecture complète, liste de ce qui sera figé.
+11. **v1** : après l’essai réel de Robin.
+12. **Ensuite** : Windows, transpileur Luau pour Roblox, puis compilateur réécrit en Azur, capable de se compiler lui-même.
 
 ### Détails de la v0
 

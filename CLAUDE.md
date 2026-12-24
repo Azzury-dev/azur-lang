@@ -1,60 +1,70 @@
 # Azur
-Langage compilé, syntaxe style Lua, fichiers .azr.
-Compilateur en C (C17) avec LLVM, Linux d'abord.
-La référence est docs/spec.md. Si le code et la spec divergent, signale-le.
+Compiled language, Lua-style syntax, .azr files.
+Compiler written in C (C17) with LLVM, Linux first.
+docs/spec.md is the reference. If the code and the spec disagree, say so.
 
-## Rôle
-Claude écrit tout le code. Robin le relit et doit pouvoir le maintenir
-et le modifier seul. En cas de doute, choisis la solution la plus simple
-à comprendre, pas la plus maligne.
+## Role
+Claude writes all the code. Robin reviews it and must be able to maintain and
+change it alone. When in doubt, choose the solution that is easiest to
+understand, not the cleverest one.
 
-## Code lisible
-- Un fichier = une étape. Dans src/ :
-  - main.c : ligne de commande, enchaîne les étapes, lance le linker.
-  - memory.c : réservation de mémoire du compilateur.
-  - lexer.c : texte → jetons.
-  - ast.c : nœuds de l'arbre, création, affichage et libération.
-  - types.c : création, comparaison et libération des types.
-  - parser.c : jetons → arbre.
-  - modules.c : charge le fichier du programme et ceux qu'il importe.
-  - checker.c : noms et types.
-  - codegen.c : arbre → fichier objet.
-  - format.c : azur fmt, remet un source en forme.
-  - diagnostic.c : tous les messages d'erreur, en français.
-- runtime/prelude.azr : fonctions fournies par Azur, écrites en Azur.
-- runtime/runtime.c : lié à chaque programme Azur (print, erreurs à l'exécution).
-- Makefile : build, tests, Valgrind.
-- examples/ : programmes à essayer. benchmarks/ : test comparatif et ses mesures.
-- Fonctions courtes (vise 40 lignes max), une seule tâche chacune.
-- Noms explicites en anglais, commentaires en français.
-- Les commentaires expliquent le pourquoi, pas ce que la ligne fait déjà.
-- En haut de chaque fichier : son rôle, ce qu'il reçoit, ce qu'il produit.
-- Pas de macros complexes, pas de variables globales modifiables.
-- Pas de dépendance autre que LLVM et la libc.
-- Tout appel à LLVM reste dans src/codegen.c.
+## Language
+- Everything in the repository is in English: code, comments, error messages,
+  docs, tests, examples, commit messages.
+- Answer Robin in French, briefly and directly.
 
-## Méthode
-- Travail en autonomie jusqu'à la fin de la v0.4, sans attendre d'accord entre
-  les étapes : v0.2.1 (textes, clavier, local de fichier, récursion infinie), test
-  avec une IA et docs/guide-ia.md, vitesse, v0.3 (error, pcall, contrats, modules),
-  v0.4 (dictionnaires, any, weak, azur fmt).
-- Un commit par fonctionnalité. make test et make asan verts avant chaque
-  commit, make valgrind avant chaque tag.
-- Aucune mention de Claude ni de Co-Authored-By dans les commits et les pull requests.
-  Robin est le seul auteur.
-- Tags locaux v0.2.1, v0.3 et v0.4, après relecture par un sous-agent (bugs,
-  fuites, code trop compliqué). Pas de push, pas de sudo.
-- Avant chaque tag, relance benchmarks/mesurer.py et signale les ralentissements.
-- Ne jamais affaiblir ni supprimer un test pour le faire passer.
-- Point flou : la solution la plus simple, proche de Lua et compatible avec un
-  futur transpileur Luau. La noter dans docs/decisions.md avec sa raison.
-- Tenir docs/progress.md à jour : une nouvelle session doit pouvoir reprendre.
-- S'arrêter seulement si un choix contredit la spec, si un bug résiste à trois
-  approches, ou s'il faut installer un paquet.
-- Aucune fuite dans les programmes compilés, même avec return ou break au milieu
-  d'une boucle.
-- Compile avec -Wall -Wextra -Werror. Zéro leak dans notre code sous Valgrind.
-- Un changement met à jour le compilateur, un test et la spec.
-- Tiens à jour docs/architecture.md : le trajet d'un programme dans le
-  compilateur, et "comment ajouter un mot-clé, un opérateur, un type".
-- Réponds en français, de façon courte et directe.
+## Readable code
+- One file = one step. In src/:
+  - main.c: command line, chains the steps, runs the linker.
+  - memory.c: memory allocation for the compiler.
+  - lexer.c: text → tokens.
+  - ast.c: tree nodes, creation, printing and freeing.
+  - types.c: creation, comparison and freeing of types.
+  - parser.c: tokens → tree.
+  - modules.c: loads the program file and the files it imports.
+  - checker.c: names and types.
+  - codegen.c: tree → object file.
+  - format.c: azur fmt, tidies up a source file.
+  - diagnostic.c: every error message.
+- runtime/prelude.azr: functions provided by Azur, written in Azur.
+- runtime/runtime.c: linked into every Azur program (print, runtime errors).
+- Makefile: build, tests, Valgrind.
+- examples/: programs to try. benchmarks/: comparison programs and their results.
+- Short functions (aim for 40 lines at most), one job each.
+- Explicit names.
+- Comments explain why, not what the line already says.
+- At the top of each file: its role, what it receives, what it produces.
+- No complex macros, no mutable global variables.
+- No dependency other than LLVM and libc. std/http and std/websocket may use
+  libcurl, linked only into the programs that import them.
+- Every LLVM call stays in src/codegen.c.
+
+## Method
+- Work autonomously up to v1.0-rc1, without waiting for approval between steps:
+  v0.5 (English, functions as values, standard library, shorthands),
+  v0.6 (packages), v0.7 (network, coroutines), v0.8 (install, README, VS Code,
+  CI), v1.0-rc1 (discord package, AI test, full review). The detailed list is in
+  the roadmap of docs/spec.md. Windows, the Luau transpiler and the compiler in
+  Azur come after v1.
+- One commit per feature. make test and make asan green before each commit,
+  make valgrind before each tag.
+- No mention of Claude or Co-Authored-By in commits and pull requests. Robin is
+  the only author.
+- Before each tag: review by a subagent (bugs, leaks, overcomplicated code),
+  then fixes. Then a 10-line summary in docs/progress.md.
+- Push to https://github.com/Azzury-dev/azur-lang.git only, after each feature
+  if the tests are green, and push the tags too. Never force-push. No sudo.
+- Before each tag, run benchmarks/measure.py again. Report any slowdown above
+  5 %.
+- Never weaken or remove a test to make it pass.
+- Unclear point: the simplest solution, close to Lua and compatible with a
+  future Luau transpiler. Write it in docs/decisions.md with its reason.
+- Keep docs/progress.md up to date: a new session must be able to resume.
+- Stop only if a choice contradicts the spec, or if a bug resists three
+  approaches. If a system package is missing, note it and move on.
+- No leak in compiled programs, even with return or break in the middle of a
+  loop.
+- Compile with -Wall -Wextra -Werror. Zero leaks in our code under Valgrind.
+- A change updates the compiler, a test and the spec.
+- Keep docs/architecture.md up to date: the path of a program through the
+  compiler, and "how to add a keyword, an operator, a type".
