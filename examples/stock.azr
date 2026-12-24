@@ -1,0 +1,45 @@
+-- Un petit magasin : structs, tableaux, méthodes et recherche qui peut échouer.
+type Article = { nom: string, prix: float, quantite: int }
+type Stock = { articles: {Article} }
+
+function Stock.ajouter(self: Stock, nom: string, prix: float, quantite: int)
+  local existant = self:chercher(nom)
+  if existant ~= nil then
+    existant.quantite = existant.quantite + quantite
+    return
+  end
+  self.articles[#self.articles + 1] = { nom = nom, prix = prix, quantite = quantite }
+end
+
+function Stock.chercher(self: Stock, nom: string): Article?
+  for i = 1, #self.articles do
+    if self.articles[i].nom == nom then
+      return self.articles[i]
+    end
+  end
+  return nil
+end
+
+function Stock.valeur(self: Stock): float
+  local total = 0.0
+  for i = 1, #self.articles do
+    total = total + self.articles[i].prix * float(self.articles[i].quantite)
+  end
+  return total
+end
+
+function main()
+  local stock: Stock = { articles = {} }
+  stock:ajouter("pomme", 0.5, 40)
+  stock:ajouter("pain", 1.25, 10)
+  stock:ajouter("pomme", 0.5, 10)
+
+  local pomme = stock:chercher("pomme")
+  if pomme ~= nil then
+    print(pomme.nom .. " : " .. string(pomme.quantite))
+  end
+  if stock:chercher("poire") == nil then
+    print("pas de poire")
+  end
+  print("valeur totale : " .. string(stock:valeur()))
+end

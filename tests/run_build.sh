@@ -102,6 +102,11 @@ true
 "$compiler" build "$directory/source/extern.azr" 2>/dev/null
 expect "bibliothèque C absente" $? 1
 
+# Les exemples et les programmes comparatifs doivent rester valables.
+for source in examples/*.azr benchmarks/*.azr; do
+    expect "check $source" "$("$compiler" check "$source" 2>&1; echo $?)" 0
+done
+
 # Une sortie impossible à écrire est un échec, pas un succès.
 write_program "$directory/source/full.azr" 42
 for arguments in "check $directory/source/full.azr --json" "--tree $directory/source/full.azr"; do

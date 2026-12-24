@@ -7,13 +7,23 @@ ce fichier. `git log` donne le détail de ce qui est fini.
 
 - v0 (tag `v0`).
 - v0.1 (tag `v0.1`) : erreurs en JSON, `for` et `break`, `float`, `string`.
-- v0.2 : structs, `T?`, tableaux, méthodes, `extern`.
+- v0.2 (tag `v0.2`) : structs, `T?`, tableaux, méthodes, `extern`.
+- Test comparatif avec Python et JavaScript (`docs/benchmarks.md`).
+- Exemples à essayer dans `examples/`.
 
 ## En cours
 
-- v0.2 : relecture, puis tag `v0.2`.
+Rien.
 
 ## Reste à faire
 
-- Test comparatif (Azur, Python, JavaScript ; Rust n'est pas installé).
-- Résumé final d'une page.
+- Faire valider par Robin les choix de `docs/decisions.md`.
+- Test comparatif avec Rust, qui n'est pas installé.
+- v0.3 : `error`, `pcall`, contrats, modules.
+
+## Limites connues
+
+- Deux tables qui se désignent l'une l'autre ne sont jamais libérées (`weak`, v0.4).
+- Une récursion infinie tue le programme sans message d'Azur.
+- Aucune façon de lire un caractère ou un morceau de `string`, ni une entrée au clavier.
+- Pas de `local` en haut d'un fichier, alors que la spec le prévoit.

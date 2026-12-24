@@ -21,6 +21,7 @@ et le modifier seul. En cas de doute, choisis la solution la plus simple
   - diagnostic.c : tous les messages d'erreur, en français.
 - runtime/runtime.c : lié à chaque programme Azur (print, erreurs à l'exécution).
 - Makefile : build, tests, Valgrind.
+- examples/ : programmes à essayer. benchmarks/ : test comparatif et ses mesures.
 - Fonctions courtes (vise 40 lignes max), une seule tâche chacune.
 - Noms explicites en anglais, commentaires en français.
 - Les commentaires expliquent le pourquoi, pas ce que la ligne fait déjà.

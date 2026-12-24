@@ -1,0 +1,50 @@
+-- Le plus court chemin dans une grille : tableaux de tableaux et file d'attente.
+type Case = { ligne: int, colonne: int, distance: int }
+
+function lire_plan(): {{int}}
+  -- 1 est un mur.
+  return {
+    { 0, 0, 1, 0, 0, 0 },
+    { 1, 0, 1, 0, 1, 0 },
+    { 0, 0, 0, 0, 1, 0 },
+    { 0, 1, 1, 1, 1, 0 },
+    { 0, 0, 0, 0, 0, 0 },
+  }
+end
+
+function {{int}}.est_libre(self: {{int}}, ligne: int, colonne: int): bool
+  return ligne >= 1 and ligne <= #self and colonne >= 1 and colonne <= #self[1]
+    and self[ligne][colonne] == 0
+end
+
+function plus_court(plan: {{int}}, arrivee: Case): int?
+  local file: {Case} = { { ligne = 1, colonne = 1, distance = 0 } }
+  local tete = 1
+  plan[1][1] = 2 -- 2 est une case déjà vue.
+  while tete <= #file do
+    local ici = file[tete]
+    tete = tete + 1
+    if ici.ligne == arrivee.ligne and ici.colonne == arrivee.colonne then
+      return ici.distance
+    end
+    local pas = { { 0, 1 }, { 1, 0 }, { 0, -1 }, { -1, 0 } }
+    for i = 1, #pas do
+      local ligne = ici.ligne + pas[i][1]
+      local colonne = ici.colonne + pas[i][2]
+      if plan:est_libre(ligne, colonne) then
+        plan[ligne][colonne] = 2
+        file[#file + 1] = { ligne = ligne, colonne = colonne, distance = ici.distance + 1 }
+      end
+    end
+  end
+  return nil
+end
+
+function main()
+  local distance = plus_court(lire_plan(), { ligne = 1, colonne = 6, distance = 0 })
+  if distance == nil then
+    print("aucun chemin")
+  else
+    print("chemin en " .. string(distance) .. " pas")
+  end
+end
