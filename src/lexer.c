@@ -78,6 +78,8 @@ static const char *const token_names[TOKEN_KIND_COUNT] = {
     [TOKEN_LEFT_BRACE] = "{",
     [TOKEN_RIGHT_BRACE] = "}",
     [TOKEN_DOT] = ".",
+    [TOKEN_LEFT_BRACKET] = "[",
+    [TOKEN_RIGHT_BRACKET] = "]",
     [TOKEN_QUESTION] = "?",
 };
 
@@ -394,6 +396,8 @@ static Token scan_symbol(Lexer *lexer, Token token) {
     case ',': return finish_token(lexer, token, TOKEN_COMMA);
     case ':': return finish_token(lexer, token, TOKEN_COLON);
     case '?': return finish_token(lexer, token, TOKEN_QUESTION);
+    case '[': return finish_token(lexer, token, TOKEN_LEFT_BRACKET);
+    case ']': return finish_token(lexer, token, TOKEN_RIGHT_BRACKET);
     case '{': return finish_token(lexer, token, TOKEN_LEFT_BRACE);
     case '}': return finish_token(lexer, token, TOKEN_RIGHT_BRACE);
     case '.':

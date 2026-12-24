@@ -124,6 +124,10 @@ Une struct commence en mémoire comme `Object`, puis viennent ses champs
 qui les rend. Les objets morts attendent dans une liste (`azur_rt_drop`) au lieu de se
 libérer l'un dans l'autre : une longue liste chaînée ne vide donc pas la pile.
 
+Un tableau est un `Array` dans `runtime.c` : longueur, capacité et adresse des valeurs.
+Le code produit lit ces champs directement (`array_layout`), pour que `t[i]` soit
+rapide. Si tu changes `Array`, change aussi `declare_array_functions`.
+
 Un `T?` compté est la même adresse, nulle pour `nil`. Pour `int?`, `float?` et `bool?`,
 c'est une paire : un bool qui dit si la valeur existe, puis la valeur.
 

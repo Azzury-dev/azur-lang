@@ -61,6 +61,7 @@ typedef enum {
     EXPRESSION_CALL,     // token : le nom de la fonction ; arguments
     EXPRESSION_TABLE,    // token : { ; arguments (les valeurs)
     EXPRESSION_FIELD,    // token : le nom du champ ; left (la table)
+    EXPRESSION_INDEX,    // token : [ ; left (le tableau), right (l'indice)
 } ExpressionKind;
 
 typedef struct Expression Expression;
@@ -99,7 +100,7 @@ struct Statement {
     StatementKind kind;
     Token token;
     Type *type; // NULL si le type n'est pas écrit.
-    Expression *place; // Ce qui est modifié : une variable ou un champ.
+    Expression *place; // Ce qui est modifié : une variable, un champ ou une case.
     Expression *value;
     Expression *limit;
     Expression *step; // NULL si le pas n'est pas écrit : il vaut 1.

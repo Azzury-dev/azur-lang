@@ -21,6 +21,7 @@ typedef struct {
     Diagnostics *diagnostics;
     Function *functions;  // Fonctions du programme.
     Structure *structures; // Types déclarés par le programme.
+    TypeList *types;       // Reçoit les types déduits.
     Function *function;   // Fonction dont on vérifie le corps.
     Variable *variables;  // Variables visibles, la plus récente en premier.
     int block_depth;
@@ -251,14 +252,20 @@ static void report_unknown_type(Checker *checker, Token name) {
                               token_text(name), token_text(suggestion.best));
 }
 
+static SourceText type_text(const Type *type) {
+    return (SourceText){type->name, strlen(type->name)};
+}
+
 static const Type *resolve_type(Checker *checker, Type *type);
 
-static void resolve_optional(Checker *checker, Type *type) {
+// Pour T? et {T}. Dans les deux cas, T ne peut pas être lui-même un U?.
+static void resolve_derived(Checker *checker, Type *type) {
     TypeKind element = resolve_type(checker, type->element)->kind;
     if (element == TYPE_OPTIONAL) {
-        SourceText name = {type->name, strlen(type->name)};
-        diagnostic_report_source(error_at(checker, type->token), DIAG_DOUBLE_OPTIONAL,
-                                 name);
+        diagnostic_report_source(error_at(checker, type->token),
+                                 type->kind == TYPE_ARRAY ? DIAG_ARRAY_OF_OPTIONAL
+                                                          : DIAG_DOUBLE_OPTIONAL,
+                                 type_text(type));
     }
     if (element == TYPE_OPTIONAL || element == TYPE_UNKNOWN) {
         type->kind = TYPE_UNKNOWN;
@@ -267,8 +274,8 @@ static void resolve_optional(Checker *checker, Type *type) {
 
 // Remplace un type écrit dans le source par ce qu'il désigne. Renvoie ce type.
 static const Type *resolve_type(Checker *checker, Type *type) {
-    if (type->kind == TYPE_OPTIONAL) {
-        resolve_optional(checker, type);
+    if (type->element != NULL) {
+        resolve_derived(checker, type);
         return type;
     }
     type->kind = find_basic_type(type->token);
@@ -500,8 +507,36 @@ static void check_struct_table(Checker *checker, const Expression *table,
     }
 }
 
-// Une table seule ne dit pas son type : c'est expected, le type de l'endroit où
-// elle va, qui le donne. NULL s'il est inconnu.
+// array est le type du tableau. entry et les valeurs suivantes ne sont pas vérifiées.
+static void check_elements(Checker *checker, const Type *array, Expression *entry) {
+    const Token name = {.start = array->name, .length = strlen(array->name)};
+    for (; entry != NULL; entry = entry->next) {
+        check_value_as(checker, entry, array->element);
+        expect_type(checker, entry, array->element, DIAG_WRONG_ELEMENT, name);
+        if (entry->entry_name.length > 0) {
+            diagnostic_report_source(error_at(checker, entry->entry_name),
+                                     DIAG_NAMED_ELEMENT, token_text(entry->entry_name));
+        }
+    }
+}
+
+// Déduit le type d'un tableau d'après sa première valeur.
+static const Type *infer_array(Checker *checker, const Expression *table) {
+    Expression *first = table->arguments;
+    const Type *element = check_value(checker, first);
+    if (element->kind == TYPE_NIL || element->kind == TYPE_OPTIONAL) {
+        diagnostic_report_source(error_at(checker, first->token),
+                                 DIAG_ARRAY_OF_OPTIONAL, token_text(first->token));
+        element = &type_unknown;
+    }
+    // element est déjà résolu : personne ne le modifiera malgré la conversion.
+    Type *array = types_new_array(checker->types, (Type *)element, table->token);
+    check_elements(checker, array, first->next);
+    return element->kind == TYPE_UNKNOWN ? &type_unknown : array;
+}
+
+// Une table seule ne dit pas toujours son type : c'est expected, le type de l'endroit
+// où elle va, qui le donne. NULL s'il est inconnu.
 static const Type *check_table(Checker *checker, const Expression *table,
                                const Type *expected) {
     if (expected != NULL && expected->kind == TYPE_OPTIONAL) {
@@ -511,6 +546,14 @@ static const Type *check_table(Checker *checker, const Expression *table,
         check_struct_table(checker, table, expected->structure);
         return expected;
     }
+    if (expected != NULL && expected->kind == TYPE_ARRAY) {
+        check_elements(checker, expected, table->arguments);
+        return expected;
+    }
+    if (expected == NULL && table->arguments != NULL &&
+        table->arguments->entry_name.length == 0) {
+        return infer_array(checker, table);
+    }
 
     for (Expression *entry = table->arguments; entry != NULL; entry = entry->next) {
         check_value(checker, entry);
@@ -519,9 +562,8 @@ static const Type *check_table(Checker *checker, const Expression *table,
         diagnostic_report_source(error_at(checker, table->token),
                                  DIAG_TABLE_WITHOUT_TYPE, token_text(table->token));
     } else if (expected->kind != TYPE_UNKNOWN) {
-        SourceText name = {expected->name, strlen(expected->name)};
         diagnostic_report_source(error_at(checker, table->token),
-                                 DIAG_UNEXPECTED_TABLE, name);
+                                 DIAG_UNEXPECTED_TABLE, type_text(expected));
     }
     return &type_unknown;
 }
@@ -547,6 +589,25 @@ static const Type *check_field(Checker *checker, Expression *access) {
         return &type_unknown;
     }
     return access->field->type;
+}
+
+static const Type *check_index(Checker *checker, const Expression *access) {
+    const Type *owner = check_value(checker, access->left);
+    check_value(checker, access->right);
+    expect_type(checker, access->right, &type_int, DIAG_WRONG_INDEX, access->token);
+    if (owner->kind == TYPE_ARRAY) {
+        return owner->element;
+    }
+    if (owner->kind != TYPE_UNKNOWN) {
+        // Même idée que dans check_field.
+        bool is_optional_array =
+            owner->kind == TYPE_OPTIONAL && owner->element->kind == TYPE_ARRAY;
+        diagnostic_report_type(error_at(checker, access->token), DIAG_WRONG_INDEXED,
+                               token_text(access->token),
+                               is_optional_array ? owner->element->name : "tableau",
+                               owner->name);
+    }
+    return &type_unknown;
 }
 
 // --- Tests de nil ---
@@ -653,7 +714,12 @@ static const Type *number_type(const Type *type) {
 
 static const Type *unary_result(Checker *checker, const Expression *unary) {
     if (unary->token.kind == TOKEN_HASH) {
-        expect_type(checker, unary->right, &type_string, DIAG_WRONG_OPERAND, unary->token);
+        TypeKind measured = unary->right->type->kind;
+        if (measured != TYPE_STRING && measured != TYPE_ARRAY && measured != TYPE_UNKNOWN) {
+            diagnostic_report_type(error_at(checker, unary->right->token),
+                                   DIAG_WRONG_OPERAND, token_text(unary->token),
+                                   "string ou tableau", unary->right->type->name);
+        }
         return &type_int;
     }
     const Type *type = unary->token.kind == TOKEN_NOT ? &type_bool
@@ -863,6 +929,9 @@ static const Type *check_value_as(Checker *checker, Expression *expression,
     case EXPRESSION_FIELD:
         type = check_field(checker, expression);
         break;
+    case EXPRESSION_INDEX:
+        type = check_index(checker, expression);
+        break;
     }
 
     if (type->kind == TYPE_NOTHING) {
@@ -900,11 +969,19 @@ static void check_local(Checker *checker, Statement *statement) {
     learn_value(&statement->variable, statement->value);
 }
 
-static void check_assign_field(Checker *checker, Statement *statement) {
-    const Type *type = check_value(checker, statement->place);
+// Un champ ou une case de tableau.
+static void check_assign_inside(Checker *checker, Statement *statement) {
+    Expression *place = statement->place;
+    const Type *type = check_value(checker, place);
     check_value_as(checker, statement->value, type);
-    expect_type(checker, statement->value, type, DIAG_WRONG_FIELD_VALUE,
-                statement->place->token);
+    if (place->kind == EXPRESSION_FIELD) {
+        expect_type(checker, statement->value, type, DIAG_WRONG_FIELD_VALUE, place->token);
+    } else if (statement->value->kind != EXPRESSION_NIL && type->kind != TYPE_UNKNOWN) {
+        // t[#t] = nil est permis : il retire la dernière case.
+        const char *array = place->left->type->name;
+        expect_type(checker, statement->value, type, DIAG_WRONG_ELEMENT,
+                    (Token){.start = array, .length = strlen(array)});
+    }
 }
 
 static void check_assign_variable(Checker *checker, Statement *statement) {
@@ -1062,7 +1139,7 @@ static void check_statement(Checker *checker, Statement *statement) {
         if (statement->place->kind == EXPRESSION_VARIABLE) {
             check_assign_variable(checker, statement);
         } else {
-            check_assign_field(checker, statement);
+            check_assign_inside(checker, statement);
         }
         break;
     case STATEMENT_CALL:
@@ -1187,7 +1264,8 @@ static void check_body(Checker *checker, Function *function) {
 
 bool checker_check(Diagnostics *diagnostics, Program *program) {
     Checker checker = {.diagnostics = diagnostics, .functions = program->functions,
-                       .structures = program->structures};
+                       .structures = program->structures,
+                       .types = &program->types};
 
     for (const Structure *structure = program->structures; structure != NULL;
          structure = structure->next) {

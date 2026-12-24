@@ -1,0 +1,31 @@
+type P = { t: {int?}, u: {Inconnu} }
+
+function f(t: {int}): {int}?
+  return t
+end
+
+function main()
+  local a = {}
+  local b = { nil, 1 }
+  local c = { 1, 2.5, "a" }
+  local d: {int} = { 1, x = 2 }
+  local e: {float} = { 1 }
+  print(d["a"])
+  print(d[1.0] + d[1])
+  local n = 1
+  print(n[1])
+  d[1] = 2.5
+  d = { 1.5 }
+  d = e
+  f({ "a" })
+  print(f(d)[1])
+  print(d)
+  print(#n)
+  print(d == e)
+  d.x = 1
+  e[1] = nil
+  local g: {{int}} = { { 1 }, { "a" }, 3 }
+  local s = "abc"
+  print(s[1])
+  n[1] = 2
+end

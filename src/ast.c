@@ -184,6 +184,12 @@ void ast_print_expression(const Expression *expression, FILE *output) {
         fputc('.', output);
         print_token(expression->token, output);
         break;
+    case EXPRESSION_INDEX:
+        ast_print_expression(expression->left, output);
+        fputc('[', output);
+        ast_print_expression(expression->right, output);
+        fputc(']', output);
+        break;
     }
 }
 

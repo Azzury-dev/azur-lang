@@ -1,0 +1,5 @@
+function main()
+  local t = { 1, 2, 3 }
+  print(#t)
+  t[1] = nil
+end

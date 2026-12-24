@@ -171,18 +171,26 @@ static void update_height(Parser *parser, Expression *expression) {
 
 // --- Types ---
 
-// type = NOM {"?"}
-// Un seul ? est permis, mais c'est le vérificateur qui le dit : son message est plus
-// clair.
+// type = (NOM | "{" type "}") ["?"]
 static Type *parse_type(Parser *parser) {
     Token token = parser->current;
-    if (!match(parser, TOKEN_IDENTIFIER)) {
-        report_syntax_error(parser, DIAG_EXPECTED_TYPE);
+    Type *type;
+
+    enter_level(parser);
+    if (match(parser, TOKEN_LEFT_BRACE)) {
+        type = types_new_array(parser->types, parse_type(parser), token);
+        expect(parser, TOKEN_RIGHT_BRACE);
+    } else {
+        if (!match(parser, TOKEN_IDENTIFIER)) {
+            report_syntax_error(parser, DIAG_EXPECTED_TYPE);
+        }
+        type = types_new_named(parser->types, token);
     }
-    Type *type = types_new_named(parser->types, token);
-    while (match(parser, TOKEN_QUESTION)) {
+    // Deux ? sont lus mais refusés par le vérificateur, dont le message est plus clair.
+    for (int i = 0; i < 2 && match(parser, TOKEN_QUESTION); i++) {
         type = types_new_optional(parser->types, type, token);
     }
+    leave_level(parser);
     return type;
 }
 
@@ -285,10 +293,18 @@ static Expression *parse_call(Parser *parser, Token name) {
     return call;
 }
 
-// accès = début {"." NOM}
+// accès = début {"." NOM | "[" expression "]"}
 static Expression *parse_accesses(Parser *parser, Expression *start) {
-    while (match(parser, TOKEN_DOT)) {
-        Expression *access = ast_new_expression(EXPRESSION_FIELD, expect_name(parser));
+    while (check(parser, TOKEN_DOT) || check(parser, TOKEN_LEFT_BRACKET)) {
+        Expression *access;
+        if (match(parser, TOKEN_DOT)) {
+            access = ast_new_expression(EXPRESSION_FIELD, expect_name(parser));
+        } else {
+            access = ast_new_expression(EXPRESSION_INDEX, parser->current);
+            advance(parser);
+            access->right = parse_expression(parser);
+            expect(parser, TOKEN_RIGHT_BRACKET);
+        }
         access->left = start;
         update_height(parser, access);
         start = access;

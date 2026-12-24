@@ -82,6 +82,11 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_WRONG_FIELD_OWNER] = {"E0133", "valeur sans champs, impossible d'y trouver"},
     [DIAG_DOUBLE_OPTIONAL] = {"E0134", "un seul '?' est permis dans"},
     [DIAG_NIL_WITHOUT_TYPE] = {"E0135", "type à préciser (local x: T? = nil) pour la variable"},
+    [DIAG_ARRAY_OF_OPTIONAL] = {"E0136", "un tableau ne peut pas contenir nil"},
+    [DIAG_NAMED_ELEMENT] = {"E0137", "un tableau n'a pas de champs, seulement des valeurs"},
+    [DIAG_WRONG_ELEMENT] = {"E0138", "mauvais type pour une valeur de"},
+    [DIAG_WRONG_INDEXED] = {"E0139", "cette valeur n'a pas de cases à lire avec"},
+    [DIAG_WRONG_INDEX] = {"E0140", "mauvais type pour l'indice après"},
     [DIAG_USAGE] = {"E0901", "utilisation : azur COMMANDE fichier.azr\n"
                    "  build   crée l'exécutable\n"
                    "  run     compile puis lance\n"

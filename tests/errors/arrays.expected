@@ -1,0 +1,24 @@
+tests/errors/arrays.azr:1:15: erreur E0136 : un tableau ne peut pas contenir nil : '{int?}'
+tests/errors/arrays.azr:1:27: erreur E0103 : type inconnu : 'Inconnu'
+tests/errors/arrays.azr:8:13: erreur E0130 : type à préciser pour cette table (local t: Nom = {...}) : '{'
+tests/errors/arrays.azr:9:15: erreur E0136 : un tableau ne peut pas contenir nil : 'nil'
+tests/errors/arrays.azr:10:18: erreur E0138 : mauvais type pour une valeur de '{int}' : int attendu, float reçu
+tests/errors/arrays.azr:10:23: erreur E0138 : mauvais type pour une valeur de '{int}' : int attendu, string reçu
+tests/errors/arrays.azr:11:25: erreur E0137 : un tableau n'a pas de champs, seulement des valeurs : 'x'
+tests/errors/arrays.azr:12:24: erreur E0138 : mauvais type pour une valeur de '{float}' : float attendu, int reçu
+tests/errors/arrays.azr:13:11: erreur E0140 : mauvais type pour l'indice après '[' : int attendu, string reçu
+tests/errors/arrays.azr:14:11: erreur E0140 : mauvais type pour l'indice après '[' : int attendu, float reçu
+tests/errors/arrays.azr:16:10: erreur E0139 : cette valeur n'a pas de cases à lire avec '[' : tableau attendu, int reçu
+tests/errors/arrays.azr:17:10: erreur E0138 : mauvais type pour une valeur de '{int}' : int attendu, float reçu
+tests/errors/arrays.azr:18:9: erreur E0138 : mauvais type pour une valeur de '{int}' : int attendu, float reçu
+tests/errors/arrays.azr:19:7: erreur E0111 : mauvais type pour la variable 'd' : {int} attendu, {float} reçu
+tests/errors/arrays.azr:20:7: erreur E0138 : mauvais type pour une valeur de '{int}' : int attendu, string reçu
+tests/errors/arrays.azr:21:13: erreur E0139 : cette valeur n'a pas de cases à lire avec '[' : {int} attendu, {int}? reçu (à tester avant avec ~= nil, dans une variable)
+tests/errors/arrays.azr:22:9: erreur E0112 : mauvais type pour un argument de 'print' : int, float, bool ou string attendu, {int} reçu
+tests/errors/arrays.azr:23:10: erreur E0109 : mauvais type pour l'opérateur '#' : string ou tableau attendu, int reçu
+tests/errors/arrays.azr:24:14: erreur E0109 : mauvais type pour l'opérateur '==' : {int} attendu, {float} reçu
+tests/errors/arrays.azr:25:5: erreur E0133 : valeur sans champs, impossible d'y trouver 'x' : struct attendu, {int} reçu
+tests/errors/arrays.azr:27:33: erreur E0138 : mauvais type pour une valeur de '{int}' : int attendu, string reçu
+tests/errors/arrays.azr:27:40: erreur E0138 : mauvais type pour une valeur de '{{int}}' : {int} attendu, int reçu
+tests/errors/arrays.azr:29:10: erreur E0139 : cette valeur n'a pas de cases à lire avec '[' : tableau attendu, string reçu
+tests/errors/arrays.azr:30:4: erreur E0139 : cette valeur n'a pas de cases à lire avec '[' : tableau attendu, int reçu

@@ -4,3 +4,6 @@ function f(j: Joueur): Arme
   j.arme.force = ((-j.arme.force) * 2.0)
   g({x = 1, y = {1, a.b}, 3}, {})
   return h(1).a.b
+function g(t: {{Arme}?}): {int}
+  t[1][((#t) - 1)].nom = f(t)[2][1]
+  t[(#t)] = nil

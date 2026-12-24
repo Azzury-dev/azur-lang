@@ -340,6 +340,10 @@ La v0.1 étend certaines de ces règles à `float` et `string` : voir la section
 - **Champs** : `p.x` lit, `p.x = 3` écrit. Le nom d’un champ peut être celui d’une fonction ou d’un type.
 - **Référence** : `local q = p` désigne la même table. `==` et `~=` disent si c’est la même table, pas si le contenu est égal.
 - **`print`** : refuse une table et un `T?`.
+- **Tableaux** : `{int}` est un tableau d’`int`. `{ 1, 2, 3 }` se comprend seul d’après sa première valeur, `{}` demande un type : `local t: {int} = {}`. `#t` donne sa longueur.
+- **Indices** : de `1` à `#t`. Lire ailleurs arrête le programme avec l’erreur E0207.
+- **Ajouter et retirer** : `t[#t + 1] = v` ajoute une case à la fin. `t[#t] = nil` retire la dernière. Un tableau n’a donc jamais de trou : écrire plus loin donne E0207, retirer une autre case donne E0208.
+- **Pas de `{T?}`** : un tableau ne contient jamais `nil`.
 - **`T?`** : un `T` ou `nil` se range directement dans un `T?`. L’inverse demande un test. `T??` est refusé, et `local x = nil` aussi, car le type est inconnu.
 - **Tester `nil`** : `==` et `~=` comparent un `T?` seulement à `nil`. Le compilateur suit ensuite la variable : dans `if x ~= nil then`, après `if x == nil then return end`, à droite de `x ~= nil and`, après `while x == nil do … end`, ou après `x = 5`. Remettre une valeur `T?` dans `x` annule ce qu’on savait.
 - **Champ `T?`** : le test ne compte que pour une variable. Il faut donc écrire `local cible = p.cible`, puis tester `cible`.

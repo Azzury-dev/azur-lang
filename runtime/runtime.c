@@ -36,6 +36,14 @@ typedef struct {
     char bytes[];
 } String;
 
+// Tableau. codegen.c lit ces champs directement (array_layout).
+typedef struct {
+    Object object;
+    int64_t length;
+    int64_t capacity; // Nombre de cases réservées dans data.
+    char *data;       // Les valeurs, l'une après l'autre.
+} Array;
+
 void azur_rt_retain(Object *object);
 void azur_rt_release(Object *object);
 void azur_rt_drop(Object *object, Object **dead);
@@ -55,6 +63,13 @@ _Noreturn void azur_rt_overflow(const char *file, int64_t line, int64_t column);
 _Noreturn void azur_rt_division_by_zero(const char *file, int64_t line, int64_t column);
 _Noreturn void azur_rt_zero_step(const char *file, int64_t line, int64_t column);
 _Noreturn void azur_rt_conversion(const char *file, int64_t line, int64_t column);
+_Noreturn void azur_rt_outside(const char *file, int64_t line, int64_t column,
+                               int64_t index, int64_t length);
+Array *azur_rt_new_array(int64_t length, int64_t element_size, bool has_objects);
+void azur_rt_array_append(const char *file, int64_t line, int64_t column, Array *array,
+                          int64_t index, int64_t element_size);
+void azur_rt_array_remove(const char *file, int64_t line, int64_t column, Array *array,
+                          int64_t index);
 
 // La fonction main du programme Azur.
 void azur_fn_main(void);
@@ -67,6 +82,9 @@ void azur_fn_main(void);
 #define DIVISION_MESSAGE "E0202 : division par zéro"
 #define STEP_MESSAGE "E0204 : le pas d'un for ne peut pas être 0"
 #define CONVERSION_MESSAGE "E0205 : ce float ne tient pas dans un int"
+#define OUTSIDE_MESSAGE "E0207 : indice %" PRId64 " hors limites (longueur %" PRId64 ")"
+#define REMOVE_MESSAGE                                                              \
+    "E0208 : seule la dernière case peut recevoir nil (indice %" PRId64 ", longueur %" PRId64 ")"
 #define OUTPUT_MESSAGE "azur: erreur E0203 : écriture de la sortie impossible\n"
 #define MEMORY_MESSAGE "azur: erreur E0206 : mémoire insuffisante\n"
 
@@ -97,17 +115,36 @@ _Noreturn void azur_rt_conversion(const char *file, int64_t line, int64_t column
     stop_with_error(file, line, column, CONVERSION_MESSAGE);
 }
 
+// format contient deux %d : l'indice, puis la longueur.
+static _Noreturn void stop_with_index(const char *file, int64_t line, int64_t column,
+                                      const char *format, int64_t index, int64_t length) {
+    char message[128];
+    snprintf(message, sizeof(message), format, index, length);
+    stop_with_error(file, line, column, message);
+}
+
+_Noreturn void azur_rt_outside(const char *file, int64_t line, int64_t column,
+                               int64_t index, int64_t length) {
+    stop_with_index(file, line, column, OUTSIDE_MESSAGE, index, length);
+}
+
 // --- Objets ---
 // NULL représente nil : le compter ou le rendre est permis et ne fait rien.
 
-// Mémoire non initialisée après l'en-tête. L'objet appartient à l'appelant.
-Object *azur_rt_new_object(int64_t size, Destroy *destroy) {
-    Object *object = malloc((size_t)size);
-    if (object == NULL) {
+// Comme realloc, mais arrête le programme si la mémoire manque.
+static void *resize_memory(void *memory, size_t size) {
+    void *result = realloc(memory, size);
+    if (result == NULL) {
         fflush(stdout);
         fputs(MEMORY_MESSAGE, stderr);
         exit(EXIT_FAILURE);
     }
+    return result;
+}
+
+// Mémoire non initialisée après l'en-tête. L'objet appartient à l'appelant.
+Object *azur_rt_new_object(int64_t size, Destroy *destroy) {
+    Object *object = resize_memory(NULL, (size_t)size);
     object->references = 1;
     object->destroy = destroy;
     return object;
@@ -143,6 +180,59 @@ void azur_rt_release(Object *object) {
             current->destroy(current, &dead);
         }
         free(current);
+    }
+}
+
+// --- Tableaux ---
+
+static void destroy_array(Object *object, Object **dead) {
+    (void)dead;
+    free(((Array *)object)->data);
+}
+
+static void destroy_array_of_objects(Object *object, Object **dead) {
+    Array *array = (Array *)object;
+    Object **elements = (Object **)array->data;
+    for (int64_t i = 0; i < array->length; i++) {
+        azur_rt_drop(elements[i], dead);
+    }
+    free(array->data);
+}
+
+// Les length premières cases sont à remplir par l'appelant.
+Array *azur_rt_new_array(int64_t length, int64_t element_size, bool has_objects) {
+    Destroy *destroy = has_objects ? destroy_array_of_objects : destroy_array;
+    Array *array = (Array *)azur_rt_new_object(sizeof(Array), destroy);
+    array->length = length;
+    array->capacity = length;
+    array->data = length > 0 ? resize_memory(NULL, (size_t)(length * element_size)) : NULL;
+    return array;
+}
+
+// Ajoute une case remplie de zéros à la fin. index doit être celui de cette case :
+// un tableau n'a jamais de trou.
+void azur_rt_array_append(const char *file, int64_t line, int64_t column, Array *array,
+                          int64_t index, int64_t element_size) {
+    if (index != array->length + 1) {
+        stop_with_index(file, line, column, OUTSIDE_MESSAGE, index, array->length);
+    }
+    if (array->length == array->capacity) {
+        // Doubler évite de tout recopier à chaque ajout.
+        array->capacity = array->capacity > 0 ? array->capacity * 2 : 4;
+        array->data = resize_memory(array->data, (size_t)(array->capacity * element_size));
+    }
+    memset(array->data + array->length * element_size, 0, (size_t)element_size);
+    array->length++;
+}
+
+void azur_rt_array_remove(const char *file, int64_t line, int64_t column, Array *array,
+                          int64_t index) {
+    if (index != array->length || index == 0) {
+        stop_with_index(file, line, column, REMOVE_MESSAGE, index, array->length);
+    }
+    array->length--;
+    if (array->object.destroy == destroy_array_of_objects) {
+        azur_rt_release(((Object **)array->data)[array->length]);
     }
 }
 

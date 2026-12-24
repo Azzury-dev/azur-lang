@@ -22,6 +22,7 @@ typedef enum {
     TYPE_STRING,
     TYPE_NIL,      // La valeur nil, avant qu'on sache quel T? elle devient.
     TYPE_OPTIONAL, // T? : element, ou nil.
+    TYPE_ARRAY,    // {T} : tableau d'elements.
     TYPE_STRUCT, // Table avec des champs, déclarée par « type ».
 } TypeKind;
 
@@ -49,7 +50,7 @@ struct Type {
     TypeKind kind;
     const char *name; // Tel qu'on l'écrit en Azur, pour les messages.
     Token token;      // Où il est écrit, pour la position des erreurs.
-    Type *element;    // Pour TYPE_OPTIONAL.
+    Type *element;    // Pour TYPE_OPTIONAL et TYPE_ARRAY.
     Structure *structure; // [checker] Pour TYPE_STRUCT.
     Type *next;       // Type suivant dans la TypeList.
 };
@@ -71,6 +72,9 @@ Type *types_new_named(TypeList *list, Token name);
 
 // element suivi de « ? ».
 Type *types_new_optional(TypeList *list, Type *element, Token token);
+
+// element entre accolades.
+Type *types_new_array(TypeList *list, Type *element, Token token);
 
 void types_free(TypeList *list);
 

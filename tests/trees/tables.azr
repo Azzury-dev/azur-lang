@@ -6,3 +6,8 @@ function f(j: Joueur): Arme
   g({ x = 1, y = { 1, a.b }, 3, }, {})
   return (h(1).a).b
 end
+
+function g(t: {{Arme}?}): {int}
+  t[1][#t - 1].nom = f(t)[2][1]
+  t[#t] = nil
+end

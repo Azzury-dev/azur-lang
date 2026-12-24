@@ -35,14 +35,23 @@ Type *types_new_named(TypeList *list, Token name) {
     return new_type(list, TYPE_NAMED, text, name);
 }
 
-Type *types_new_optional(TypeList *list, Type *element, Token token) {
-    size_t length = strlen(element->name);
-    char *text = allocate(length + 2);
-    memcpy(text, element->name, length);
-    text[length] = '?';
-    Type *type = new_type(list, TYPE_OPTIONAL, text, token);
+// before et after entourent le nom de element, pour former celui du nouveau type.
+static Type *new_derived(TypeList *list, TypeKind kind, Type *element, Token token,
+                         const char *before, const char *after) {
+    size_t size = strlen(before) + strlen(element->name) + strlen(after) + 1;
+    char *text = allocate(size);
+    snprintf(text, size, "%s%s%s", before, element->name, after);
+    Type *type = new_type(list, kind, text, token);
     type->element = element;
     return type;
+}
+
+Type *types_new_optional(TypeList *list, Type *element, Token token) {
+    return new_derived(list, TYPE_OPTIONAL, element, token, "", "?");
+}
+
+Type *types_new_array(TypeList *list, Type *element, Token token) {
+    return new_derived(list, TYPE_ARRAY, element, token, "{", "}");
 }
 
 void types_free(TypeList *list) {

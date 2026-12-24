@@ -32,3 +32,6 @@ proche de Lua, compatible avec un futur transpileur Luau.
 | `x == 5` avec `x: int?` | Erreur, tester `nil` d'abord | Une seule façon d'utiliser un `T?`. |
 | Champ `T?` absent d'une table | Vaut `nil` | Comme en Lua, sans risque puisque le type le dit. |
 | Cycles entre tables | Fuite connue jusqu'à `weak` (v0.4) | Prévu par la spec. |
+| `t[#t + 1] = v` et `t[#t] = nil` | Seules façons d'ajouter et de retirer | Écriture habituelle en Lua et Luau, sans fonction à ajouter. |
+| `{T?}` | Refusé | `t[#t] = nil` voudrait dire deux choses, et `#t` serait ambigu comme en Lua. |
+| Type de `{ 1, 2 }` | Celui de la première valeur | Simple à prévoir : les autres doivent suivre. |

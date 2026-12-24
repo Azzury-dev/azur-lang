@@ -1,0 +1,3 @@
+3
+tests/programs/array_read_outside.azr:4:10: erreur E0207 : indice 4 hors limites (longueur 3)
+[code 1]

@@ -1,0 +1,3 @@
+3
+tests/programs/array_remove_middle.azr:4:4: erreur E0208 : seule la dernière case peut recevoir nil (indice 1, longueur 3)
+[code 1]

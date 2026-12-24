@@ -10,13 +10,14 @@
 // Chaque variable a une case en mémoire, lue et écrite à chaque utilisation.
 // C'est simple, et l'optimiseur en fait ensuite des registres.
 //
-// Mémoire : un string ou une struct est un objet compté. Son compteur donne le nombre d'endroits
+// Mémoire : un string ou une table est un objet compté. Son compteur donne le nombre d'endroits
 // qui le possèdent, et il est libéré à zéro. Trois règles suffisent :
 // 1. Lire une variable prête son objet : on ne touche pas au compteur, car la
 //    variable ne peut pas changer pendant le calcul d'une expression.
 // 2. Toute autre expression donne un objet possédé : celui qui l'utilise doit le
 //    ranger ou le libérer. generate_operand et release_operand s'en chargent. Un
-//    champ est aussi prêté si rien ne peut le modifier avant son utilisation.
+//    champ ou une case est aussi prêté si rien ne peut le modifier avant son
+//    utilisation.
 // 3. Ranger ou renvoyer un objet demande de le posséder (generate_owned). Une
 //    variable libère le sien à la fin de son bloc, un return ou un break compris.
 // Les arguments d'une fonction lui sont prêtés pendant l'appel.
@@ -43,6 +44,7 @@ typedef struct {
     LLVMTypeRef bool_type;
     LLVMTypeRef nothing_type;
     LLVMTypeRef object_type; // Adresse d'un objet compté.
+    LLVMTypeRef array_layout; // Array dans runtime.c.
     LLVMValueRef function;  // Fonction en cours de traduction.
     LLVMBasicBlockRef loop_end; // Où va un break. NULL hors d'une boucle.
     Variable *variables;        // Variables visibles, la plus récente en premier.
@@ -63,10 +65,14 @@ typedef struct {
     LLVMValueRef release;
     LLVMValueRef drop;
     LLVMValueRef new_object;
+    LLVMValueRef new_array;
+    LLVMValueRef array_append;
+    LLVMValueRef array_remove;
     LLVMValueRef overflow_error;
     LLVMValueRef division_error;
     LLVMValueRef step_error;
     LLVMValueRef conversion_error;
+    LLVMValueRef outside_error;
 } Codegen;
 
 // --- Outils ---
@@ -76,7 +82,8 @@ static bool is_counted(const Type *type) {
     if (type->kind == TYPE_OPTIONAL) {
         return is_counted(type->element);
     }
-    return type->kind == TYPE_STRING || type->kind == TYPE_STRUCT;
+    return type->kind == TYPE_STRING || type->kind == TYPE_STRUCT ||
+           type->kind == TYPE_ARRAY;
 }
 
 // Un T? compté est l'adresse de l'objet, ou l'adresse nulle pour nil. Les autres ont
@@ -96,6 +103,7 @@ static LLVMTypeRef llvm_type(const Codegen *codegen, const Type *type) {
         return codegen->bool_type;
     case TYPE_STRING:
     case TYPE_STRUCT:
+    case TYPE_ARRAY:
         return codegen->object_type;
     case TYPE_NOTHING:
     case TYPE_OPTIONAL:
@@ -254,6 +262,23 @@ static LLVMValueRef find_function(const Codegen *codegen, Token name) {
 
 // --- Erreurs à l'exécution ---
 
+#define MAX_OTHER_ARGUMENTS 3
+
+// Appelle une fonction de runtime.c qui peut signaler une erreur : ses trois premiers
+// paramètres sont le fichier, la ligne et la colonne. others contient les suivants.
+static void call_with_position(Codegen *codegen, LLVMValueRef function, Token token,
+                               LLVMValueRef *others, unsigned count) {
+    LLVMValueRef arguments[3 + MAX_OTHER_ARGUMENTS] = {
+        codegen->file_name,
+        int_constant(codegen, token.line),
+        int_constant(codegen, token.column),
+    };
+    for (unsigned i = 0; i < count; i++) {
+        arguments[3 + i] = others[i];
+    }
+    call_function(codegen, function, arguments, 3 + count);
+}
+
 // Si condition est vraie, le programme s'arrête en appelant error_function.
 // Sinon, il continue : la suite du code va dans un nouveau bloc.
 static void stop_if(Codegen *codegen, LLVMValueRef condition,
@@ -263,12 +288,7 @@ static void stop_if(Codegen *codegen, LLVMValueRef condition,
     LLVMBuildCondBr(codegen->builder, condition, error, valid);
 
     continue_in(codegen, error);
-    LLVMValueRef arguments[] = {
-        codegen->file_name,
-        int_constant(codegen, token.line),
-        int_constant(codegen, token.column),
-    };
-    call_function(codegen, error_function, arguments, 3);
+    call_with_position(codegen, error_function, token, NULL, 0);
     LLVMBuildUnreachable(codegen->builder); // error_function ne revient jamais.
 
     continue_in(codegen, valid);
@@ -393,9 +413,9 @@ static LLVMValueRef compare(Codegen *codegen, LLVMIntPredicate predicate,
 // --- Expressions ---
 
 static LLVMValueRef generate_expression(Codegen *codegen, const Expression *expression);
-static LLVMValueRef generate_field(Codegen *codegen, const Expression *access, bool lend);
+static LLVMValueRef generate_access(Codegen *codegen, const Expression *access, bool lend);
 
-// Seul un appel exécute du code qui peut modifier un champ.
+// Seul un appel exécute du code qui peut modifier un champ ou une case.
 static bool contains_call(const Expression *expression) {
     if (expression == NULL) {
         return false;
@@ -410,10 +430,11 @@ static bool contains_call(const Expression *expression) {
            contains_call(expression->right);
 }
 
-// Vrai pour a, a.b, a.b.c... : tant qu'aucun code ne s'exécute, a garde ces objets en
+// Vrai pour a, a.b, a.b[i].c... : tant qu'aucun code ne s'exécute, a garde ces objets en
 // vie, il est donc inutile de les compter.
 static bool is_path(const Expression *expression) {
-    while (expression->kind == EXPRESSION_FIELD) {
+    while (expression->kind == EXPRESSION_FIELD ||
+           (expression->kind == EXPRESSION_INDEX && !contains_call(expression->right))) {
         expression = expression->left;
     }
     return reads_variable(expression);
@@ -429,8 +450,8 @@ typedef struct {
 // utilisation de la valeur.
 static Operand generate_operand(Codegen *codegen, const Expression *expression,
                                 bool used_now) {
-    if (used_now && expression->kind == EXPRESSION_FIELD && is_path(expression)) {
-        return (Operand){generate_field(codegen, expression, true), false};
+    if (used_now && !reads_variable(expression) && is_path(expression)) {
+        return (Operand){generate_access(codegen, expression, true), false};
     }
     bool is_owned = is_counted(expression->type) && !reads_variable(expression);
     return (Operand){generate_expression(codegen, expression), is_owned};
@@ -634,10 +655,99 @@ static LLVMValueRef generate_binary(Codegen *codegen, const Expression *binary) 
     return generate_int_operation(codegen, token, left, right);
 }
 
+// --- Tableaux ---
+
+// Rang des champs dans Array (runtime.c), après l'en-tête.
+enum { ARRAY_LENGTH = HEADER_FIELDS, ARRAY_CAPACITY, ARRAY_DATA, ARRAY_FIELDS };
+
+static LLVMValueRef load_array_field(const Codegen *codegen, LLVMValueRef array,
+                                     unsigned field) {
+    LLVMValueRef address = LLVMBuildStructGEP2(codegen->builder, codegen->array_layout,
+                                               array, field, "array_field");
+    LLVMTypeRef type = LLVMStructGetTypeAtIndex(codegen->array_layout, field);
+    return LLVMBuildLoad2(codegen->builder, type, address, "array_field");
+}
+
+// Adresse de la case index, qui doit exister. La première porte le numéro 1.
+static LLVMValueRef element_address(const Codegen *codegen, const Type *array_type,
+                                    LLVMValueRef array, LLVMValueRef index) {
+    LLVMValueRef data = load_array_field(codegen, array, ARRAY_DATA);
+    LLVMValueRef offset =
+        LLVMBuildSub(codegen->builder, index, int_constant(codegen, 1), "offset");
+    return LLVMBuildGEP2(codegen->builder, llvm_type(codegen, array_type->element), data,
+                         &offset, 1, "element");
+}
+
+// Vrai si index n'est pas entre 1 et la longueur. Sans signe, un seul test suffit :
+// 0 - 1 et les nombres négatifs deviennent immenses.
+static LLVMValueRef is_outside(const Codegen *codegen, LLVMValueRef array,
+                               LLVMValueRef index) {
+    LLVMValueRef length = load_array_field(codegen, array, ARRAY_LENGTH);
+    LLVMValueRef offset =
+        LLVMBuildSub(codegen->builder, index, int_constant(codegen, 1), "offset");
+    return LLVMBuildICmp(codegen->builder, LLVMIntUGE, offset, length, "outside");
+}
+
+static LLVMValueRef generate_index(Codegen *codegen, const Expression *access, bool lend) {
+    const Type *array_type = access->left->type;
+    Operand array =
+        generate_operand(codegen, access->left, !contains_call(access->right));
+    LLVMValueRef index = generate_expression(codegen, access->right);
+
+    LLVMBasicBlockRef error = new_block(codegen, "outside");
+    LLVMBasicBlockRef valid = new_block(codegen, "inside");
+    LLVMBuildCondBr(codegen->builder, is_outside(codegen, array.value, index), error, valid);
+    continue_in(codegen, error);
+    LLVMValueRef details[] = {index, load_array_field(codegen, array.value, ARRAY_LENGTH)};
+    call_with_position(codegen, codegen->outside_error, access->token, details, 2);
+    LLVMBuildUnreachable(codegen->builder);
+
+    continue_in(codegen, valid);
+    LLVMValueRef value = LLVMBuildLoad2(
+        codegen->builder, llvm_type(codegen, access->type),
+        element_address(codegen, array_type, array.value, index), "value");
+    if (is_counted(access->type) && !lend) {
+        retain(codegen, value);
+    }
+    release_operand(codegen, array);
+    return value;
+}
+
+static LLVMValueRef element_size(const Codegen *codegen, const Type *array_type) {
+    return LLVMSizeOf(llvm_type(codegen, array_type->element));
+}
+
+static LLVMValueRef generate_array(Codegen *codegen, const Expression *table) {
+    int64_t length = 0;
+    for (const Expression *entry = table->arguments; entry != NULL; entry = entry->next) {
+        length++;
+    }
+    LLVMValueRef arguments[] = {
+        int_constant(codegen, length),
+        element_size(codegen, table->type),
+        LLVMConstInt(codegen->bool_type, is_counted(table->type->element), false),
+    };
+    LLVMValueRef array = call_function(codegen, codegen->new_array, arguments, 3);
+
+    int64_t index = 1;
+    for (const Expression *entry = table->arguments; entry != NULL; entry = entry->next) {
+        LLVMValueRef value = generate_owned(codegen, entry);
+        LLVMBuildStore(codegen->builder, value,
+                       element_address(codegen, table->type, array,
+                                       int_constant(codegen, index)));
+        index++;
+    }
+    return array;
+}
+
+// --- Longueur, opérateurs unaires et appels ---
+
 static LLVMValueRef generate_length(Codegen *codegen, const Expression *measured) {
     Operand operand = generate_operand(codegen, measured, true);
     LLVMValueRef length =
-        call_function(codegen, codegen->string_length, &operand.value, 1);
+        measured->type->kind == TYPE_ARRAY
+            ? load_array_field(codegen, operand.value, ARRAY_LENGTH)
+            : call_function(codegen, codegen->string_length, &operand.value, 1);
     release_operand(codegen, operand);
     return length;
 }
@@ -752,6 +862,11 @@ static LLVMValueRef generate_field(Codegen *codegen, const Expression *access,
     return value;
 }
 
+static LLVMValueRef generate_access(Codegen *codegen, const Expression *access, bool lend) {
+    return access->kind == EXPRESSION_INDEX ? generate_index(codegen, access, lend)
+                                            : generate_field(codegen, access, lend);
+}
+
 // Les champs absents de la table valent nil : le vérificateur garantit que ce sont
 // des T?.
 static void set_missing_fields(Codegen *codegen, const Expression *table,
@@ -838,9 +953,11 @@ static LLVMValueRef generate_unconverted(Codegen *codegen, const Expression *exp
     case EXPRESSION_CALL:
         return generate_call(codegen, expression);
     case EXPRESSION_TABLE:
-        return generate_struct(codegen, expression);
+        return expression->type->kind == TYPE_ARRAY ? generate_array(codegen, expression)
+                                                    : generate_struct(codegen, expression);
     case EXPRESSION_FIELD:
-        return generate_field(codegen, expression, false);
+    case EXPRESSION_INDEX:
+        return generate_access(codegen, expression, false);
     }
     return NULL;
 }
@@ -1032,20 +1149,60 @@ static void replace_value(Codegen *codegen, const Type *type, LLVMValueRef addre
     release(codegen, old);
 }
 
+static void generate_assign_field(Codegen *codegen, const Expression *place,
+                                  const Expression *new_value) {
+    Operand owner = generate_operand(codegen, place->left, !contains_call(new_value));
+    LLVMValueRef value = generate_owned(codegen, new_value);
+    replace_value(codegen, place->type,
+                  field_address(codegen, place->left->type, owner.value, place->field),
+                  value);
+    release_operand(codegen, owner);
+}
+
+// t[i] = valeur. Si la case n'existe pas, runtime.c l'ajoute ou arrête le programme.
+static void set_element(Codegen *codegen, const Expression *place, LLVMValueRef array,
+                        LLVMValueRef index, LLVMValueRef value) {
+    const Type *array_type = place->left->type;
+    LLVMBasicBlockRef append = new_block(codegen, "append");
+    LLVMBasicBlockRef store = new_block(codegen, "store");
+    LLVMBuildCondBr(codegen->builder, is_outside(codegen, array, index), append, store);
+
+    continue_in(codegen, append);
+    LLVMValueRef others[] = {array, index, element_size(codegen, array_type)};
+    call_with_position(codegen, codegen->array_append, place->token, others, 3);
+    LLVMBuildBr(codegen->builder, store);
+
+    // Une case ajoutée contient des zéros, donc nil : la remplacer ne libère rien.
+    continue_in(codegen, store);
+    replace_value(codegen, place->type, element_address(codegen, array_type, array, index),
+                  value);
+}
+
+static void generate_assign_index(Codegen *codegen, const Expression *place,
+                                  const Expression *new_value) {
+    bool used_now = !contains_call(place->right) && !contains_call(new_value);
+    Operand array = generate_operand(codegen, place->left, used_now);
+    LLVMValueRef index = generate_expression(codegen, place->right);
+    if (new_value->kind == EXPRESSION_NIL) {
+        LLVMValueRef others[] = {array.value, index};
+        call_with_position(codegen, codegen->array_remove, place->token, others, 2);
+    } else {
+        LLVMValueRef value = generate_owned(codegen, new_value);
+        set_element(codegen, place, array.value, index, value);
+    }
+    release_operand(codegen, array);
+}
+
 static void generate_assign(Codegen *codegen, const Statement *statement) {
     const Expression *place = statement->place;
     if (place->kind == EXPRESSION_VARIABLE) {
         replace_value(codegen, place->variable->type, place->variable->storage,
                       generate_owned(codegen, statement->value));
-        return;
+    } else if (place->kind == EXPRESSION_FIELD) {
+        generate_assign_field(codegen, place, statement->value);
+    } else {
+        generate_assign_index(codegen, place, statement->value);
     }
-    Operand owner =
-        generate_operand(codegen, place->left, !contains_call(statement->value));
-    LLVMValueRef value = generate_owned(codegen, statement->value);
-    replace_value(codegen, place->type,
-                  field_address(codegen, place->left->type, owner.value, place->field),
-                  value);
-    release_operand(codegen, owner);
 }
 
 static void generate_ignored_call(Codegen *codegen, const Expression *call) {
@@ -1199,11 +1356,43 @@ static LLVMValueRef declare_action(Codegen *codegen, const char *name, LLVMTypeR
     return declare_runtime_function(codegen, name, codegen->nothing_type, &type, 1);
 }
 
-// Fonction d'arrêt : elle reçoit le fichier, la ligne et la colonne.
+// Fonction qui peut signaler une erreur, à appeler avec call_with_position. others
+// contient les types des paramètres après le fichier, la ligne et la colonne.
+static LLVMValueRef declare_with_position(Codegen *codegen, const char *name,
+                                          const LLVMTypeRef *others, unsigned count) {
+    LLVMTypeRef parameters[3 + MAX_OTHER_ARGUMENTS] = {
+        LLVMPointerTypeInContext(codegen->context, 0), // Le nom du fichier.
+        codegen->int_type,
+        codegen->int_type,
+    };
+    for (unsigned i = 0; i < count; i++) {
+        parameters[3 + i] = others[i];
+    }
+    return declare_runtime_function(codegen, name, codegen->nothing_type, parameters,
+                                    3 + count);
+}
+
 static LLVMValueRef declare_error(Codegen *codegen, const char *name) {
-    LLVMTypeRef text_type = LLVMPointerTypeInContext(codegen->context, 0);
-    LLVMTypeRef parameters[] = {text_type, codegen->int_type, codegen->int_type};
-    return declare_runtime_function(codegen, name, codegen->nothing_type, parameters, 3);
+    return declare_with_position(codegen, name, NULL, 0);
+}
+
+static void declare_array_functions(Codegen *codegen) {
+    LLVMTypeRef integer = codegen->int_type;
+    LLVMTypeRef fields[ARRAY_FIELDS] = {integer, codegen->object_type, integer, integer,
+                                        LLVMPointerTypeInContext(codegen->context, 0)};
+    codegen->array_layout =
+        LLVMStructTypeInContext(codegen->context, fields, ARRAY_FIELDS, false);
+
+    LLVMTypeRef creation[] = {integer, integer, codegen->bool_type};
+    LLVMTypeRef change[] = {codegen->object_type, integer, integer};
+    LLVMTypeRef outside[] = {integer, integer};
+    codegen->new_array = declare_runtime_function(codegen, "azur_rt_new_array",
+                                                  codegen->object_type, creation, 3);
+    codegen->array_append =
+        declare_with_position(codegen, "azur_rt_array_append", change, 3);
+    codegen->array_remove =
+        declare_with_position(codegen, "azur_rt_array_remove", change, 2);
+    codegen->outside_error = declare_with_position(codegen, "azur_rt_outside", outside, 2);
 }
 
 static void declare_string_functions(Codegen *codegen) {
@@ -1247,6 +1436,7 @@ static void declare_runtime(Codegen *codegen) {
 
     declare_object_functions(codegen);
     declare_string_functions(codegen);
+    declare_array_functions(codegen);
 
     codegen->overflow_error = declare_error(codegen, "azur_rt_overflow");
     codegen->division_error = declare_error(codegen, "azur_rt_division_by_zero");
