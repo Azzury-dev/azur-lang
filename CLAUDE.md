@@ -28,10 +28,21 @@ et le modifier seul. En cas de doute, choisis la solution la plus simple
 - Tout appel à LLVM reste dans src/codegen.c.
 
 ## Méthode
-- On fait uniquement la v0 : int, bool, local, fonctions, if, while, print.
-  Détails dans la section « Détails de la v0 » de docs/spec.md.
-- Une étape à la fois. À la fin de chacune : tests verts, commit,
-  résumé court de ce qui a été fait, puis attends mon accord.
+- Travail en autonomie jusqu'à la fin de la v0.2, sans attendre d'accord entre
+  les étapes : v0.1 (JSON, for, float, string), puis v0.2 (structs, tableaux, T?,
+  méthodes, extern), puis test comparatif.
+- Un commit par fonctionnalité. make test et make asan verts avant chaque
+  commit, make valgrind avant chaque tag.
+- Tags locaux v0.1 et v0.2, après relecture par un sous-agent (bugs, fuites,
+  code trop compliqué). Pas de push.
+- Ne jamais affaiblir ni supprimer un test pour le faire passer.
+- Point flou : la solution la plus simple, proche de Lua et compatible avec un
+  futur transpileur Luau. La noter dans docs/decisions.md avec sa raison.
+- Tenir docs/progress.md à jour : une nouvelle session doit pouvoir reprendre.
+- S'arrêter seulement si un choix contredit la spec, si un bug résiste à trois
+  approches, ou s'il faut installer un paquet.
+- Aucune fuite dans les programmes compilés, même avec return ou break au milieu
+  d'une boucle.
 - Compile avec -Wall -Wextra -Werror. Zéro leak dans notre code sous Valgrind.
 - Un changement met à jour le compilateur, un test et la spec.
 - Tiens à jour docs/architecture.md : le trajet d'un programme dans le

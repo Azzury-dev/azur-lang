@@ -1,0 +1,19 @@
+# Avancement
+
+Pour reprendre : lis `CLAUDE.md`, `docs/spec.md`, `docs/architecture.md`, puis
+ce fichier. `git log` donne le détail de ce qui est fini.
+
+## Fait
+
+- v0 (tag `v0`).
+
+## En cours
+
+- v0.1 : erreurs en JSON.
+
+## Reste à faire
+
+- v0.1 : `for` et `break`, `float`, `string`, relecture, tag `v0.1`.
+- v0.2 : `T?`, structs, tableaux, méthodes, `extern`, relecture, tag `v0.2`.
+- Test comparatif (Azur, Python, JavaScript ; Rust n'est pas installé).
+- Résumé final d'une page.
