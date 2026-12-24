@@ -354,6 +354,14 @@ To add an error: a kind in `DiagnosticKind` (`diagnostic.h`), then
 its code and its message in `diagnostic_texts` (`diagnostic.c`). Then choose
 the `diagnostic_report_...` function whose shape fits.
 
+## Installation and editor
+
+- `make install` copies what `build/` contains and programs need into `~/.local/lib/azur`, with a
+  link in `~/.local/bin`. `main.c` finds these files beside the real executable.
+- `editors/vscode`: `syntaxes/` for the colors, `extension.js` for the errors, which runs
+  `azur check --json`. A new keyword is added in the list of `syntaxes/azur.tmLanguage.json`.
+- `.github/workflows/tests.yml` runs `make test` and `make asan` at each push.
+
 ## The tests
 
 - `make test`: runs everything.

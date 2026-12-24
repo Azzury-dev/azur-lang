@@ -18,6 +18,7 @@ this file. `git log` gives the detail of what is done.
 - v0.5 (tag `v0.5`): project in English, functions as values, library, shorthands.
 - v0.6 (tag `v0.6`): packages.
 - v0.7 (tag `v0.7`): C pointers and callbacks, coroutines, HTTP and WebSocket.
+- v0.8 (tag `v0.8`): installation, README, VS Code, automatic tests.
 
 ## Summary of v0.5
 
@@ -62,9 +63,24 @@ this file. `git log` gives the detail of what is done.
    ignored, no limit on what a server can send, messages lost by `close`...
 10. No slowdown measured on the five programs of `benchmarks/`.
 
+## Summary of v0.8
+
+1. `make install` puts `azur` in `~/.local`, without sudo. It works from any folder.
+2. `make uninstall`, and `PREFIX` for another folder.
+3. `azur --version` and `azur --help`.
+4. `README.md`: example, installation, benchmarks, limits, and the help of an AI.
+5. MIT license.
+6. `editors/vscode`: colors, and errors when a file is opened or saved. `make vscode` builds
+   the file to install.
+7. GitHub Actions runs `make test` and `make asan` at each push, in an Arch Linux container.
+8. The review found an extension that VS Code removed, old errors that came back, and a test
+   that failed 2 times out of 100. Valgrind found a `receive` that outlasted its timeout.
+9. The tests run as an ordinary user: root ignores the permissions of the files.
+10. No slowdown measured on the five programs of `benchmarks/`.
+
 ## In progress
 
-v0.8: installation, README, VS Code, automatic tests.
+v1.0-rc1: Discord package, test with AIs on hard exercises, full review.
 
 ## To do
 

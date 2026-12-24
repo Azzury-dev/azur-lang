@@ -1,7 +1,10 @@
 # Runs the tests at each push, in the same system as the development computer.
 name: tests
 
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
 
 permissions:
   contents: read

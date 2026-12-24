@@ -93,7 +93,7 @@ Python 3.14 and Node 26:
 | `mixed`: a small game | 0.26 s | 0.38 s | 2.82 s |
 
 These programs are short, and chosen by the authors of Azur: they do not say how a large program
-behaves. C stays ahead: on `fib(40)`, it is 1.7 times faster, because it does not check
+behaves. C stays ahead: on `fib(40)`, it is about 2 times faster, because it does not check
 overflows. Python programs are shorter. Details, and how to measure again:
 [docs/benchmarks.md](docs/benchmarks.md).
 

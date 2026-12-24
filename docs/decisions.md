@@ -195,6 +195,8 @@ So the priorities are the library and `x or value`, before the shortcuts.
 | Subject | Decision | Reason |
 | --- | --- | --- |
 | Installed files | All in `lib/azur`, and a link in `bin` | `azur` finds its files beside the real executable, installed or in `build/`. |
-| VS Code extension | A single JavaScript file, without dependency nor build step | Installed with a link, and easy to read. |
+| VS Code extension | A single JavaScript file, without dependency nor build step | Easy to read. `make vscode` only puts it in a zip: VS Code removes an extension added with a link. |
 | `azur.path` | Cannot be set by an opened project | A project could otherwise run its own program. |
 | Checked files | When opened and saved, not at each key | `azur check` reads the files on disk. |
+| Pings of a WebSocket | Answered by `network.c`, not by libcurl | With a server that sends pings without stopping, libcurl kept `receive` well after its timeout. |
+| `make valgrind` | 6 programs at a time | One per core used more than 5 GB of memory. |

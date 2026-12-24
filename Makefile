@@ -4,6 +4,7 @@
 # make asan       same search with AddressSanitizer, without Valgrind
 # make install    installs azur in ~/.local (make install PREFIX=/other/folder)
 # make uninstall  removes it
+# make vscode     builds build/azur.vsix, the extension for VS Code
 # make clean      removes build/
 
 CC = gcc
@@ -91,11 +92,19 @@ PREFIX = $(HOME)/.local
 INSTALLED = $(DESTDIR)$(PREFIX)/lib/azur
 
 install: build/azur
+	@case "$(PREFIX)" in /*) ;; *) echo "PREFIX must start with /"; exit 1;; esac
 	rm -rf "$(INSTALLED)"
 	mkdir -p "$(INSTALLED)" "$(DESTDIR)$(PREFIX)/bin"
 	cp -r build/azur build/runtime.o build/library.a build/prelude.azr build/std "$(INSTALLED)"
-	ln -sf ../lib/azur/azur "$(DESTDIR)$(PREFIX)/bin/azur"
+	ln -sfn ../lib/azur/azur "$(DESTDIR)$(PREFIX)/bin/azur"
 	@echo "Installed: $(PREFIX)/bin/azur"
+
+# A .vsix is a zip with a folder called extension.
+vscode: | build
+	rm -rf build/extension build/azur.vsix
+	cp -r editors/vscode build/extension
+	cd build && python3 -m zipfile -c azur.vsix extension
+	@echo "To install it: code --install-extension build/azur.vsix"
 
 uninstall:
 	rm -rf "$(INSTALLED)"
@@ -106,4 +115,4 @@ clean:
 
 -include $(wildcard build/*.d)
 
-.PHONY: all test valgrind asan install uninstall clean
+.PHONY: all test valgrind asan install vscode uninstall clean

@@ -5,7 +5,7 @@
 #
 # Only memory matters here: make test already checks the results. Each run takes
 # several seconds, because Valgrind has to read all of LLVM. So they are done
-# in parallel.
+# in parallel, but only 6 at a time: each one takes up to 350 MB of memory.
 #
 # azur run is not tested: Valgrind cannot run a program whose file is already
 # deleted. azur build goes through the same functions.
@@ -38,7 +38,7 @@ cp -r tests/errors tests/format "$directory"
     echo "build/azur --llvm $directory/logic.azr"
     echo "build/azur build tests/absent.azr"
     echo "build/azur"
-} | xargs -P "$(nproc)" -L 1 valgrind --quiet --leak-check=full \
+} | xargs -P 6 -L 1 valgrind --quiet --leak-check=full \
     --show-leak-kinds=all --errors-for-leak-kinds=all --read-inline-info=no \
     --log-file="$directory/logs/%p" >/dev/null 2>&1
 

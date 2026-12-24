@@ -8,8 +8,10 @@ const vscode = require("vscode");
 
 let collection;
 let hasWarned = false; // One message is enough if azur is missing.
-// For each checked file, the files where its errors are: a check replaces them all.
-const reportedFiles = new Map();
+// The errors found by the last check of each file. They can be in a file that it imports.
+const results = new Map();
+// Number of the last check started for each file: an older one that ends later is ignored.
+const lastChecks = new Map();
 
 // azur counts the characters from 1, VS Code the UTF-16 units from 0.
 function toPosition(lines, error) {
@@ -45,19 +47,27 @@ function toDiagnostic(lines, error) {
   return diagnostic;
 }
 
-async function show(checkedFile, errors) {
-  const byFile = new Map([[checkedFile, []]]);
-  for (const error of errors) {
-    const file = path.resolve(path.dirname(checkedFile), error.file);
-    byFile.set(file, [...(byFile.get(file) ?? []), error]);
+function errorsIn(file) {
+  const found = new Map(); // Two checks can give the same error of an imported file.
+  for (const error of [...results.values()].flat()) {
+    if (error.file === file) {
+      found.set(JSON.stringify(error), error);
+    }
   }
-  for (const file of reportedFiles.get(checkedFile) ?? []) {
-    collection.delete(vscode.Uri.file(file));
+  return [...found.values()];
+}
+
+// Replaces the errors that come from the check of this file. undefined forgets it.
+async function update(checkedFile, errors) {
+  const changed = new Set([...(results.get(checkedFile) ?? []), ...(errors ?? [])].map((e) => e.file));
+  if (errors) {
+    results.set(checkedFile, errors);
+  } else {
+    results.delete(checkedFile);
   }
-  reportedFiles.set(checkedFile, [...byFile.keys()]);
-  for (const [file, fileErrors] of byFile) {
-    const lines = fileErrors.length > 0 ? await readLines(file) : [];
-    collection.set(vscode.Uri.file(file), fileErrors.map((e) => toDiagnostic(lines, e)));
+  for (const file of changed) {
+    const lines = await readLines(file);
+    collection.set(vscode.Uri.file(file), errorsIn(file).map((e) => toDiagnostic(lines, e)));
   }
 }
 
@@ -73,22 +83,33 @@ function check(document) {
     return;
   }
   const file = document.uri.fsPath;
-  const command = vscode.workspace.getConfiguration("azur").get("path");
+  const command = vscode.workspace.getConfiguration("azur").get("path") || "azur";
   const options = { cwd: path.dirname(file), timeout: 20000, maxBuffer: 16 * 1024 * 1024 };
+  const number = (lastChecks.get(file) ?? 0) + 1;
+  lastChecks.set(file, number);
   execFile(command, ["check", file, "--json"], options, (failure, output, messages) => {
+    if (lastChecks.get(file) !== number) {
+      return;
+    }
     let errors;
     try {
       errors = JSON.parse(output);
     } catch {
-      const reason = failure?.code === "ENOENT" ? `"${command}" not found` : messages;
+      const reason = failure?.code === "ENOENT" ? `"${command}" not found`
+        : messages.trim() || failure?.message || "no answer";
       warnOnce(`${reason}. See the setting azur.path.`);
       return;
     }
     if (failure && errors.length === 0) { // A wrong azur.toml, for example.
       errors = [{ message: messages.trim(), file, line: 1, column: 1 }];
     }
-    show(file, errors);
+    update(file, errors.map((e) => ({ ...e, file: path.resolve(path.dirname(file), e.file) })));
   });
+}
+
+function forget(uri) {
+  lastChecks.set(uri.fsPath, (lastChecks.get(uri.fsPath) ?? 0) + 1);
+  update(uri.fsPath, undefined);
 }
 
 function activate(context) {
@@ -97,6 +118,8 @@ function activate(context) {
     collection,
     vscode.workspace.onDidOpenTextDocument(check),
     vscode.workspace.onDidSaveTextDocument(check),
+    vscode.workspace.onDidDeleteFiles((event) => event.files.forEach(forget)),
+    vscode.workspace.onDidRenameFiles((event) => event.files.forEach((f) => forget(f.oldUri))),
   );
   vscode.workspace.textDocuments.forEach(check);
 }

@@ -201,8 +201,10 @@ for size in 256 1000 8192; do
     expect "infinite recursion, stack of $size KB" "$message" \
         "azur: error E0210: too many nested calls, probably an infinite recursion
 1"
+    # The stack can overflow in the middle of a print: only the complete lines count.
+    lines=$(wc -l <"$directory/infinite.txt")
     expect "print before the infinite recursion, $size KB" \
-        "$(tail -n 1 "$directory/infinite.txt")" "$(wc -l <"$directory/infinite.txt")"
+        "$(head -n "$lines" "$directory/infinite.txt" | tail -n 1)" "$lines"
 done
 
 # --release removes the contracts, but not the other checks.
@@ -237,7 +239,7 @@ done
 
 # make install: azur works from any folder, through the link in bin.
 prefix=$directory/installed
-make install PREFIX="$prefix" >/dev/null
+make install DESTDIR= PREFIX="$prefix" >/dev/null
 mkdir -p "$directory/elsewhere"
 cat >"$directory/elsewhere/main.azr" <<'END'
 import "std/json" as json

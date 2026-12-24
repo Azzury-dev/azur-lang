@@ -214,7 +214,7 @@ typedef struct {
     struct curl_slist *headers;
     char message[CURL_ERROR_SIZE];
     Buffer data;    // Message being received, perhaps in several calls.
-    Buffer control; // The same for a close frame, which can arrive in the middle.
+    Buffer control; // The same for a ping or a close, which can arrive in the middle.
     int64_t close_code; // 0 as long as it is open.
 } Connection;
 
@@ -307,6 +307,8 @@ Connection *azur_rt_websocket_connect(const String *url, const Array *headers,
     set_common_options(connection->curl, url, connection->headers, "ws,wss", timeout,
                        connection->message);
     curl_easy_setopt(connection->curl, CURLOPT_CONNECT_ONLY, 2L); // Then curl_ws_... calls.
+    // See answer_ping. curl would stay in curl_ws_recv as long as pings arrive.
+    curl_easy_setopt(connection->curl, CURLOPT_WS_OPTIONS, CURLWS_NOAUTOPONG);
     CURLcode code = curl_easy_perform(connection->curl);
     if (code != CURLE_OK) {
         const char *reason = failure_text(code, connection->message);
@@ -391,6 +393,18 @@ static void answer_close(Connection *connection) {
     disconnect(connection, code);
 }
 
+// The other side checks that we are still there: it expects the same text in return.
+static void answer_ping(Connection *connection) {
+    // If it does not read, waiting would block receive. The standard allows to answer only
+    // the last ping.
+    if (wait_for(connection, POLLOUT, 0) &&
+        !send_frame(connection, connection->control.bytes, connection->control.length,
+                    CURLWS_PONG)) {
+        disconnect(connection, CLOSED_ABNORMALLY);
+    }
+    connection->control.length = 0;
+}
+
 // Stores what was received. Returns true if a whole message is in data.
 static bool store(Connection *connection, const char *bytes, size_t length,
                   const struct curl_ws_frame *frame) {
@@ -402,6 +416,13 @@ static bool store(Connection *connection, const char *bytes, size_t length,
         }
         return false;
     }
+    if (frame->flags & CURLWS_PING) {
+        append(&connection->control, bytes, length);
+        if (is_end) {
+            answer_ping(connection);
+        }
+        return false;
+    }
     if (frame->flags & (CURLWS_TEXT | CURLWS_BINARY)) {
         if (connection->data.length + length > MAX_RECEIVED) {
             azur_rt_websocket_close(connection, TOO_BIG);
@@ -410,7 +431,7 @@ static bool store(Connection *connection, const char *bytes, size_t length,
         append(&connection->data, bytes, length);
         return is_end && !(frame->flags & CURLWS_CONT);
     }
-    return false; // A ping, which curl has already answered, or a pong.
+    return false; // A pong.
 }
 
 // The next message. NULL if none came in time, or if the connection is closed. A negative

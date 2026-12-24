@@ -6,7 +6,8 @@ To install it, from the root of the project:
 
 ```
 make install
-ln -s "$PWD/editors/vscode" ~/.vscode/extensions/azzury-dev.azur-0.8.0
+make vscode
+code --install-extension build/azur.vsix
 ```
 
 Then restart VS Code. If it does not find `azur`, write its full path in the setting
