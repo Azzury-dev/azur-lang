@@ -105,6 +105,11 @@ function abandoned()
 end
 
 function main()
+  -- This field hides nothing of the coroutine.
+  local changed = coroutine.create(function() coroutine.yield(1) end)
+  changed.handle.unused = 7
+  print(coroutine.status(changed))
+
   local work = numbers(3)
   local number = coroutine.resume(work)
   while number ~= nil do

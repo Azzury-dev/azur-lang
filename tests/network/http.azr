@@ -1,4 +1,5 @@
 import "std/http" as http
+import "std/time" as time
 
 function show(response: http.Response)
   print(`{response.status} {response.body}`)
@@ -42,7 +43,16 @@ function main()
   try(server, "/cut")
   try("file://", "/etc/passwd")
   try("http://", "a b/")
+  -- After a 303, a GET without a body. PUT keeps its method.
+  show(http.post(server .. "/see_other", "body"))
+  show(http.request("PUT", server .. "/echo", ""))
+  local start = time.clock()
+  local _, _, late = pcall(http.request, "GET", server .. "/slow", nil, nil, 0.0001)
+  print(late ~= nil and time.clock() - start < 1.0)
+  local _, _, huge = pcall(http.get, server .. "/huge")
+  print((huge or ""):ends_with(": the answer exceeds 100 MB"))
   wrong("http://a/\r\nX: y")
+  wrong(server .. "/echo", { ["Content-length"] = "3" })
   wrong(server .. "/echo", { ["A"] = "b\r\nHost: c" })
   wrong(server .. "/echo", { ["A: b"] = "c" })
 end

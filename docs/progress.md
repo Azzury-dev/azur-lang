@@ -17,6 +17,7 @@ this file. `git log` gives the detail of what is done.
 - v0.4 (tag `v0.4`): dictionaries, `pairs`, `ipairs`, `weak`, `any`, `type(x)`, `azur fmt`.
 - v0.5 (tag `v0.5`): project in English, functions as values, library, shorthands.
 - v0.6 (tag `v0.6`): packages.
+- v0.7 (tag `v0.7`): C pointers and callbacks, coroutines, HTTP and WebSocket.
 
 ## Summary of v0.5
 
@@ -47,9 +48,23 @@ this file. `git log` gives the detail of what is done.
    left half changed. The choice of versions and the installation were rewritten.
 10. No slowdown measured on the five programs of `benchmarks/`.
 
+## Summary of v0.7
+
+1. `extern`: `c_pointer` for the addresses of C, and Azur functions given to C.
+2. `import "std/coroutine"`: `create`, `resume`, `yield`, `status`, as in Lua.
+3. An error goes through `resume` and is caught by `pcall`. Infinite recursion is detected.
+4. An abandoned coroutine is freed with everything it holds. No leak.
+5. A round trip between two coroutines: 0.5 microsecond. A creation: 1.1.
+6. `import "std/http"`: `get`, `post`, `request`. Certificates are always checked.
+7. `import "std/websocket"`: `connect`, then `send`, `receive`, `close`.
+8. Only the programs that import one of these two need libcurl.
+9. The review found 10 defects: a field that gave access to the memory of the runtime, a timeout
+   ignored, no limit on what a server can send, messages lost by `close`...
+10. No slowdown measured on the five programs of `benchmarks/`.
+
 ## In progress
 
-v0.7: network and coroutines.
+v0.8: installation, README, VS Code, automatic tests.
 
 ## To do
 

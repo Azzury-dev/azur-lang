@@ -18,6 +18,7 @@ TEXT, BINARY, CLOSE, PING, PONG = 1, 2, 8, 9, 10
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    last_length = 0
 
     def log_message(self, *arguments):
         pass
@@ -31,6 +32,12 @@ class Handler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(body)
 
+    def handle(self):
+        try:
+            super().handle()
+        except ConnectionResetError:  # Between two requests.
+            pass
+
     def answer_any(self):
         length = int(self.headers.get("Content-Length", 0))
         body = self.rfile.read(length)
@@ -42,6 +49,14 @@ class Handler(BaseHTTPRequestHandler):
             self.answer(200, text.encode() + body)
         elif self.path == "/redirect":
             self.answer(302, b"", [("Location", "/hello"), ("X-Test", "lost")])
+        elif self.path == "/see_other":
+            self.answer(303, b"", [("Location", "/echo")])
+        elif self.path == "/huge":
+            self.send_response(200)
+            self.send_header("Content-Length", str(200 << 20))
+            self.end_headers()
+            for _ in range(200):
+                self.wfile.write(bytes(1 << 20))
         elif self.path == "/file":
             self.answer(302, b"", [("Location", "file:///etc/passwd")])
         elif self.path == "/slow":
@@ -126,6 +141,19 @@ class Handler(BaseHTTPRequestHandler):
             self.send_frame(TEXT, b"half of ", False)
             time.sleep(0.5)
             self.send_frame(0, b"a message")
+        elif payload == b"flood":  # Never a whole message, until the client leaves.
+            self.send_frame(TEXT, b"start ", False)
+            while True:
+                self.send_frame(PING, b"again")
+        elif payload == b"huge":
+            for i in range(200):
+                self.send_frame(TEXT if i == 0 else 0, bytes(1 << 20), False)
+        elif payload.startswith(b"last"):  # Must arrive even if this answer is not read.
+            Handler.last_length = len(payload)
+        elif payload == b"unread":
+            self.send_frame(TEXT, bytes(1 << 20))
+        elif payload == b"length of last":
+            self.send_frame(TEXT, str(Handler.last_length).encode())
         elif payload == b"close":
             self.send_frame(CLOSE, struct.pack(">H", 4004) + b"bad token")
             kind, answer = self.read_frame()

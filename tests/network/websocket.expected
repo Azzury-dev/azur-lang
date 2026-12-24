@@ -16,6 +16,13 @@ websocket: the connection is closed
 1006
 4000
 (nothing)
+(nothing)
+true
+(nothing)
+1009
+2000000
+websocket: 1006 is not a possible code
+still works
 true
 true
 websocket: this socket does not come from connect

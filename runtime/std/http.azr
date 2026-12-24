@@ -32,6 +32,9 @@ export function header_lines(headers: {[string]: string}?): {string}
       if name == "" or name:contains(":") or name:contains(";") then
         error(`http: wrong header name: "{name}"`)
       end
+      if name:lower() == "content-length" then
+        error("http: Content-Length is computed, do not give it")
+      end
       if name:lower() == "content-type" then has_type = true end
       if value:trim() == "" then
         lines[#lines + 1] = name .. ";"
@@ -65,14 +68,20 @@ function read_headers(answer: {string}): {[string]: string}
   return headers
 end
 
+function check_method(method: string)
+  local is_right = method ~= ""
+  for i = 1, #method do
+    local letter = method:sub(i, i)
+    is_right = is_right and letter >= "A" and letter <= "Z"
+  end
+  if not is_right then error(`http: wrong method: "{method}"`) end
+end
+
 -- Any method: "GET", "PUT", "DELETE"... timeout is in seconds, 30 by default.
 export function request(method: string, url: string, body: string?, headers: {[string]: string}?, timeout: float?): Response
   local seconds = timeout or 30.0
   check_url(url, seconds)
-  if method == "" or method ~= method:upper() or method:contains(" ") then
-    error(`http: wrong method: "{method}"`)
-  end
-  check_text("the method", method)
+  check_method(method)
   local answer = azur_rt_http_request(method, url, header_lines(headers), body or "", seconds)
   if #answer == 1 then
     error(`http: {method} {url}: {answer[1]}`)

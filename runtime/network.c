@@ -20,6 +20,8 @@
 
 #define USER_AGENT "azur"
 #define MAX_REDIRECTS 10L
+// For an answer or a message. Without a limit, a server could use all the memory.
+#define MAX_RECEIVED (100 * 1024 * 1024)
 
 static String *text_from_c(const char *text) {
     return azur_rt_copy_bytes(text, strlen(text));
@@ -55,7 +57,7 @@ static void set_common_options(CURL *curl, const String *url, struct curl_slist 
     curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS_STR, protocols);
     curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
     curl_easy_setopt(curl, CURLOPT_USERAGENT, USER_AGENT);
-    curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, (long)(timeout * 1000));
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, (long)(timeout * 1000 + 0.999)); // 0 is no limit.
 }
 
 static const char *failure_text(CURLcode code, const char *message) {
@@ -83,8 +85,16 @@ static CURL *reset_http_handle(void) {
     return http_handle;
 }
 
-static size_t receive_body(char *bytes, size_t size, size_t count, void *body) {
-    return fwrite(bytes, size, count, body);
+typedef struct {
+    FILE *stream;
+    size_t length;
+} Body;
+
+// Returning another number than count stops curl.
+static size_t receive_body(char *bytes, size_t size, size_t count, void *data) {
+    Body *body = data;
+    body->length += size * count;
+    return body->length > MAX_RECEIVED ? 0 : fwrite(bytes, size, count, body->stream);
 }
 
 // Called for each line of the headers. After a redirection, only the last answer counts.
@@ -105,15 +115,19 @@ static size_t receive_header(char *bytes, size_t size, size_t count, void *heade
     return length;
 }
 
+// CURLOPT_CUSTOMREQUEST also changes the requests that follow a redirection. After a POST, they
+// must be GETs: it is only used when curl would not find the method by itself.
 static void set_method(CURL *curl, const String *method, const String *body) {
-    bool has_body = body->length > 0 || strcmp(method->bytes, "POST") == 0;
+    bool is_post = strcmp(method->bytes, "POST") == 0;
+    bool has_body = body->length > 0 || is_post || strcmp(method->bytes, "PUT") == 0 ||
+                    strcmp(method->bytes, "PATCH") == 0;
     if (has_body) {
         curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE_LARGE, (curl_off_t)body->length);
         curl_easy_setopt(curl, CURLOPT_POSTFIELDS, &body->bytes[0]);
     }
     if (strcmp(method->bytes, "HEAD") == 0) {
         curl_easy_setopt(curl, CURLOPT_NOBODY, 1L); // Otherwise curl would wait for a body.
-    } else {
+    } else if (!is_post && (has_body || strcmp(method->bytes, "GET") != 0)) {
         curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, &method->bytes[0]);
     }
 }
@@ -142,8 +156,8 @@ Array *azur_rt_http_request(const String *method, const String *url, const Array
     size_t length = 0;
     struct curl_slist *received_headers = NULL;
     struct curl_slist *sent_headers = copy_headers(headers);
-    FILE *stream = open_memstream(&received, &length);
-    if (stream == NULL) {
+    Body stored = {.stream = open_memstream(&received, &length)};
+    if (stored.stream == NULL) {
         azur_rt_out_of_memory();
     }
 
@@ -154,11 +168,11 @@ Array *azur_rt_http_request(const String *method, const String *url, const Array
     curl_easy_setopt(curl, CURLOPT_MAXREDIRS, MAX_REDIRECTS);
     curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, ""); // Everything curl can decompress.
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, receive_body);
-    curl_easy_setopt(curl, CURLOPT_WRITEDATA, stream);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &stored);
     curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, receive_header);
     curl_easy_setopt(curl, CURLOPT_HEADERDATA, &received_headers);
     CURLcode code = curl_easy_perform(curl);
-    if (fclose(stream) != 0) {
+    if (fclose(stored.stream) != 0) {
         azur_rt_out_of_memory();
     }
 
@@ -166,8 +180,10 @@ Array *azur_rt_http_request(const String *method, const String *url, const Array
     if (code == CURLE_OK) {
         answer = http_answer(curl, received, length, received_headers);
     } else {
+        const char *reason = stored.length > MAX_RECEIVED ? "the answer exceeds 100 MB"
+                                                          : failure_text(code, message);
         answer = azur_rt_new_array(0, sizeof(String *), true);
-        azur_rt_append_string(answer, text_from_c(failure_text(code, message)));
+        azur_rt_append_string(answer, text_from_c(reason));
     }
     curl_easy_reset(curl); // It must not keep the address of what follows.
     curl_slist_free_all(sent_headers);
@@ -180,7 +196,9 @@ Array *azur_rt_http_request(const String *method, const String *url, const Array
 
 #define CLOSED_WITHOUT_CODE 1005 // Numbers of the WebSocket standard, never sent.
 #define CLOSED_ABNORMALLY 1006
-#define SEND_TIMEOUT 30.0
+#define TOO_BIG 1009
+#define SEND_TIMEOUT 30.0 // Without any progress.
+#define CLOSE_TIMEOUT 1.0
 
 typedef struct {
     char *bytes;
@@ -191,6 +209,7 @@ typedef struct {
 // Seen from Azur, a table: it is freed like the others, even if close was forgotten.
 typedef struct {
     Object object;
+    int64_t unused; // The field that Azur sees: see Handle in websocket.azr.
     CURL *curl; // NULL once closed.
     struct curl_slist *headers;
     char message[CURL_ERROR_SIZE];
@@ -313,6 +332,7 @@ static bool send_frame(Connection *connection, const char *bytes, size_t length,
         if (code != CURLE_OK) {
             return false;
         }
+        deadline = now() + SEND_TIMEOUT;
         bytes += sent;
         length -= sent;
         is_first = false;
@@ -329,11 +349,31 @@ bool azur_rt_websocket_send(Connection *connection, const String *text) {
     return success;
 }
 
+// Reads until the other side closes too. If we left messages unread, Linux would cut the
+// connection, and the last ones we sent could be lost.
+static void wait_for_close(Connection *connection) {
+    double deadline = now() + CLOSE_TIMEOUT;
+    char bytes[16 * 1024];
+    while (now() < deadline) {
+        size_t length = 0;
+        const struct curl_ws_frame *frame = NULL;
+        CURLcode code =
+            curl_ws_recv(connection->curl, bytes, sizeof(bytes), &length, &frame);
+        if (code == CURLE_AGAIN) {
+            wait_for(connection, POLLIN, deadline);
+        } else if (code != CURLE_OK || frame == NULL || (frame->flags & CURLWS_CLOSE)) {
+            return;
+        }
+    }
+}
+
 // code is between 0 and 65535.
 void azur_rt_websocket_close(Connection *connection, int64_t code) {
     if (connection->curl != NULL) {
         char bytes[] = {(char)(code >> 8), (char)code};
-        send_frame(connection, bytes, sizeof(bytes), CURLWS_CLOSE);
+        if (send_frame(connection, bytes, sizeof(bytes), CURLWS_CLOSE)) {
+            wait_for_close(connection);
+        }
         disconnect(connection, code);
     }
 }
@@ -345,6 +385,7 @@ static void answer_close(Connection *connection) {
     if (control->length >= 2) {
         const unsigned char *bytes = (const unsigned char *)control->bytes;
         code = bytes[0] << 8 | bytes[1];
+        code = code < 1000 ? CLOSED_WITHOUT_CODE : code; // Not a code of the standard.
     }
     send_frame(connection, control->bytes, control->length >= 2 ? 2 : 0, CURLWS_CLOSE);
     disconnect(connection, code);
@@ -362,6 +403,10 @@ static bool store(Connection *connection, const char *bytes, size_t length,
         return false;
     }
     if (frame->flags & (CURLWS_TEXT | CURLWS_BINARY)) {
+        if (connection->data.length + length > MAX_RECEIVED) {
+            azur_rt_websocket_close(connection, TOO_BIG);
+            return false;
+        }
         append(&connection->data, bytes, length);
         return is_end && !(frame->flags & CURLWS_CONT);
     }
@@ -389,6 +434,8 @@ String *azur_rt_websocket_receive(Connection *connection, double timeout) {
                 azur_rt_copy_bytes(connection->data.bytes, connection->data.length);
             connection->data.length = 0;
             return message;
+        } else if (deadline >= 0 && now() > deadline) {
+            return NULL; // The server sends without stopping, but never a whole message.
         }
     }
     return NULL;

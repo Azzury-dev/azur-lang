@@ -28,6 +28,7 @@ typedef struct {
 typedef struct Coroutine Coroutine;
 struct Coroutine {
     Object object;
+    int64_t unused; // The field that Azur sees: see Handle in coroutine.azr.
     Status status;
     Closure *body;  // NULL once dead.
     char *stack;    // NULL before the first resume and once dead. Starts with the guard.

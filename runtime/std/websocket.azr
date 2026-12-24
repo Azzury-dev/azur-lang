@@ -42,8 +42,11 @@ end
 
 export function Socket.send(self: Socket, text: string)
   local handle = real_handle(self)
-  if not azur_rt_websocket_is_open(handle) or not azur_rt_websocket_send(handle, text) then
+  if not azur_rt_websocket_is_open(handle) then
     error("websocket: the connection is closed")
+  end
+  if not azur_rt_websocket_send(handle, text) then
+    error("websocket: cannot send, the connection is lost")
   end
 end
 
@@ -64,10 +67,11 @@ export function Socket.close_code(self: Socket): int?
   return azur_rt_websocket_close_code(real_handle(self))
 end
 
--- Does nothing if it is already closed. code is 1000 by default.
+-- Does nothing if it is already closed. code is 1000 by default, or from 3000 to 4999: the
+-- others are reserved. Waits one second at most for the answer of the other side.
 export function Socket.close(self: Socket, code: int?)
   local number = code or 1000
-  if number < 1000 or number > 4999 then
+  if number ~= 1000 and (number < 3000 or number > 4999) then
     error(`websocket: {number} is not a possible code`)
   end
   azur_rt_websocket_close(real_handle(self), number)

@@ -1,3 +1,4 @@
+import "std/time" as time
 import "std/websocket" as websocket
 
 function show(message: string?)
@@ -6,6 +7,10 @@ end
 
 function send(socket: websocket.Socket)
   socket:send("too late")
+end
+
+function close_abnormally(socket: websocket.Socket)
+  socket:close(1006)
 end
 
 function main()
@@ -49,6 +54,33 @@ function main()
   ours:close()
   print(ours:close_code() or 0)
   show(ours:receive())
+
+  -- The server never stops sending: the timeout counts all the same.
+  local flood = websocket.connect(server .. "/ws")
+  flood:send("flood")
+  local start = time.clock()
+  show(flood:receive(0.2))
+  print(flood:is_open() and time.clock() - start < 1.0)
+  local huge = websocket.connect(server .. "/ws")
+  huge:send("huge")
+  show(huge:receive())
+  print(huge:close_code() or 0)
+
+  -- close waits for what was sent to arrive, even with a message left unread.
+  local unread = websocket.connect(server .. "/ws")
+  unread:send("unread")
+  time.sleep(0.1)
+  unread:send(("last"):rep(500000))
+  unread:close()
+  local after = websocket.connect(server .. "/ws")
+  after:send("length of last")
+  show(after:receive())
+  local _, code = pcall(close_abnormally, after)
+  print(code or "")
+  -- This field hides nothing of the connection.
+  after.handle.unused = 5
+  after:send("still works")
+  show(after:receive())
 
   local _, _, refused = pcall(websocket.connect, server .. "/unknown", nil, nil)
   print((refused or ""):starts_with("websocket: " .. server .. "/unknown: "))
