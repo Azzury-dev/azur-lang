@@ -26,13 +26,24 @@ export function sleep(seconds: float)
   azur_rt_sleep(seconds)
 end
 
+function format_date(seconds: float, pattern: string, is_utc: bool): string
+  local whole = int(seconds)
+  if float(whole) > seconds then whole -= 1 end -- int cuts toward zero.
+  -- The added character tells an empty date from a failure.
+  local text = azur_rt_format_time(whole, pattern .. "|", is_utc)
+  if text == "" then
+    error(`time: cannot write the date {seconds} with this pattern`)
+  end
+  return text:sub(1, -2)
+end
+
 -- Date in the time zone of the computer. The pattern is that of C and Lua:
 -- "%Y-%m-%d %H:%M:%S" gives "2026-01-31 18:05:00".
 export function format(seconds: float, pattern: string): string
-  return azur_rt_format_time(int(seconds), pattern, false)
+  return format_date(seconds, pattern, false)
 end
 
 -- The same date, in UTC.
 export function format_utc(seconds: float, pattern: string): string
-  return azur_rt_format_time(int(seconds), pattern, true)
+  return format_date(seconds, pattern, true)
 end

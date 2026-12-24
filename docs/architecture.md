@@ -1,6 +1,6 @@
 # Compiler architecture
 
-State: v0.4 complete.
+State: v0.5 complete.
 
 ## Tools used
 

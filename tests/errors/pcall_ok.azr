@@ -1,0 +1,28 @@
+-- ok no longer says anything about text if a closure can change it.
+function read(n: int): string
+  return "a"
+end
+
+function shared()
+  local ok, text = pcall(read, 0)
+  local show = function()
+    if ok then print(text) end
+  end
+  ok = true
+  show()
+end
+
+function in_loop()
+  local ok, text = pcall(read, 0)
+  while true do
+    if ok then print(text) end
+    local change = function() ok = true end
+    change()
+  end
+end
+
+function main()
+  local text = "x"
+  local ok, result, text = pcall(read, 0)
+  if not ok then print(text) end
+end

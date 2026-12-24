@@ -90,7 +90,8 @@ static const Expression *find_update(const Statement *assign) {
 }
 
 // Is the text from start to end the same place as the one before the = sign? No if it has a
-// call, which would run once instead of twice, or a comment, which would be lost.
+// call, which would run once instead of twice, or a comment, which would be lost. A text with
+// values can hide a call.
 static bool is_same_place(const Statement *assign, const char *start, const char *end) {
     const char *place = assign->token.start;
     const char *place_end = assign->operator.start;
@@ -101,7 +102,7 @@ static bool is_same_place(const Statement *assign, const char *start, const char
         Token right = lexer_next(&second);
         if (left.kind != right.kind || left.length != right.length ||
             memcmp(left.start, right.start, left.length) != 0 ||
-            left.kind == TOKEN_LEFT_PAREN) {
+            left.kind == TOKEN_LEFT_PAREN || left.kind == TOKEN_TEXT) {
             return false;
         }
         if (left.kind == TOKEN_END_OF_FILE) {
@@ -125,11 +126,30 @@ static void shorten_assign(Shortener *shortener, const Statement *assign) {
     }
 }
 
+static void shorten_block(Shortener *shortener, const Statement *statement);
+
+// The assignments of the anonymous functions, in the order of the source.
+static void shorten_expression(Shortener *shortener, const Expression *expression) {
+    for (; expression != NULL; expression = expression->next) {
+        shorten_expression(shortener, expression->left);
+        shorten_expression(shortener, expression->entry_key);
+        shorten_expression(shortener, expression->arguments);
+        shorten_expression(shortener, expression->right);
+        if (expression->lambda != NULL) {
+            shorten_block(shortener, expression->lambda->body);
+        }
+    }
+}
+
 static void shorten_block(Shortener *shortener, const Statement *statement) {
     for (; statement != NULL; statement = statement->next) {
+        shorten_expression(shortener, statement->place);
         if (statement->kind == STATEMENT_ASSIGN) {
             shorten_assign(shortener, statement);
         }
+        shorten_expression(shortener, statement->value);
+        shorten_expression(shortener, statement->limit);
+        shorten_expression(shortener, statement->step);
         shorten_block(shortener, statement->body);
         shorten_block(shortener, statement->else_body);
     }
@@ -137,9 +157,17 @@ static void shorten_block(Shortener *shortener, const Statement *statement) {
 
 static FormattedText shorten_assignments(const Module *module) {
     Shortener shortener = {.position = module->source};
-    for (const Function *function = module->functions; function != NULL;
-         function = function->next) {
-        shorten_block(&shortener, function->body);
+    const Function *function = module->functions;
+    const Statement *global = module->globals;
+    while (function != NULL || global != NULL) { // Whichever comes first in the source.
+        if (global == NULL ||
+            (function != NULL && function->name.start < global->token.start)) {
+            shorten_block(&shortener, function->body);
+            function = function->next;
+        } else {
+            shorten_expression(&shortener, global->value);
+            global = global->next;
+        }
     }
     const char *end = module->source + module->length;
     append(&shortener.output, shortener.position, (size_t)(end - shortener.position));

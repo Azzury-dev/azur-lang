@@ -28,20 +28,12 @@ extern "azur" function azur_rt_program_args(): {string}
 
 -- Bytes first to last. A negative number counts from the end: -1 is the last one.
 export function string.sub(self: string, first: int, last: int?): string
-  if last == nil then
-    return azur_rt_sub(self, first, -1)
-  end
-  return azur_rt_sub(self, first, last)
+  return azur_rt_sub(self, first, last or -1)
 end
 
 -- Position of searched, looked for from start (1 by default).
 export function string.find(self: string, searched: string, start: int?): int?
-  local position = 0
-  if start == nil then
-    position = azur_rt_find(self, searched, 1)
-  else
-    position = azur_rt_find(self, searched, start)
-  end
+  local position = azur_rt_find(self, searched, start or 1)
   if position == 0 then
     return nil
   end
@@ -250,12 +242,15 @@ export function {string}.sort(self: {string}, before: ((string, string) -> bool)
 end
 
 -- Sorted pieces of size 1, then 2, then 4... are merged two by two, from one array to the
--- other.
+-- other. self only changes at the end: an error in before leaves it as it was.
 function {T}.merge_sort(self: {T}, before: (T, T) -> bool)
   local length = #self
   local source: {T} = {}
-  local target = self
-  for i, element in ipairs(self) do source[i] = element end
+  local target: {T} = {}
+  for i, element in ipairs(self) do
+    source[i] = element
+    target[i] = element
+  end
   local size = 1
   while size < length do
     for first = 1, length, 2 * size do
@@ -266,9 +261,7 @@ function {T}.merge_sort(self: {T}, before: (T, T) -> bool)
     source = sorted
     size *= 2
   end
-  if size > 1 and source ~= self then
-    for i, element in ipairs(source) do self[i] = element end
-  end
+  for i, element in ipairs(source) do self[i] = element end
 end
 
 -- Merges two neighboring pieces of self, each of this size, into the same place of target.

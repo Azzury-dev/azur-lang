@@ -32,3 +32,13 @@ function main()
   local x2 = x + 1
   print(x2)
 end
+local count = function(n: int)
+  n = n + 1
+  print(n)
+end
+function closures()
+  local x = 1
+  names[`k{next()}`] = names[`k{next()}`] + 1
+  local add = function() x = x + 1 return function() x = x * 2 end end
+  x = x + (function() x = x - 1 return x end)()
+end

@@ -1140,8 +1140,6 @@ static Import *parse_import(Parser *parser) {
     return ast_new_import(path, expect_name(parser));
 }
 
-// module = {import} {["export"] function | ["export"] extern function
-//          | ["export"] type declaration | local}
 Function *parser_parse_instance(Diagnostics *diagnostics, const Function *generic,
                                 Type *element, Type *key, TypeList *types) {
     const Module *module = generic->module;
@@ -1161,6 +1159,8 @@ Function *parser_parse_instance(Diagnostics *diagnostics, const Function *generi
     return instance;
 }
 
+// module = {import} {["export"] function | ["export"] extern function
+//          | ["export"] type declaration | local}
 bool parser_parse(Diagnostics *diagnostics, Module *module, TypeList *types) {
     Parser parser = {.diagnostics = diagnostics,
                      .lexer = lexer_create(module->source, module->length),

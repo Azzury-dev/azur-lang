@@ -323,6 +323,10 @@ static bool is_shared_name(const Checker *checker, Token name) {
     }
     NameUse use = {.name = name};
     find_use_in_block(&use, outermost->body, false);
+    for (const Contract *contract = outermost->contracts; contract != NULL;
+         contract = contract->next) {
+        find_use(&use, contract->condition, false);
+    }
     return use.is_assigned && use.is_used_in_lambda;
 }
 
@@ -1398,7 +1402,9 @@ static void learn_from(const Expression *condition, bool outcome) {
         // The ok of a pcall. For the other variables, both are NULL.
         const Variable *variable = condition->variable->declared;
         Variable *learned = outcome ? variable->not_nil_if_true : variable->not_nil_if_false;
-        if (learned != NULL && !can_change_elsewhere(learned)) {
+        // The type is unknown if the declaration is faulty.
+        if (learned != NULL && learned->type->kind == TYPE_OPTIONAL &&
+            !can_change_elsewhere(learned) && !can_change_elsewhere(variable)) {
             learned->is_not_nil = true;
         }
         return;
@@ -1643,6 +1649,16 @@ static bool has_default(const Expression *binary) {
             (left->kind == TYPE_OPTIONAL && left->element->kind != TYPE_BOOL));
 }
 
+// Here we forget that a variable is already known to be different from nil: a useless default
+// value is not an error.
+static void forget_not_nil(Expression *left) {
+    if (left->kind == EXPRESSION_VARIABLE && left->variable != NULL &&
+        left->variable->type->kind == TYPE_OPTIONAL &&
+        left->variable->type->element->kind != TYPE_BOOL) {
+        left->type = left->variable->type;
+    }
+}
+
 // The type is that of value. An x of type any must then hold it: this is checked at runtime.
 static const Type *check_default(Checker *checker, Expression *binary) {
     const Type *left = binary->left->type;
@@ -1670,6 +1686,9 @@ static const Type *check_binary(Checker *checker, Expression *binary) {
         return check_comparison_after_not(checker, binary);
     }
     check_value(checker, binary->left);
+    if (binary->token.kind == TOKEN_OR) {
+        forget_not_nil(binary->left);
+    }
     if (has_default(binary)) {
         return check_default(checker, binary);
     }

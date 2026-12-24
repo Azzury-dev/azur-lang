@@ -15,12 +15,25 @@ this file. `git log` gives the detail of what is done.
 - Speed of `strings` and `structs`: at the level of JavaScript or better.
 - v0.3 (tag `v0.3`): `error`, `pcall`, contracts, `--release`, modules.
 - v0.4 (tag `v0.4`): dictionaries, `pairs`, `ipairs`, `weak`, `any`, `type(x)`, `azur fmt`.
+- v0.5 (tag `v0.5`): project in English, functions as values, library, shorthands.
+
+## Summary of v0.5
+
+1. The whole project is in English. The error codes did not change.
+2. Functions are values: `(int) -> bool`, anonymous functions, `local function`, captures.
+3. Captured variables that change live in a counted box; the others are copied. No leak.
+4. Library without import: `sort`, `trim`, `contains`, `insert`, `filter`, `format`...
+5. Library with import: `std/json`, `std/file`, `std/math`, `std/time`.
+6. An unused function does not make the executable bigger: 17 KB for an empty program.
+7. Shorthands: `+= -= *= ..=`, `` `Bob has {hp} HP` ``, `x or value`, `continue`.
+8. `azur fmt` writes `x += 1` in place of `x = x + 1`.
+9. The review found 9 defects, all fixed and tested. The most serious: an `ok` of `pcall`
+   changed by a closure, and a parameter changed by a contract.
+10. No slowdown measured on the five programs of `benchmarks/`.
 
 ## In progress
 
-v0.5. Done: the project in English, `+= -= *= ..=`, strings with values, `x or value`,
-`continue`, functions as values, the library (`sort`, `contains`, `trim`...), `std/json`,
-`std/file`, `std/math`, `std/time`. Next: review, then tag.
+v0.6: packages.
 
 ## To do
 

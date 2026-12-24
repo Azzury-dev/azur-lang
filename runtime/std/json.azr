@@ -170,7 +170,11 @@ function Reader.number(self: Reader): any
   local text = azur_rt_sub(self.text, first, self.position - 1)
   local whole = text:to_int()
   if whole ~= nil and not is_float then return whole end
-  return text:to_float() or 0.0
+  local value = text:to_float()
+  if value == nil then
+    error(`json: number too large at position {first}: {text}`)
+  end
+  return value
 end
 
 -- The parts without \ are copied at once.

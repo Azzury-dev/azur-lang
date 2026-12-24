@@ -1,0 +1,43 @@
+-- Defects found by the review of v0.5.
+import "std/json" as json
+import "std/time" as time
+
+-- The parameter must live in a box: the contract changes it.
+function grow(text: string): string
+  requires (function() text = text .. "x" return true end)()
+  return text
+end
+
+function pad(fill: string?): string
+  fill = fill or " "
+  return "[" .. (fill or "?") .. "]"
+end
+
+function sort_with_error(numbers: {int})
+  local calls = 0
+  numbers:sort(function(a, b)
+    calls += 1
+    if calls == 10 then error("stop") end
+    return a < b
+  end)
+end
+
+function main()
+  local text = "ab" .. string(1)
+  print(grow(text))
+  print(text)
+  print(pad(nil))
+  print(pad("-"))
+
+  local numbers = { 8, 7, 6, 5, 4, 3, 2, 1 }
+  local ok = pcall(sort_with_error, numbers)
+  print(ok)
+  for _, number in ipairs(numbers) do print(number) end
+
+  local ok1, value1, too_large = pcall(json.decode, "[1e400]")
+  print(too_large or "")
+  print(time.format_utc(-0.5, "%Y-%m-%d %H:%M:%S"))
+  print("[" .. time.format_utc(0.0, "") .. "]")
+  local ok2, value2, too_far = pcall(time.format_utc, 1e17, "%Y")
+  print(too_far or "")
+end

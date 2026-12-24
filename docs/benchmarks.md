@@ -88,4 +88,7 @@ nobody else holds this string. For a long string, filling an array then calling
 more than 3% (`arrays`). As soon as a `pcall` is written somewhere, each call is followed
 by a test: `fib(40)`, which only makes calls, goes from 0.33 to 0.40 s (18% more).
 
+**v0.5**: no slowdown. `compute` 0.31 s, `strings` 0.22 s, `structs` 0.10 s, `arrays` 0.14 s,
+`mixed` 0.26 s.
+
 To redo the measurements: `python3 benchmarks/measure.py`.
