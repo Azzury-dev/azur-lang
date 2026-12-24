@@ -46,6 +46,7 @@ typedef enum {
     TOKEN_THEN,
     TOKEN_TRUE,
     TOKEN_TYPE,
+    TOKEN_WEAK,
     TOKEN_WHILE,
 
     // Opérateurs

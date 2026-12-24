@@ -69,12 +69,12 @@ static int test_names_exist(void) {
 
 static int test_keywords(void) {
     return check_kinds(
-        "and as break do else elseif end ensures export extern false for function if import in local nil not or pcall requires return then true type while",
+        "and as break do else elseif end ensures export extern false for function if import in local nil not or pcall requires return then true type weak while",
         (TokenKind[]){TOKEN_AND, TOKEN_AS, TOKEN_BREAK, TOKEN_DO, TOKEN_ELSE, TOKEN_ELSEIF, TOKEN_END,
                       TOKEN_ENSURES, TOKEN_EXPORT,
                       TOKEN_EXTERN, TOKEN_FALSE, TOKEN_FOR, TOKEN_FUNCTION, TOKEN_IF, TOKEN_IMPORT, TOKEN_IN, TOKEN_LOCAL, TOKEN_NIL, TOKEN_NOT,
                       TOKEN_OR, TOKEN_PCALL, TOKEN_REQUIRES, TOKEN_RETURN, TOKEN_THEN, TOKEN_TRUE, TOKEN_TYPE,
-                      TOKEN_WHILE,
+                      TOKEN_WEAK, TOKEN_WHILE,
                       TOKEN_END_OF_FILE});
 }
 

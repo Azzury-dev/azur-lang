@@ -36,6 +36,7 @@ struct Field {
     Token name;
     Type *type;
     unsigned index; // Rang dans la struct, à partir de 0.
+    bool is_weak;   // Désigne une table sans la garder en vie.
     Field *next;
 };
 
@@ -45,6 +46,7 @@ struct Structure {
     Token name;
     bool is_exported;
     Field *fields;
+    bool has_weak_users; // [checker] Un champ weak peut désigner cette struct.
     Structure *next;
     void *layout;  // [codegen] Sa forme en mémoire.
     void *destroy; // [codegen] Fonction qui libère ses champs, ou NULL.

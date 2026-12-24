@@ -1,0 +1,2 @@
+type A = {weak parent: A?, x: int}
+function main()

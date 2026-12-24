@@ -406,7 +406,9 @@ La v0.1 étend certaines de ces règles à `float` et `string` : voir la section
 - **`#d`** : nombre de clés. En Lua, `#` ne sait pas le faire.
 - **Parcourir** : `for clé, valeur in pairs(d) do`, dans l’ordre d’ajout, et `for i, valeur in ipairs(t) do` pour un tableau. La deuxième variable est facultative. `pairs` et `ipairs` n’existent que dans un `for`.
 - **Modifier pendant `pairs`** : remplacer une valeur et retirer une clé sont permis. Ajouter une clé provoque l’erreur E0213.
-- **Mot-clé ajouté** : `in`.
+- **`weak`** : devant un champ de type `T?`, où `T` est une struct : `weak parent: Noeud?`. Le champ ne garde pas la struct en vie, et vaut `nil` dès qu’elle est libérée. Il se lit et se modifie comme un autre champ.
+- **Limite de `weak`** : ni variable, ni case de tableau, ni valeur de dictionnaire. Une table rangée seulement dans un champ `weak` est libérée aussitôt.
+- **Mots-clés ajoutés** : `in` et `weak`.
 
 ### Test comparatif à la v0.2
 

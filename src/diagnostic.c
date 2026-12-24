@@ -129,6 +129,7 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_WRONG_KEY] = {"E0166", "mauvais type pour une clé de"},
     [DIAG_ENTRY_WITHOUT_KEY] = {"E0167", "clé absente, écris [clé] = valeur ou nom = valeur dans"},
     [DIAG_WRONG_PAIRS] = {"E0168", "mauvais type pour"},
+    [DIAG_WRONG_WEAK] = {"E0169", "weak demande une struct qui peut devenir nil, comme weak parent: Noeud?, pour le champ"},
     [DIAG_USAGE] = {"E0901", "utilisation : azur COMMANDE fichier.azr\n"
                    "  build   crée l'exécutable (--release à la fin : optimise, sans les contrats)\n"
                    "  run     compile puis lance (la suite est donnée au programme)\n"

@@ -1,0 +1,5 @@
+type A = { weak a: A, weak b: int?, weak c: {A}?, weak d: A?, weak e: Rien? }
+
+function main()
+  weak x = 1
+end

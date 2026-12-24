@@ -1,0 +1,4 @@
+tests/errors/weak.azr:1:17: erreur E0169 : weak demande une struct qui peut devenir nil, comme weak parent: Noeud?, pour le champ : 'a'
+tests/errors/weak.azr:1:28: erreur E0169 : weak demande une struct qui peut devenir nil, comme weak parent: Noeud?, pour le champ : 'b'
+tests/errors/weak.azr:1:42: erreur E0169 : weak demande une struct qui peut devenir nil, comme weak parent: Noeud?, pour le champ : 'c'
+tests/errors/weak.azr:1:71: erreur E0103 : type inconnu : 'Rien'

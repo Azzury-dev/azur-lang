@@ -43,6 +43,20 @@ typedef struct {
     char bytes[];
 } String;
 
+// Une struct que des champs weak peuvent désigner a un troisième champ caché. Ces champs ne
+// contiennent pas son adresse mais celle de weak, un objet compté comme les autres, qui
+// oublie la struct quand elle est libérée.
+typedef struct Weak Weak;
+typedef struct {
+    Object object;
+    Weak *weak; // NULL tant qu'aucun champ weak ne l'a désignée.
+} WeakTarget;
+
+struct Weak {
+    Object object;
+    WeakTarget *target; // NULL une fois la struct libérée.
+};
+
 // Tableau. codegen.c lit ces champs directement (array_layout).
 typedef struct {
     Object object;
@@ -78,6 +92,9 @@ void azur_rt_destroy(Object *object);
 void azur_rt_release(Object *object);
 void azur_rt_drop(Object *object, Object **dead);
 Object *azur_rt_new_object(int64_t size, Destroy *destroy);
+Weak *azur_rt_weak_from(WeakTarget *target);
+WeakTarget *azur_rt_weak_target(const Weak *weak);
+void azur_rt_forget_target(WeakTarget *target, Object **dead);
 String *azur_rt_string_from_int(int64_t value);
 String *azur_rt_string_from_c(const char *text);
 String *azur_rt_string_from_float(double value);
@@ -311,6 +328,34 @@ void azur_rt_release(Object *object) {
     azur_rt_drop(object, &dead);
     if (dead != NULL) {
         azur_rt_destroy(dead);
+    }
+}
+
+// --- Références weak ---
+
+// Ce qu'il faut ranger dans un champ weak pour désigner target. L'appelant le possède.
+Weak *azur_rt_weak_from(WeakTarget *target) {
+    if (target == NULL) {
+        return NULL;
+    }
+    if (target->weak == NULL) {
+        target->weak = (Weak *)azur_rt_new_object(sizeof(Weak), NULL);
+        target->weak->target = target;
+    }
+    target->weak->object.references++;
+    return target->weak;
+}
+
+// Ce que désigne un champ weak, ou NULL. La struct n'est que prêtée.
+WeakTarget *azur_rt_weak_target(const Weak *weak) {
+    return weak != NULL ? weak->target : NULL;
+}
+
+// target va être libérée : ses champs weak vaudront nil. Même usage que azur_rt_drop.
+void azur_rt_forget_target(WeakTarget *target, Object **dead) {
+    if (target->weak != NULL) {
+        target->weak->target = NULL;
+        azur_rt_drop(&target->weak->object, dead);
     }
 }
 

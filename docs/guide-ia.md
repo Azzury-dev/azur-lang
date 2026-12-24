@@ -106,7 +106,10 @@ end
   l'entrée, et `ensures result >= 0`, vérifié au retour.
 - **Modules** : `import "dossier/joueur" as joueur` en haut du fichier, chemin sans `.azr` et
   relatif au fichier. Puis `joueur.creer()` et le type `joueur.Joueur`. Le module marque
-  `export` devant `function` ou `type`. Aucune variable ne doit s'appeler comme un module. Pas de `require`, pas de table renvoyée.
+  `export` devant `function` ou `type`. Aucune variable ne doit s'appeler comme un module. Pas
+  de `require`, pas de table renvoyée.
+- **Cycles** : deux tables qui se désignent ne sont jamais libérées. Écris `weak parent: Noeud?`
+  dans le `type` de l'enfant : le champ devient `nil` à la mort du parent.
 - **Mathématiques** : déclare la fonction C, par exemple
   `extern "m" function sqrt(x: float): float`, puis appelle `sqrt(2.0)`.
 - **Boucles** : `for i = 1, n do` et `for i = n, 1, -1 do`, avec des `int`. `while`. `break`

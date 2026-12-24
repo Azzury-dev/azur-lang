@@ -419,6 +419,7 @@ static void print_structure(const Structure *structure, FILE *output) {
     print_token(structure->name, output);
     fputs(" = {", output);
     for (const Field *field = structure->fields; field != NULL; field = field->next) {
+        fputs(field->is_weak ? "weak " : "", output);
         print_token(field->name, output);
         fprintf(output, ": %s%s", field->type->name, field->next != NULL ? ", " : "");
     }

@@ -83,6 +83,9 @@ typedef struct {
     LLVMValueRef destroy;
     LLVMValueRef cold_release; // Fait comme release, sans être recopiée.
     LLVMValueRef drop;
+    LLVMValueRef weak_from;
+    LLVMValueRef weak_target;
+    LLVMValueRef forget_target;
     LLVMValueRef new_object;
     LLVMValueRef new_array;
     LLVMValueRef array_append;
@@ -317,26 +320,44 @@ static LLVMValueRef c_text_constant(Codegen *codegen, const char *text) {
 // --- Structs ---
 
 // En mémoire, une struct commence comme Object dans runtime.c : le compteur et la
-// fonction destroy. Ses champs viennent ensuite.
+// fonction destroy. Ses champs viennent ensuite, après le champ caché weak (WeakTarget) si
+// un champ weak peut la désigner.
 #define HEADER_FIELDS 2
+#define WEAK_FIELD HEADER_FIELDS
+
+static unsigned first_field(const Structure *structure) {
+    return structure->has_weak_users ? HEADER_FIELDS + 1 : HEADER_FIELDS;
+}
+
+static LLVMValueRef field_address(const Codegen *codegen, const Structure *structure,
+                                  LLVMValueRef object, const Field *field) {
+    return LLVMBuildStructGEP2(codegen->builder, structure->layout, object,
+                               first_field(structure) + field->index, "field");
+}
 
 static LLVMTypeRef struct_layout(const Codegen *codegen, const Structure *structure) {
-    unsigned count = HEADER_FIELDS;
+    unsigned count = first_field(structure);
     for (const Field *field = structure->fields; field != NULL; field = field->next) {
         count++;
     }
     LLVMTypeRef *types = allocate(count * sizeof(LLVMTypeRef));
     types[0] = codegen->int_type;
     types[1] = codegen->object_type;
+    if (structure->has_weak_users) {
+        types[WEAK_FIELD] = codegen->object_type;
+    }
     for (const Field *field = structure->fields; field != NULL; field = field->next) {
-        types[HEADER_FIELDS + field->index] = llvm_type(codegen, field->type);
+        types[first_field(structure) + field->index] = llvm_type(codegen, field->type);
     }
     LLVMTypeRef layout = LLVMStructTypeInContext(codegen->context, types, count, false);
     free(types);
     return layout;
 }
 
-static bool has_counted_field(const Structure *structure) {
+static bool needs_destroy(const Structure *structure) {
+    if (structure->has_weak_users) {
+        return true;
+    }
     for (const Field *field = structure->fields; field != NULL; field = field->next) {
         if (is_counted(field->type)) {
             return true;
@@ -357,14 +378,17 @@ static LLVMValueRef create_destroy(Codegen *codegen, const Structure *structure)
     continue_in(codegen, new_block(codegen, "entry"));
     for (const Field *field = structure->fields; field != NULL; field = field->next) {
         if (is_counted(field->type)) {
-            LLVMValueRef address = LLVMBuildStructGEP2(
-                codegen->builder, structure->layout, LLVMGetParam(function, 0),
-                HEADER_FIELDS + field->index, "field");
+            LLVMValueRef address =
+                field_address(codegen, structure, LLVMGetParam(function, 0), field);
             LLVMValueRef object = LLVMBuildLoad2(codegen->builder, codegen->object_type,
                                                  address, "object");
             LLVMValueRef arguments[] = {object, LLVMGetParam(function, 1)};
             call_function(codegen, codegen->drop, arguments, 2);
         }
+    }
+    if (structure->has_weak_users) {
+        LLVMValueRef arguments[] = {LLVMGetParam(function, 0), LLVMGetParam(function, 1)};
+        call_function(codegen, codegen->forget_target, arguments, 2);
     }
     LLVMBuildRetVoid(codegen->builder);
     return function;
@@ -373,7 +397,7 @@ static LLVMValueRef create_destroy(Codegen *codegen, const Structure *structure)
 static void declare_structure(Codegen *codegen, Structure *structure) {
     structure->layout = struct_layout(codegen, structure);
     structure->destroy =
-        has_counted_field(structure) ? create_destroy(codegen, structure) : NULL;
+        needs_destroy(structure) ? create_destroy(codegen, structure) : NULL;
 }
 
 // --- Fonctions du programme ---
@@ -659,9 +683,9 @@ static bool contains_call(const Expression *expression) {
 }
 
 // Vrai pour a, a.b, a.b[i].c... : tant qu'aucun code ne s'exécute, a garde ces objets en
-// vie, il est donc inutile de les compter.
+// vie, il est donc inutile de les compter. Un champ weak, lui, ne garde rien en vie.
 static bool is_path(const Expression *expression) {
-    while (expression->kind == EXPRESSION_FIELD ||
+    while ((expression->kind == EXPRESSION_FIELD && !expression->field->is_weak) ||
            (expression->kind == EXPRESSION_INDEX && !contains_call(expression->right))) {
         expression = expression->left;
     }
@@ -1376,20 +1400,17 @@ static LLVMValueRef generate_call(Codegen *codegen, const Expression *call) {
     return result;
 }
 
-static LLVMValueRef field_address(const Codegen *codegen, const Type *type,
-                                  LLVMValueRef object, const Field *field) {
-    return LLVMBuildStructGEP2(codegen->builder, type->structure->layout, object,
-                               HEADER_FIELDS + field->index, "field");
-}
-
 // Si lend est vrai, le champ est prêté : access doit être un chemin (is_path).
 static LLVMValueRef generate_field(Codegen *codegen, const Expression *access,
                                    bool lend) {
     Operand owner = generate_operand(codegen, access->left, true);
     LLVMValueRef address =
-        field_address(codegen, access->left->type, owner.value, access->field);
+        field_address(codegen, access->left->type->structure, owner.value, access->field);
     LLVMValueRef value = LLVMBuildLoad2(codegen->builder, llvm_type(codegen, access->type),
                                         address, "value");
+    if (access->field->is_weak) {
+        value = call_function(codegen, codegen->weak_target, &value, 1);
+    }
     if (is_counted(access->type) && !lend) {
         retain(codegen, value);
     }
@@ -1432,7 +1453,8 @@ static LLVMValueRef generate_access(Codegen *codegen, const Expression *access, 
 // des T?.
 static void set_missing_fields(Codegen *codegen, const Expression *table,
                                LLVMValueRef object) {
-    for (const Field *field = table->type->structure->fields; field != NULL;
+    const Structure *structure = table->type->structure;
+    for (const Field *field = structure->fields; field != NULL;
          field = field->next) {
         const Expression *entry = table->arguments;
         while (entry != NULL && entry->entry_field != field) {
@@ -1441,9 +1463,20 @@ static void set_missing_fields(Codegen *codegen, const Expression *table,
         if (entry == NULL) {
             LLVMBuildStore(codegen->builder,
                            LLVMConstNull(llvm_type(codegen, field->type)),
-                           field_address(codegen, table->type, object, field));
+                           field_address(codegen, structure, object, field));
         }
     }
+}
+
+// Ce qu'il faut ranger dans field pour lui donner value. Possède value, et donne un objet
+// possédé.
+static LLVMValueRef field_content(Codegen *codegen, const Field *field, LLVMValueRef value) {
+    if (!field->is_weak) {
+        return value;
+    }
+    LLVMValueRef weak = call_function(codegen, codegen->weak_from, &value, 1);
+    release(codegen, value);
+    return weak;
 }
 
 static LLVMValueRef generate_struct(Codegen *codegen, const Expression *table) {
@@ -1457,9 +1490,15 @@ static LLVMValueRef generate_struct(Codegen *codegen, const Expression *table) {
 
     unsigned index = 0;
     for (const Expression *entry = table->arguments; entry != NULL; entry = entry->next) {
-        LLVMBuildStore(codegen->builder, values[index],
-                       field_address(codegen, table->type, object, entry->entry_field));
+        const Field *field = entry->entry_field;
+        LLVMBuildStore(codegen->builder, field_content(codegen, field, values[index]),
+                       field_address(codegen, structure, object, field));
         index++;
+    }
+    if (structure->has_weak_users) {
+        LLVMBuildStore(codegen->builder, LLVMConstNull(codegen->object_type),
+                       LLVMBuildStructGEP2(codegen->builder, structure->layout, object,
+                                           WEAK_FIELD, "weak"));
     }
     free(values);
     set_missing_fields(codegen, table, object);
@@ -1844,8 +1883,9 @@ static void generate_assign_field(Codegen *codegen, const Expression *place,
     Operand owner = generate_operand(codegen, place->left, !contains_call(new_value));
     LLVMValueRef value = generate_owned(codegen, new_value);
     replace_value(codegen, place->type,
-                  field_address(codegen, place->left->type, owner.value, place->field),
-                  value);
+                  field_address(codegen, place->left->type->structure, owner.value,
+                                place->field),
+                  field_content(codegen, place->field, value));
     release_operand(codegen, owner);
 }
 
@@ -2285,6 +2325,12 @@ static void declare_object_functions(Codegen *codegen) {
 
     codegen->destroy = declare_action(codegen, "azur_rt_destroy", object);
     codegen->cold_release = declare_action(codegen, "azur_rt_release", object);
+    codegen->weak_from =
+        declare_runtime_function(codegen, "azur_rt_weak_from", object, &object, 1);
+    codegen->weak_target =
+        declare_runtime_function(codegen, "azur_rt_weak_target", object, &object, 1);
+    codegen->forget_target = declare_runtime_function(
+        codegen, "azur_rt_forget_target", codegen->nothing_type, drop_types, 2);
     codegen->drop = declare_runtime_function(codegen, "azur_rt_drop",
                                              codegen->nothing_type, drop_types, 2);
     codegen->new_object = declare_runtime_function(codegen, "azur_rt_new_object", object,

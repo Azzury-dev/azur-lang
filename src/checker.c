@@ -1656,10 +1656,23 @@ static void check_structure_name(Checker *checker, const Structure *structure) {
     }
 }
 
+static void check_weak_field(Checker *checker, const Field *field) {
+    const Type *type = field->type;
+    if (type->kind == TYPE_OPTIONAL && type->element->kind == TYPE_STRUCT) {
+        type->element->structure->has_weak_users = true;
+    } else if (type->kind != TYPE_UNKNOWN) {
+        diagnostic_report_source(error_at(checker, field->name), DIAG_WRONG_WEAK,
+                                 token_text(field->name));
+    }
+}
+
 static void check_structure(Checker *checker, const Structure *structure) {
     check_structure_name(checker, structure);
     for (Field *field = structure->fields; field != NULL; field = field->next) {
         resolve_type(checker, field->type);
+        if (field->is_weak) {
+            check_weak_field(checker, field);
+        }
         const Field *first = find_field(structure, field->name);
         if (first != field) {
             diagnostic_report_duplicate(error_at(checker, field->name),

@@ -1,0 +1,79 @@
+type Noeud = { nom: string, enfants: {Noeud}, weak parent: Noeud? }
+type Ville = { nom: string, weak maire: Personne?, habitants: {Personne} }
+type Personne = { nom: string, weak ville: Ville?, weak ami: Personne? }
+
+function ajouter(parent: Noeud, nom: string): Noeud
+  local enfant: Noeud = { nom = nom .. "!", enfants = {}, parent = parent }
+  parent.enfants[#parent.enfants + 1] = enfant
+  return enfant
+end
+
+function chemin(noeud: Noeud): string
+  local parent = noeud.parent
+  if parent ~= nil then
+    return chemin(parent) .. "/" .. noeud.nom
+  end
+  return noeud.nom
+end
+
+function orphelin(): Noeud
+  local racine: Noeud = { nom = "racine" .. string(1), enfants = {} }
+  local enfant = ajouter(racine, "a")
+  print(chemin(enfant))
+  return enfant -- racine meurt ici.
+end
+
+function rate(p: Personne)
+  p.ami = { nom = "aussitôt" .. string(2) }
+  error("raté")
+end
+
+function main()
+  local racine: Noeud = { nom = "r" .. string(0), enfants = {} }
+  local a = ajouter(racine, "a")
+  local b = ajouter(a, "b")
+  print(chemin(b))
+  local seul = orphelin()
+  print(seul.parent == nil)
+  print(chemin(seul))
+
+  -- Deux types qui se désignent, un objet qui se désigne lui-même.
+  local ville: Ville = { nom = "V", habitants = {} }
+  for i = 1, 3 do
+    local p: Personne = { nom = "P" .. string(i), ville = ville }
+    ville.habitants[#ville.habitants + 1] = p
+    p.ami = p
+    ville.maire = p
+  end
+  local maire = ville.maire
+  if maire ~= nil then
+    print(maire.nom)
+    local ici = maire.ville
+    if ici ~= nil then
+      print(ici.nom .. string(ici == ville))
+    end
+  end
+  maire = nil
+  ville.habitants[3] = nil
+  print(ville.maire == nil)
+
+  local p = ville.habitants[1]
+  p.ami = ville.habitants[2]
+  local ami = p.ami
+  if ami ~= nil then
+    print(ami == ville.habitants[2])
+  end
+  p.ami = nil
+  print(p.ami == nil)
+  local ok, m = pcall(rate, p)
+  if not ok then print(m) end
+  print(p.ami == nil)
+
+  -- Une longue chaîne dans les deux sens est libérée sans épuiser la pile.
+  local debut: Noeud = { nom = "0", enfants = {} }
+  local fin = debut
+  for i = 1, 200000 do
+    fin = ajouter(fin, "x")
+  end
+  print(fin.parent ~= nil)
+end

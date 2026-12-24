@@ -97,3 +97,5 @@ ou dit le contraire.
 | Clé ajoutée pendant `pairs` | Erreur E0213, à l'exécution | En Lua, le parcours devient imprévisible. Une erreur claire vaut mieux. |
 | `#d` | Nombre de clés | Utile, et gratuit : ce nombre est déjà connu. Un transpileur Luau devra le compter avec une fonction. |
 | Clés permises | `string` et `int` | Une table comme clé se comparerait par adresse, et un `float` pose le problème de `nan`. |
+| Méthode de `weak` | Le champ contient l'adresse d'un petit objet compté, qui connaît la struct et l'oublie à sa mort | Le comptage ordinaire ne change pas. Seules les structs visées par un champ `weak` ont 8 octets de plus. |
+| Où écrire `weak` | Seulement devant un champ `T?`, avec `T` une struct | C'est le cas de la spec, un parent et ses enfants. |

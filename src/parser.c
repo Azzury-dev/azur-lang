@@ -816,6 +816,16 @@ static Statement *parse_block(Parser *parser) {
 // --- Déclarations ---
 
 // déclaration de type = "type" NOM "=" "{" NOM ":" type {"," NOM ":" type} [","] "}"
+// champ = ["weak"] NOM ":" type
+static Field *parse_field(Parser *parser) {
+    bool is_weak = match(parser, TOKEN_WEAK);
+    Token name = expect_name(parser);
+    expect(parser, TOKEN_COLON);
+    Field *field = ast_new_field(name, parse_type(parser));
+    field->is_weak = is_weak;
+    return field;
+}
+
 static Structure *parse_structure(Parser *parser) {
     expect(parser, TOKEN_TYPE);
     Structure *structure = ast_new_structure(expect_new_name(parser));
@@ -825,9 +835,7 @@ static Structure *parse_structure(Parser *parser) {
     expect(parser, TOKEN_ASSIGN);
     expect(parser, TOKEN_LEFT_BRACE);
     do {
-        Token name = expect_name(parser);
-        expect(parser, TOKEN_COLON);
-        *slot = ast_new_field(name, parse_type(parser));
+        *slot = parse_field(parser);
         (*slot)->index = index++;
         slot = &(*slot)->next;
     } while (match(parser, TOKEN_COMMA) && !check(parser, TOKEN_RIGHT_BRACE));

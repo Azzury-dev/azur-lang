@@ -125,6 +125,14 @@ dit où trouver une clé dans `entries`. Retirer une clé marque seulement sa ca
 pas besoin de connaître son type. `for ... in` range la table dans une variable cachée,
 `statement->collection`, qui la garde en vie pendant la boucle.
 
+## Les champs weak
+
+Une struct que vise un champ `weak` (`has_weak_users`) a un champ caché après l'en-tête. Il
+contient un objet `Weak` (`runtime.c`), créé à la première utilisation. Le champ `weak`
+contient l'adresse de cet objet et non celle de la struct : `field_content` la prépare,
+`azur_rt_weak_target` retrouve la struct. Quand celle-ci meurt, sa fonction `destroy` appelle
+`azur_rt_forget_target`, et tous ses champs `weak` valent `nil`.
+
 ## Les modules
 
 - `load_import` (`modules.c`) charge un fichier juste avant celui qui l'importe.
