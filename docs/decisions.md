@@ -58,3 +58,16 @@ Robin a validé les choix de la v0.1 et de la v0.2 le 24 décembre 2026.
 | `local` de fichier | Son calcul ne peut pas appeler une fonction du même fichier | Cette fonction pourrait lire un `local` qui n'a pas encore de valeur. |
 | Récursion infinie | Signal intercepté, message sans ligne | Un contrôle à chaque appel ralentissait `fib(40)` de 22 %. |
 | `return f(n)` | Ne devient jamais une boucle, contrairement à Lua | Sinon une récursion infinie, erreur fréquente, tournerait sans rien dire. |
+| Compteurs écrits en LLVM | `retain` et `release` sont dans `codegen.c`, pas dans `runtime.c` | 21 % de moins sur `structs`, pour une quarantaine de lignes. |
+| Réserve de petits objets | Pas ajoutée | Gain sur un seul benchmark, et Valgrind ne verrait plus les objets utilisés après leur libération. |
+
+### Proposé, à valider
+
+Tirés du test avec des IA (`docs/test-ia.md`). Rien n'est fait, car la spec ne les prévoit pas
+ou dit le contraire.
+
+- `<` et les autres comparaisons entre textes, octet par octet. La spec les refuse.
+- Un tri fourni pour les tableaux. Sans fonction en paramètre, seulement pour `{int}`,
+  `{float}` et `{string}`.
+- Un format à N décimales, une fonction qui retire les espaces autour d'un texte, l'inverse de
+  `s:byte(i)`, et l'échappement `\r`.

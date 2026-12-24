@@ -203,8 +203,8 @@ static LLVMBasicBlockRef begin_counting(Codegen *codegen, const char *name, int6
     return end;
 }
 
-// Écrit retain et release en LLVM plutôt que dans runtime.c : voir le début de la partie
-// « Objets » de ce fichier.
+// Écrit retain et release en LLVM plutôt que dans runtime.c : ce sont les fonctions les plus
+// appelées de toutes, et LLVM peut ainsi les recopier là où elles servent.
 static void generate_counting(Codegen *codegen) {
     LLVMBuilderRef builder = codegen->builder;
     LLVMValueRef count;

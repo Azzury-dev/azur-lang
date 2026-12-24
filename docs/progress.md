@@ -10,17 +10,17 @@ ce fichier. `git log` donne le détail de ce qui est fini.
 - v0.2 (tag `v0.2`) : structs, `T?`, tableaux, méthodes, `extern`.
 - Test comparatif avec Python et JavaScript (`docs/benchmarks.md`).
 - Exemples à essayer dans `examples/`.
+- v0.2.1 (tag `v0.2.1`) : textes, clavier, `local` de fichier, récursion infinie.
+- Test avec des IA neuves, deux tours (`docs/test-ia.md`).
+- Vitesse de `strings` et `structs` : au niveau de JavaScript ou mieux.
 
 ## En cours
 
-v0.2.1 : textes, clavier, `local` de fichier, récursion infinie.
+v0.3 : `error`, `pcall`, contrats, modules.
 
 ## Reste à faire
 
 - Test comparatif avec Rust, qui n'est pas installé.
-- `docs/guide-ia.md` et test avec des IA neuves (8 exercices, deux tours).
-- Vitesse de `strings` et `structs` face à JavaScript.
-- v0.3 : `error`, `pcall`, contrats, modules.
 - v0.4 : dictionnaires, `any`, `weak`, `azur fmt`.
 
 ## Limites connues

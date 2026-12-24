@@ -61,6 +61,7 @@ end
   2 décimales, calcule en centièmes avec `int(x * 100.0 + 0.5)`.
 - **Textes** : `..` ne colle que des `string` : écris `"n = " .. string(n)`. Pas de `<`
   entre textes : pour l'ordre alphabétique, compare les `s:byte(i)`.
+  Échappements : `\n \t \" \\` seulement.
 - **Conditions** : `if`, `while`, `and`, `or`, `not` demandent des `bool`. Écris
   `if x ~= nil then`, pas `if x then`. `a and b or c` ne sert pas de choix : utilise `if`.
 - **`print`** : un seul argument, `int`, `float`, `bool` ou `string`.
@@ -116,7 +117,7 @@ end
 | `s:split(" ")` | `{string}`. Deux séparateurs de suite donnent un texte vide `""` |
 | `textes:join(",")` | Colle un `{string}`, plus rapide que `..` dans une boucle |
 | `s:byte(i)` | Valeur de l'octet, `int?` : `nil` hors limites |
-| `s:to_int()`, `s:to_float()` | `int?`, `float?`, ou `nil`. `"9"` devient `9` ou `9.0`, `"1.5"` n'est pas un `int` |
+| `s:to_int()`, `s:to_float()` | `int?`, `float?`, ou `nil`. Espaces et signe permis. `"1.5"` n'est pas un `int` |
 | `read_line()` | Ligne suivante sans son retour à la ligne, `string?`, `nil` à la fin |
 | `program_args()` | Arguments du programme, `{string}` |
 

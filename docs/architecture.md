@@ -133,6 +133,9 @@ l'appel, donc un paramètre n'est pas libéré, sauf s'il est modifié dans la f
 
 Les textes écrits dans le code ont un compteur négatif, et ne sont jamais libérés.
 
+`generate_counting` écrit lui-même `.retain` et `.release` en LLVM, pour la vitesse. Quand un
+compteur arrive à zéro, `.release` appelle `azur_rt_destroy`, dans `runtime.c`.
+
 Une struct commence en mémoire comme `Object`, puis viennent ses champs
 (`struct_layout`). Si elle contient des objets, `create_destroy` produit la fonction
 qui les rend. Les objets morts attendent dans une liste (`azur_rt_drop`) au lieu de se
@@ -221,6 +224,7 @@ la fonction `diagnostic_report_...` dont la forme convient.
 - `tests/run_depth.sh` : fabrique des programmes très profonds et vérifie E0019.
 - `tests/run_leaks.sh` : lance `tests/programs/` sous Valgrind. Toute nouvelle
   valeur comptée a besoin d'un programme ici, avec `return` et `break`.
+- `tests/run_guide.sh` : compile et lance les exemples de `docs/guide-ia.md`.
 - `tests/run_build.sh` : noms de fichiers difficiles, fichiers temporaires.
 
 ## Comment ajouter un mot-clé
