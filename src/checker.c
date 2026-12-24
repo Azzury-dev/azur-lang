@@ -124,7 +124,18 @@ static Builtin find_builtin(Token name) {
 static Function *find_function(const Checker *checker, Token name) {
     for (Function *function = checker->functions; function != NULL;
          function = function->next) {
-        if (same_name(function->name, name)) {
+        if (function->receiver == NULL && same_name(function->name, name)) {
+            return function;
+        }
+    }
+    return NULL;
+}
+
+static Function *find_method(const Checker *checker, const Type *receiver, Token name) {
+    for (Function *function = checker->functions; function != NULL;
+         function = function->next) {
+        if (function->receiver != NULL && same_type(function->receiver, receiver) &&
+            same_name(function->name, name)) {
             return function;
         }
     }
@@ -324,7 +335,9 @@ static void report_unknown_function(Checker *checker, Token name) {
     Suggestion suggestion = start_suggestion(name);
     for (const Function *function = checker->functions; function != NULL;
          function = function->next) {
-        consider_name(&suggestion, function->name);
+        if (function->receiver == NULL) {
+            consider_name(&suggestion, function->name);
+        }
     }
     for (size_t i = 0; i < builtin_count; i++) {
         consider_name(&suggestion, builtin_names[i].name);
@@ -341,6 +354,11 @@ static bool expect_argument_count(Checker *checker, const Expression *call,
     for (const Expression *argument = call->arguments; argument != NULL;
          argument = argument->next) {
         count++;
+    }
+    if (call->kind == EXPRESSION_METHOD_CALL) {
+        // Ce qui est avant les deux-points n'est pas un argument pour l'auteur.
+        count--;
+        expected--;
     }
     if (count != expected) {
         diagnostic_report_argument_count(error_at(checker, call->token),
@@ -413,15 +431,29 @@ static const Type *check_builtin_call(Checker *checker, const Expression *call) 
     return &type_nothing;
 }
 
-// Peut renvoyer TYPE_NOTHING : c'est permis quand l'appel sert d'instruction.
-static const Type *check_call(Checker *checker, Expression *call) {
-    const Function *function = find_function(checker, call->token);
-    const Parameter *parameter = function != NULL ? function->parameters : NULL;
-    for (Expression *argument = call->arguments; argument != NULL;
-         argument = argument->next) {
+// parameter est celui du premier argument, ou NULL si la fonction est inconnue.
+static void check_argument_values(Checker *checker, Expression *argument,
+                                  const Parameter *parameter) {
+    for (; argument != NULL; argument = argument->next) {
         check_value_as(checker, argument, parameter != NULL ? parameter->type : NULL);
         parameter = parameter != NULL ? parameter->next : NULL;
     }
+}
+
+// Fin commune aux appels de fonctions et de méthodes, une fois function trouvée.
+static const Type *check_function_call(Checker *checker, Expression *call,
+                                       const Function *function) {
+    check_arguments(checker, call, function);
+    call->function = function;
+    call->type = function->return_type != NULL ? function->return_type : &type_nothing;
+    return call->type;
+}
+
+// Peut renvoyer TYPE_NOTHING : c'est permis quand l'appel sert d'instruction.
+static const Type *check_call(Checker *checker, Expression *call) {
+    const Function *function = find_function(checker, call->token);
+    check_argument_values(checker, call->arguments,
+                          function != NULL ? function->parameters : NULL);
 
     call->builtin = find_builtin(call->token);
     if (call->builtin != BUILTIN_NONE) {
@@ -431,10 +463,46 @@ static const Type *check_call(Checker *checker, Expression *call) {
     if (function == NULL) {
         report_unknown_function(checker, call->token);
         call->type = &type_unknown;
-    } else {
-        check_arguments(checker, call, function);
-        call->type = function->return_type != NULL ? function->return_type : &type_nothing;
+        return call->type;
     }
+    return check_function_call(checker, call, function);
+}
+
+static void report_unknown_method(Checker *checker, Token name, const Type *receiver) {
+    if (receiver->kind == TYPE_OPTIONAL &&
+        find_method(checker, receiver->element, name) != NULL) {
+        diagnostic_report_type(error_at(checker, name), DIAG_WRONG_RECEIVER,
+                               token_text(name), receiver->element->name, receiver->name);
+        return;
+    }
+    Suggestion suggestion = start_suggestion(name);
+    for (const Function *function = checker->functions; function != NULL;
+         function = function->next) {
+        if (function->receiver != NULL && same_type(function->receiver, receiver)) {
+            consider_name(&suggestion, function->name);
+        }
+    }
+    diagnostic_report_unknown(error_at(checker, name), DIAG_UNKNOWN_METHOD,
+                              token_text(name), token_text(suggestion.best));
+}
+
+// Comme check_call, mais la fonction dépend aussi du type avant les deux-points.
+static const Type *check_method_call(Checker *checker, Expression *call) {
+    const Type *receiver = check_value(checker, call->arguments);
+    const Function *method = find_method(checker, receiver, call->token);
+    // Le premier paramètre, self, correspond à ce qui est avant les deux-points. Il
+    // peut manquer si la méthode est fautive.
+    const Parameter *parameter = method != NULL ? method->parameters : NULL;
+    check_argument_values(checker, call->arguments->next,
+                          parameter != NULL ? parameter->next : NULL);
+
+    if (method != NULL) {
+        return check_function_call(checker, call, method);
+    }
+    if (receiver->kind != TYPE_UNKNOWN) {
+        report_unknown_method(checker, call->token, receiver);
+    }
+    call->type = &type_unknown;
     return call->type;
 }
 
@@ -923,6 +991,9 @@ static const Type *check_value_as(Checker *checker, Expression *expression,
     case EXPRESSION_CALL:
         type = check_call(checker, expression);
         break;
+    case EXPRESSION_METHOD_CALL:
+        type = check_method_call(checker, expression);
+        break;
     case EXPRESSION_TABLE:
         type = check_table(checker, expression, expected);
         break;
@@ -1143,7 +1214,11 @@ static void check_statement(Checker *checker, Statement *statement) {
         }
         break;
     case STATEMENT_CALL:
-        check_call(checker, statement->value);
+        if (statement->value->kind == EXPRESSION_METHOD_CALL) {
+            check_method_call(checker, statement->value);
+        } else {
+            check_call(checker, statement->value);
+        }
         break;
     case STATEMENT_IF:
         check_if(checker, statement);
@@ -1211,9 +1286,42 @@ static void check_function_name(Checker *checker, const Function *function) {
     }
 }
 
+static void check_method_name(Checker *checker, const Function *method) {
+    const Type *receiver = method->receiver;
+    const Function *first = find_method(checker, receiver, method->name);
+    if (receiver->kind == TYPE_UNKNOWN) {
+        return;
+    }
+    if (first != method) {
+        diagnostic_report_duplicate(error_at(checker, method->name),
+                                    DIAG_DUPLICATE_FUNCTION, token_text(method->name),
+                                    first->name.line);
+    }
+    if (receiver->kind == TYPE_STRUCT &&
+        find_field(receiver->structure, method->name) != NULL) {
+        diagnostic_report_source(error_at(checker, method->name), DIAG_METHOD_IS_FIELD,
+                                 token_text(method->name));
+    }
+}
+
+static void check_self(Checker *checker, const Function *method) {
+    const Token self = {.start = "self", .length = 4};
+    const Parameter *first = method->parameters;
+    if (first == NULL || !same_name(first->name, self) ||
+        !same_type(first->type, method->receiver)) {
+        diagnostic_report_source(error_at(checker, method->name), DIAG_WRONG_SELF,
+                                 token_text(method->name));
+    }
+}
+
 // Premier passage : tout ce que les appels ont besoin de connaître.
 static void check_signature(Checker *checker, Function *function) {
-    check_function_name(checker, function);
+    if (function->receiver != NULL) {
+        resolve_type(checker, function->receiver);
+        check_method_name(checker, function);
+    } else {
+        check_function_name(checker, function);
+    }
 
     for (Parameter *parameter = function->parameters; parameter != NULL;
          parameter = parameter->next) {
@@ -1221,6 +1329,9 @@ static void check_signature(Checker *checker, Function *function) {
     }
     if (function->return_type != NULL) {
         resolve_type(checker, function->return_type);
+    }
+    if (function->receiver != NULL) {
+        check_self(checker, function);
     }
 }
 

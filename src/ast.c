@@ -174,6 +174,14 @@ void ast_print_expression(const Expression *expression, FILE *output) {
         print_list(expression->arguments, output);
         fputc(')', output);
         break;
+    case EXPRESSION_METHOD_CALL:
+        ast_print_expression(expression->arguments, output);
+        fputc(':', output);
+        print_token(expression->token, output);
+        fputc('(', output);
+        print_list(expression->arguments->next, output);
+        fputc(')', output);
+        break;
     case EXPRESSION_TABLE:
         fputc('{', output);
         print_list(expression->arguments, output);
@@ -269,6 +277,9 @@ static void print_statements(const Statement *statement, int depth, FILE *output
 
 static void print_function_line(const Function *function, FILE *output) {
     fputs("function ", output);
+    if (function->receiver != NULL) {
+        fprintf(output, "%s.", function->receiver->name);
+    }
     print_token(function->name, output);
     fputc('(', output);
     for (const Parameter *parameter = function->parameters; parameter != NULL;

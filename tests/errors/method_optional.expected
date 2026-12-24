@@ -1,0 +1,1 @@
+tests/errors/method_optional.azr:1:13: erreur E0010 : '(' attendu avant '?'

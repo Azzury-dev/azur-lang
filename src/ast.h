@@ -59,11 +59,13 @@ typedef enum {
     EXPRESSION_UNARY,    // token : l'opérateur ; right
     EXPRESSION_BINARY,   // token : l'opérateur ; left et right
     EXPRESSION_CALL,     // token : le nom de la fonction ; arguments
+    EXPRESSION_METHOD_CALL, // token : le nom ; arguments (d'abord la table avant :)
     EXPRESSION_TABLE,    // token : { ; arguments (les valeurs)
     EXPRESSION_FIELD,    // token : le nom du champ ; left (la table)
     EXPRESSION_INDEX,    // token : [ ; left (le tableau), right (l'indice)
 } ExpressionKind;
 
+typedef struct Function Function;
 typedef struct Expression Expression;
 struct Expression {
     ExpressionKind kind;
@@ -77,6 +79,7 @@ struct Expression {
     const Type *converted; // [checker] Le T? que devient cette valeur, ou NULL.
     Variable *variable; // [checker] Pour EXPRESSION_VARIABLE.
     Builtin builtin;    // [checker] Pour EXPRESSION_CALL.
+    const Function *function; // [checker] Celle qu'appelle ce nœud, sauf si builtin.
     const Field *field; // [checker] Pour EXPRESSION_FIELD.
     const Field *entry_field; // [checker] Celui que désigne entry_name.
     int height;       // Niveaux sous ce nœud, pour respecter AST_MAX_DEPTH.
@@ -118,13 +121,14 @@ struct Parameter {
     Variable variable; // [checker]
 };
 
-typedef struct Function Function;
 struct Function {
+    Type *receiver; // Pour une méthode, le type avant le point. Sinon NULL.
     Token name;
     Parameter *parameters;
     Type *return_type; // NULL si la fonction ne renvoie rien.
     Statement *body;
     Function *next;
+    void *code; // [codegen] La fonction LLVM.
 };
 
 typedef struct {

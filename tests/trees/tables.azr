@@ -11,3 +11,8 @@ function g(t: {{Arme}?}): {int}
   t[1][#t - 1].nom = f(t)[2][1]
   t[#t] = nil
 end
+
+function {Arme}.h(self: {Arme}, n: int)
+  self:h(1):i()
+  a.b:h()[1]:g({ 1 }, 2)
+end

@@ -1,0 +1,1 @@
+tests/errors/method_without_call.azr:3:12: erreur E0010 : '(' attendu avant ')'

@@ -1,0 +1,4 @@
+function main()
+  local s = "a"
+  print(s:f)
+end

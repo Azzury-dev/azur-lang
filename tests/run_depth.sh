@@ -25,6 +25,7 @@ write_program() {
         calls)       echo "local x = $(repeat 'f(' "$2")1$(repeat ')' "$2")" ;;
         blocks)      echo "$(repeat 'while true do ' "$2")$(repeat 'end ' "$2")" ;;
         fields)      echo "local x = a$(repeat '.b' "$2")" ;;
+        methods)     echo "local x = a$(repeat ':b()' "$2")" ;;
         indexes)     echo "local x = $(repeat 'a[' "$2")1$(repeat ']' "$2")" ;;
         types)       echo "local x: $(repeat '{' "$2")int$(repeat '}' "$2") = 1" ;;
         optionals)   echo "local x: int$(repeat '?' "$2") = 1" ;;
@@ -54,7 +55,7 @@ check() {
     fi
 }
 
-for shape in parentheses unary chain calls blocks fields indexes types tables elseif; do
+for shape in parentheses unary chain calls blocks fields methods indexes types tables elseif; do
     check "$shape" 900 0
     check "$shape" 1001 1
     check "$shape" 100000 1

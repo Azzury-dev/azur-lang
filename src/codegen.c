@@ -32,6 +32,7 @@
 #include <llvm-c/Target.h>
 #include <llvm-c/TargetMachine.h>
 #include <llvm-c/Transforms/PassBuilder.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -243,21 +244,16 @@ static void declare_structure(Codegen *codegen, Structure *structure) {
 // malloc y devient azur_fn_malloc. runtime.c utilise azur_rt_.
 #define FUNCTION_PREFIX "azur_fn_"
 
-// L'appelant doit libérer le résultat.
-static char *binary_name(Token name) {
-    size_t prefix_length = strlen(FUNCTION_PREFIX);
-    char *result = allocate(prefix_length + name.length + 1);
-    memcpy(result, FUNCTION_PREFIX, prefix_length);
-    memcpy(result + prefix_length, name.start, name.length);
-    result[prefix_length + name.length] = '\0';
+// Par exemple azur_fn_main, ou azur_fn_Joueur.soigner pour une méthode : le point
+// empêche de la confondre avec une fonction. L'appelant doit libérer le résultat.
+static char *binary_name(const Function *function) {
+    bool is_method = function->receiver != NULL;
+    const char *type = is_method ? function->receiver->name : "";
+    size_t size = strlen(FUNCTION_PREFIX) + strlen(type) + 1 + function->name.length + 1;
+    char *result = allocate(size);
+    snprintf(result, size, "%s%s%s%.*s", FUNCTION_PREFIX, type, is_method ? "." : "",
+             (int)function->name.length, function->name.start);
     return result;
-}
-
-static LLVMValueRef find_function(const Codegen *codegen, Token name) {
-    char *full_name = binary_name(name);
-    LLVMValueRef function = LLVMGetNamedFunction(codegen->module, full_name);
-    free(full_name);
-    return function;
 }
 
 // --- Erreurs à l'exécution ---
@@ -426,8 +422,9 @@ static bool contains_call(const Expression *expression) {
             return true;
         }
     }
-    return expression->kind == EXPRESSION_CALL || contains_call(expression->left) ||
-           contains_call(expression->right);
+    return expression->kind == EXPRESSION_CALL ||
+           expression->kind == EXPRESSION_METHOD_CALL ||
+           contains_call(expression->left) || contains_call(expression->right);
 }
 
 // Vrai pour a, a.b, a.b[i].c... : tant qu'aucun code ne s'exécute, a garde ces objets en
@@ -830,8 +827,7 @@ static LLVMValueRef generate_call(Codegen *codegen, const Expression *call) {
         index++;
     }
 
-    LLVMValueRef function = find_function(codegen, call->token);
-    LLVMValueRef result = call_function(codegen, function, values, count);
+    LLVMValueRef result = call_function(codegen, call->function->code, values, count);
 
     for (index = 0; index < count; index++) {
         release_operand(codegen, operands[index]);
@@ -951,6 +947,7 @@ static LLVMValueRef generate_unconverted(Codegen *codegen, const Expression *exp
     case EXPRESSION_BINARY:
         return generate_binary(codegen, expression);
     case EXPRESSION_CALL:
+    case EXPRESSION_METHOD_CALL:
         return generate_call(codegen, expression);
     case EXPRESSION_TABLE:
         return expression->type->kind == TYPE_ARRAY ? generate_array(codegen, expression)
@@ -1258,7 +1255,7 @@ static void generate_block(Codegen *codegen, Statement *statement) {
 
 // Déclare une fonction Azur sans son corps, pour pouvoir l'appeler avant sa
 // définition.
-static void declare_function(Codegen *codegen, const Function *function) {
+static void declare_function(Codegen *codegen, Function *function) {
     unsigned count = 0;
     for (const Parameter *parameter = function->parameters; parameter != NULL;
          parameter = parameter->next) {
@@ -1277,12 +1274,12 @@ static void declare_function(Codegen *codegen, const Function *function) {
                                   ? llvm_type(codegen, function->return_type)
                                   : codegen->nothing_type;
     LLVMTypeRef type = LLVMFunctionType(result_type, types, count, false);
-    char *name = binary_name(function->name);
-    LLVMValueRef result = LLVMAddFunction(codegen->module, name, type);
+    char *name = binary_name(function);
+    function->code = LLVMAddFunction(codegen->module, name, type);
     // Seule main est appelée par runtime.c. Rendre les autres internes permet
     // à LLVM de les fusionner avec leurs appels ou de les retirer.
     if (strcmp(name, FUNCTION_PREFIX "main") != 0) {
-        LLVMSetLinkage(result, LLVMInternalLinkage);
+        LLVMSetLinkage(function->code, LLVMInternalLinkage);
     }
     free(name);
     free(types);
@@ -1299,7 +1296,7 @@ static void create_parameter(Codegen *codegen, Variable *variable, LLVMValueRef 
 }
 
 static void generate_function(Codegen *codegen, Function *function) {
-    codegen->function = find_function(codegen, function->name);
+    codegen->function = function->code;
     continue_in(codegen, new_block(codegen, "entry"));
 
     // Un paramètre est modifiable comme un local : il a donc aussi sa case.
@@ -1493,7 +1490,7 @@ static bool generate_module(Codegen *codegen, const char *file, Program *program
          structure = structure->next) {
         declare_structure(codegen, structure);
     }
-    for (const Function *function = program->functions; function != NULL;
+    for (Function *function = program->functions; function != NULL;
          function = function->next) {
         declare_function(codegen, function);
     }

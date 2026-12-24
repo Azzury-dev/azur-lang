@@ -1,0 +1,1 @@
+tests/errors/call_with_dot.azr:4:6: erreur E0021 : une méthode s'appelle avec ':' et non '.' : ':' attendu avant '('

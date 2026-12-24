@@ -63,6 +63,9 @@ opération est entre parenthèses : `1 + 2 * 3` s'affiche `(1 + (2 * 3))`. Un
   `same_type`, jamais avec `==`.
 - Une table `{ ... }` ne dit pas son type : `check_value_as` lui donne celui de
   l'endroit où elle va (variable, champ, argument ou valeur renvoyée).
+- Une méthode est une `Function` dont `receiver` n'est pas `NULL`. Dans un appel
+  `bob:soigner(20)`, `bob` est simplement le premier argument : le générateur traite
+  donc les méthodes comme les autres fonctions.
 - `expect_type` accepte un `T` ou `nil` à la place d'un `T?`, et note la conversion dans
   `converted`. Le générateur la fait dans `convert_to_optional`.
 - Le suivi de `nil` tient dans `is_not_nil`, un bool par variable. `learn_from` lit une

@@ -35,3 +35,6 @@ proche de Lua, compatible avec un futur transpileur Luau.
 | `t[#t + 1] = v` et `t[#t] = nil` | Seules façons d'ajouter et de retirer | Écriture habituelle en Lua et Luau, sans fonction à ajouter. |
 | `{T?}` | Refusé | `t[#t] = nil` voudrait dire deux choses, et `#t` serait ambigu comme en Lua. |
 | Type de `{ 1, 2 }` | Celui de la première valeur | Simple à prévoir : les autres doivent suivre. |
+| `Joueur.soigner(bob, 20)` | Refusé, seul `bob:soigner(20)` existe | Une seule façon d'écrire chaque chose. |
+| Fonction rangée dans un type sans `self` (constructeur) | Refusée | Une fonction ordinaire suffit : `creerJoueur("Bob")`. |
+| Méthode du nom d'un champ | Refusée | En Luau, le champ cacherait la méthode. |

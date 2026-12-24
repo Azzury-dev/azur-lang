@@ -1,0 +1,36 @@
+type P = { x: int }
+
+function P.sans(): int
+  return 1
+end
+
+function P.autre(this: P)
+end
+
+function P.faux(self: int)
+end
+
+function P.x(self: P)
+end
+
+function P.un(self: P, n: int, q: P?)
+end
+
+function P.un(self: P)
+end
+
+function Inconnu.a(self: Inconnu)
+end
+
+function main()
+  local p: P = { x = 1 }
+  p:un()
+  p:un("a", { x = 1.5 })
+  p:nu(1)
+  un(p)
+  local q: P? = nil
+  q:un(1, nil)
+  q:rien()
+  print(p:un(1, nil))
+  print((3):un())
+end

@@ -271,54 +271,77 @@ static Expression *parse_table(Parser *parser) {
     return table;
 }
 
-// appel = NOM "(" [expression {"," expression}] ")"
-// Le nom est déjà consommé, et le jeton courant est la parenthèse ouvrante.
-static Expression *parse_call(Parser *parser, Token name) {
-    Expression *call = ast_new_expression(EXPRESSION_CALL, name);
+// arguments = "(" [expression {"," expression}] ")"
+// Les ajoute à la fin de la liste de call, où slot désigne la prochaine case libre.
+static void parse_arguments(Parser *parser, Expression *call, Expression **slot) {
     expect(parser, TOKEN_LEFT_PAREN);
-    if (match(parser, TOKEN_RIGHT_PAREN)) {
-        return call;
-    }
-
-    call->arguments = parse_expression(parser);
-    Expression *last = call->arguments;
-    // Si une expression manque (NULL), le jeton courant est déjà la fin du
-    // fichier : la boucle s'arrête donc avant d'utiliser last.
-    while (match(parser, TOKEN_COMMA)) {
-        last->next = parse_expression(parser);
-        last = last->next;
+    if (!check(parser, TOKEN_RIGHT_PAREN)) {
+        do {
+            *slot = parse_expression(parser);
+            if (*slot == NULL) {
+                return; // Le jeton courant est déjà la fin du fichier.
+            }
+            slot = &(*slot)->next;
+        } while (match(parser, TOKEN_COMMA));
     }
     update_height(parser, call);
     expect(parser, TOKEN_RIGHT_PAREN);
+}
+
+// "." NOM. Le point est déjà consommé.
+static Expression *parse_field_access(Parser *parser, Expression *owner) {
+    Expression *access = ast_new_expression(EXPRESSION_FIELD, expect_name(parser));
+    access->left = owner;
+    if (check(parser, TOKEN_LEFT_PAREN)) {
+        report_syntax_error(parser, DIAG_CALL_WITH_DOT);
+    }
+    return access;
+}
+
+// "[" expression "]". Le crochet ouvrant est déjà consommé.
+static Expression *parse_index_access(Parser *parser, Expression *owner) {
+    Expression *access = ast_new_expression(EXPRESSION_INDEX, parser->previous);
+    access->left = owner;
+    access->right = parse_expression(parser);
+    expect(parser, TOKEN_RIGHT_BRACKET);
+    return access;
+}
+
+// ":" NOM arguments. Les deux-points sont déjà consommés.
+static Expression *parse_method_call(Parser *parser, Expression *receiver) {
+    Expression *call = ast_new_expression(EXPRESSION_METHOD_CALL, expect_name(parser));
+    call->arguments = receiver;
+    parse_arguments(parser, call, &receiver->next);
     return call;
 }
 
-// accès = début {"." NOM | "[" expression "]"}
+// accès = début {"." NOM | "[" expression "]" | ":" NOM arguments}
 static Expression *parse_accesses(Parser *parser, Expression *start) {
-    while (check(parser, TOKEN_DOT) || check(parser, TOKEN_LEFT_BRACKET)) {
-        Expression *access;
+    while (true) {
         if (match(parser, TOKEN_DOT)) {
-            access = ast_new_expression(EXPRESSION_FIELD, expect_name(parser));
+            start = parse_field_access(parser, start);
+        } else if (match(parser, TOKEN_LEFT_BRACKET)) {
+            start = parse_index_access(parser, start);
+        } else if (match(parser, TOKEN_COLON)) {
+            start = parse_method_call(parser, start);
         } else {
-            access = ast_new_expression(EXPRESSION_INDEX, parser->current);
-            advance(parser);
-            access->right = parse_expression(parser);
-            expect(parser, TOKEN_RIGHT_BRACKET);
+            return start;
         }
-        access->left = start;
-        update_height(parser, access);
-        start = access;
+        update_height(parser, start);
     }
-    return start;
 }
 
-// nom = (NOM | appel) avec ses accès
+// nom = NOM [arguments] avec ses accès
 static Expression *parse_name(Parser *parser) {
     Token token = parser->current;
     advance(parser);
-    Expression *start = check(parser, TOKEN_LEFT_PAREN)
-                            ? parse_call(parser, token)
-                            : ast_new_expression(EXPRESSION_VARIABLE, token);
+    Expression *start;
+    if (check(parser, TOKEN_LEFT_PAREN)) {
+        start = ast_new_expression(EXPRESSION_CALL, token);
+        parse_arguments(parser, start, &start->arguments);
+    } else {
+        start = ast_new_expression(EXPRESSION_VARIABLE, token);
+    }
     return parse_accesses(parser, start);
 }
 
@@ -522,7 +545,7 @@ static Statement *parse_assign_or_call(Parser *parser) {
     Token name = parser->current;
     Expression *place = parse_name(parser);
 
-    if (place->kind == EXPRESSION_CALL) {
+    if (place->kind == EXPRESSION_CALL || place->kind == EXPRESSION_METHOD_CALL) {
         Statement *call = ast_new_statement(STATEMENT_CALL, name);
         call->value = place;
         return call;
@@ -625,11 +648,17 @@ static Parameter *parse_parameters(Parser *parser) {
     return first;
 }
 
-// fonction = "function" NOM paramètres [":" TYPE] bloc "end"
+// fonction = "function" [type "."] NOM paramètres [":" TYPE] bloc "end"
 static Function *parse_function(Parser *parser) {
     Token opener = parser->current;
     expect(parser, TOKEN_FUNCTION);
+    Type *receiver = NULL;
+    if (check(parser, TOKEN_LEFT_BRACE) || next_kind(parser) == TOKEN_DOT) {
+        receiver = parse_type(parser);
+        expect(parser, TOKEN_DOT);
+    }
     Function *function = ast_new_function(expect_name(parser));
+    function->receiver = receiver;
     function->parameters = parse_parameters(parser);
 
     if (match(parser, TOKEN_COLON)) {

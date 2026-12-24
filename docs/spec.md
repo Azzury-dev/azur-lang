@@ -344,6 +344,9 @@ La v0.1 étend certaines de ces règles à `float` et `string` : voir la section
 - **Indices** : de `1` à `#t`. Lire ailleurs arrête le programme avec l’erreur E0207.
 - **Ajouter et retirer** : `t[#t + 1] = v` ajoute une case à la fin. `t[#t] = nil` retire la dernière. Un tableau n’a donc jamais de trou : écrire plus loin donne E0207, retirer une autre case donne E0208.
 - **Pas de `{T?}`** : un tableau ne contient jamais `nil`.
+- **Méthodes** : `function Joueur.soigner(self: Joueur, soin: int)` ajoute une méthode à un type : struct, tableau ou type de base. Le premier paramètre est toujours `self`, du type écrit avant le point.
+- **Appeler une méthode** : `bob:soigner(20)`, et seulement ainsi. `Joueur.soigner(bob, 20)` n’existe pas. Un nombre, un texte ou une table écrits directement demandent des parenthèses : `({ 1, 2 }):somme()`.
+- **Noms de méthodes** : deux types peuvent avoir chacun leur `somme`. Une méthode ne peut pas porter le nom d’un champ de sa struct.
 - **`T?`** : un `T` ou `nil` se range directement dans un `T?`. L’inverse demande un test. `T??` est refusé, et `local x = nil` aussi, car le type est inconnu.
 - **Tester `nil`** : `==` et `~=` comparent un `T?` seulement à `nil`. Le compilateur suit ensuite la variable : dans `if x ~= nil then`, après `if x == nil then return end`, à droite de `x ~= nil and`, après `while x == nil do … end`, ou après `x = 5`. Remettre une valeur `T?` dans `x` annule ce qu’on savait.
 - **Champ `T?`** : le test ne compte que pour une variable. Il faut donc écrire `local cible = p.cible`, puis tester `cible`.

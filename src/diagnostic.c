@@ -46,6 +46,7 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_EXPECTED_DECLARATION] = {"E0018", "'function' ou 'type' attendu"},
     [DIAG_TOO_DEEP] = {"E0019", "code trop imbriqué ou expression trop longue, à découper"},
     [DIAG_BREAK_NOT_LAST] = {"E0020", "fin de bloc attendue après 'break'"},
+    [DIAG_CALL_WITH_DOT] = {"E0021", "une méthode s'appelle avec ':' et non '.' : ':' attendu"},
     [DIAG_UNKNOWN_VARIABLE] = {"E0101", "variable inconnue"},
     [DIAG_UNKNOWN_FUNCTION] = {"E0102", "fonction inconnue"},
     [DIAG_UNKNOWN_TYPE] = {"E0103", "type inconnu"},
@@ -87,6 +88,10 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_WRONG_ELEMENT] = {"E0138", "mauvais type pour une valeur de"},
     [DIAG_WRONG_INDEXED] = {"E0139", "cette valeur n'a pas de cases à lire avec"},
     [DIAG_WRONG_INDEX] = {"E0140", "mauvais type pour l'indice après"},
+    [DIAG_WRONG_SELF] = {"E0141", "le premier paramètre d'une méthode doit être self, du type écrit avant le point"},
+    [DIAG_METHOD_IS_FIELD] = {"E0142", "ce type a déjà un champ de ce nom"},
+    [DIAG_UNKNOWN_METHOD] = {"E0143", "méthode inconnue pour ce type"},
+    [DIAG_WRONG_RECEIVER] = {"E0144", "mauvais type pour appeler la méthode"},
     [DIAG_USAGE] = {"E0901", "utilisation : azur COMMANDE fichier.azr\n"
                    "  build   crée l'exécutable\n"
                    "  run     compile puis lance\n"
