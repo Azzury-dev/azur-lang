@@ -152,7 +152,9 @@ String *azur_rt_format_time(int64_t seconds, const String *pattern, bool is_utc)
     size_t length = 0;
     time_t time = (time_t)seconds;
     struct tm date;
-    if ((is_utc ? gmtime_r(&time, &date) : localtime_r(&time, &date)) != NULL) {
+    // strftime would stop at a zero byte.
+    if (strlen(pattern->bytes) == (size_t)pattern->length &&
+        (is_utc ? gmtime_r(&time, &date) : localtime_r(&time, &date)) != NULL) {
         length = strftime(text, sizeof(text), pattern->bytes, &date);
     }
     return azur_rt_copy_bytes(text, length);

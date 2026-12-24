@@ -1,0 +1,38 @@
+import "std/json" as json
+import "std/time" as time
+
+-- The keys of a map in two dimensions must not all land in the same place.
+function fill(width: int): float
+  local start = time.clock()
+  local map: {[int]: int} = {}
+  for y = 1, 300 do
+    for x = 1, 300 do
+      map[y * width + x] = x
+    end
+  end
+  print(map[300 * width + 7] or 0)
+  return time.clock() - start
+end
+
+function nested(depth: int): any
+  local value: any = {}
+  for i = 2, depth do
+    value = { value }
+  end
+  return value
+end
+
+function main()
+  local plain = fill(1000)
+  print(fill(1048576) < plain * 20.0 + 0.1)
+
+  local ok, text = pcall(time.format_utc, 0.0, "year %Y" .. char(0) .. "b")
+  print(ok)
+  local decoded, value, message = pcall(json.decode, "é")
+  print(message or "")
+  local fits, encoded = pcall(json.encode, nested(500))
+  print(fits)
+  json.decode(encoded or "")
+  local too_deep, other = pcall(json.encode, nested(501))
+  print(too_deep)
+end

@@ -1,6 +1,6 @@
 # Compiler architecture
 
-State: v0.5 complete.
+State: v1.0-rc1.
 
 ## Tools used
 
@@ -62,6 +62,10 @@ operation is in parentheses: `1 + 2 * 3` is printed `(1 + (2 * 3))`. An
   parentheses and blocks, `update_height` the long chains `1 + 1 + ...`.
 
 ## The checker
+
+Three small files help `checker.c`, through `checker_internal.h`: `suggestions.c` (did you
+mean ...?), `captures.c` (variables used by an anonymous function) and `nil_tracking.c`
+(which `T?` cannot be nil here).
 
 - A type written in the source is first a simple name (`TYPE_NAMED`).
   `resolve_type` replaces it with what it designates. Always compare two types with
@@ -334,6 +338,12 @@ The message of an infinite recursion (E0210) does not give the line: `runtime.c`
 only a Linux signal (`watch_stack`). LLVM must not turn `return f(n)` into a
 loop, otherwise the stack never fills: see `disable-tail-calls` in
 `add_internal_function`.
+
+An error inside a provided function (`n:abs()`, `json.decode(text)`) shows the line of the
+library, not the one of the program. Showing the caller would cost time at each call.
+
+A table written in the code with thousands of computed values takes seconds to compile
+(5 s for 4,000 dictionary entries).
 
 ## Errors
 

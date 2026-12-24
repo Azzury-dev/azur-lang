@@ -49,10 +49,23 @@ static char *find_project_folder(const char *main_path) {
     }
 }
 
+// The reason was written as text. Whoever reads the JSON must also see an error.
+static void report_wrong_project(Diagnostics *diagnostics) {
+    if (diagnostics->json) {
+        SourcePosition whole_file = {diagnostics, 0, 0};
+        const char *name = "azur.toml";
+        diagnostic_report_source(whole_file, DIAG_UNREADABLE_PROJECT,
+                                 (SourceText){name, strlen(name)});
+    }
+}
+
 // Is the program made for this version of azur?
-static bool check_project(const char *folder) {
+static bool check_project(Diagnostics *diagnostics, const char *folder) {
     Project project;
     bool success = project_read(folder, folder, &project);
+    if (!success) {
+        report_wrong_project(diagnostics);
+    }
     project_free(&project);
     return success;
 }
@@ -209,6 +222,9 @@ static bool check_libraries(Diagnostics *diagnostics, const Module *module) {
     Project project = {0};
     bool success = module->package_folder == NULL ||
                    project_read(module->package_folder, module->package_folder, &project);
+    if (!success) {
+        report_wrong_project(diagnostics);
+    }
     for (const Function *function = module->functions;
          success && module->package_folder != NULL && function != NULL;
          function = function->next) {
@@ -303,7 +319,9 @@ bool modules_load(Diagnostics *diagnostics, Program *program, const char *librar
                   const char *main_path) {
     program->library = library;
     program->project_folder = find_project_folder(main_path);
-    if ((program->project_folder != NULL && !check_project(program->project_folder)) ||
+    diagnostics->file = main_path;
+    if ((program->project_folder != NULL &&
+         !check_project(diagnostics, program->project_folder)) ||
         !load_prelude(diagnostics, program)) {
         return false;
     }

@@ -16,7 +16,7 @@ SANITIZERS = -fsanitize=address,undefined -fno-sanitize-recover=all
 
 # A new file in src/ is added here (except main.c, which is not in the C tests).
 SOURCES = src/lexer.c src/memory.c src/ast.c src/types.c src/parser.c src/modules.c \
-          src/checker.c src/format.c \
+          src/checker.c src/suggestions.c src/captures.c src/nil_tracking.c src/format.c \
           src/codegen.c src/diagnostic.c src/files.c src/sha256.c src/version.c \
           src/project.c src/source.c src/packages.c
 OBJECTS = $(SOURCES:src/%.c=build/%.o)

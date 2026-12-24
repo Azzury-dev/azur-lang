@@ -1,0 +1,24 @@
+import "std/time" as time
+
+type Clock = { times: int }
+
+extern "m" function ldexp(_: float, _: c_int): float
+
+local early = function(): int
+  return late
+end
+
+local late = 1
+
+function main()
+  print(time)
+  time.now = 5
+  local clock: Clock = { times = 1 }
+  print(clock.time)
+  local numbers = { 1 }
+  numbers:map(1)
+  local find = function(n: int)
+    if n == 0 then return nil end
+    return n
+  end
+end

@@ -5,6 +5,6 @@ tests/errors/import_use.azr:13:5: error E0161: not in this module: 'b.nothing'
 tests/errors/import_use.azr:14:14: error E0161: not in this module: 'Nothing'
 tests/errors/import_use.azr:15:22: error E0111: wrong type for variable 'p': expected Point, got Point (two different types with the same name, declared in two files)
 tests/errors/import_use.azr:16:21: error E0160: private to its file, declare it with export: 'hidden'
-tests/errors/import_use.azr:17:9: error E0101: unknown variable: 'b'
+tests/errors/import_use.azr:17:9: error E0185: a module is not a value, use one of its functions or types: name.something: 'b'
 tests/errors/import_use.azr:18:11: error E0160: private to its file, declare it with export: 'secret'
 tests/errors/import_use.azr:19:5: error E0114: wrong number of arguments for 'create': expected 1, got 0

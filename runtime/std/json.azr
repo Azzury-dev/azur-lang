@@ -33,7 +33,13 @@ end
 function Reader.fail(self: Reader, expected: string)
   local found = "the end of the text"
   if self.position <= #self.text then
-    found = `"{azur_rt_sub(self.text, self.position, self.position)}"`
+    local last = self.position
+    local next = azur_rt_byte(self.text, last + 1)
+    while next >= 128 and next < 192 do -- The other bytes of the same character.
+      last += 1
+      next = azur_rt_byte(self.text, last + 1)
+    end
+    found = `"{azur_rt_sub(self.text, self.position, last)}"`
   end
   error(`json: expected {expected} at position {self.position}, got {found}`)
 end
@@ -282,7 +288,7 @@ end
 function add_value(parts: {string}, value: any, depth: int)
   local kind = type(value)
   if kind == "table" then
-    check_depth(depth)
+    check_depth(depth + 1)
     if is_array(value) then
       add_array(parts, value, depth)
     else

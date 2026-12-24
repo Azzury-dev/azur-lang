@@ -229,6 +229,10 @@ printf 'name = "a"\n' >azur.toml
 refuse "azur.toml without format" E0909 "$compiler" install
 printf 'format = 2\nwhatever\n' >azur.toml
 refuse "format of a newer azur" E0909 "$compiler" install
+# Whoever only reads the JSON must also see an error.
+printf 'function main()\nend\n' >json.azr
+expect "wrong azur.toml in JSON" "$("$compiler" check json.azr --json 2>/dev/null | grep -c E0187)" 1
+rm json.azr
 rm azur.toml
 refuse "no azur.toml" E0910 "$compiler" install
 cp ../good.toml azur.toml

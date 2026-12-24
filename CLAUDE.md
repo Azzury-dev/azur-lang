@@ -22,7 +22,8 @@ understand, not the cleverest one.
   - types.c: creation, comparison and freeing of types.
   - parser.c: tokens → tree.
   - modules.c: loads the program file and the files it imports.
-  - checker.c: names and types.
+  - checker.c: names and types. Helped by suggestions.c, captures.c and
+    nil_tracking.c.
   - codegen.c: tree → object file.
   - format.c: azur fmt, tidies up a source file.
   - diagnostic.c: every error message.
@@ -38,6 +39,7 @@ understand, not the cleverest one.
 - runtime/coroutine.c: the C part of std/coroutine.
 - runtime/network.c: the C part of std/http and std/websocket, the only file that uses libcurl.
 - Makefile: build, tests, Valgrind.
+- packages/discord/: the discord package. examples/discord_bot/: its bot.
 - editors/vscode/: colors and errors in VS Code. .github/workflows/: tests at each push.
 - examples/: programs to try. benchmarks/: comparison programs and their results.
 - Short functions (aim for 40 lines at most), one job each.

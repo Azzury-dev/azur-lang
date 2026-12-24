@@ -1,0 +1,7 @@
+tests/errors/unknown_receiver.azr:1:10: error E0103: unknown type: 'bar'
+tests/errors/unknown_receiver.azr:1:23: error E0103: unknown type: 'foo'
+tests/errors/unknown_receiver.azr:4:11: error E0103: unknown type: 'foo'
+tests/errors/unknown_receiver.azr:4:16: error E0141: the first parameter of a method must be self, of the type written before the dot: 'g'
+tests/errors/unknown_receiver.azr:7:11: error E0103: unknown type: 'Plyer'
+tests/errors/unknown_receiver.azr:7:31: error E0103: unknown type: 'Plyer'
+tests/errors/unknown_receiver.azr:12:16: error E0102: unknown function: 'load'

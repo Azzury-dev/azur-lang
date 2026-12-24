@@ -423,24 +423,31 @@ static bool needs_destroy(const Structure *structure) {
     return false;
 }
 
-// Creates the function that releases the objects of the fields, of the Destroy type of
-// runtime.c: void destroy(Object *object, Object **dead).
-static LLVMValueRef create_destroy(Codegen *codegen, const Structure *structure) {
+// Starts a function of the Destroy type of runtime.c, which releases what an object holds:
+// void destroy(Object *object, Object **dead). The code that follows goes in it.
+static LLVMValueRef start_destroy(Codegen *codegen, const char *name) {
     LLVMTypeRef parameters[] = {codegen->object_type, codegen->object_type};
     LLVMTypeRef type = LLVMFunctionType(codegen->nothing_type, parameters, 2, false);
-    LLVMValueRef function = LLVMAddFunction(codegen->module, ".destroy", type);
+    LLVMValueRef function = LLVMAddFunction(codegen->module, name, type);
     LLVMSetLinkage(function, LLVMInternalLinkage);
+    continue_in(codegen, LLVMAppendBasicBlockInContext(codegen->context, function, "entry"));
+    return function;
+}
 
-    codegen->function = function;
-    continue_in(codegen, new_block(codegen, "entry"));
+// In the function destroy, releases the object stored at address.
+static void drop_at(Codegen *codegen, LLVMValueRef destroy, LLVMValueRef address) {
+    LLVMValueRef object = LLVMBuildLoad2(codegen->builder, codegen->object_type, address, "object");
+    LLVMValueRef arguments[] = {object, LLVMGetParam(destroy, 1)};
+    call_function(codegen, codegen->drop, arguments, 2);
+}
+
+// Creates the function that releases the objects of the fields.
+static LLVMValueRef create_destroy(Codegen *codegen, const Structure *structure) {
+    LLVMValueRef function = start_destroy(codegen, ".destroy");
     for (const Field *field = structure->fields; field != NULL; field = field->next) {
         if (is_counted(field->type)) {
-            LLVMValueRef address =
-                field_address(codegen, structure, LLVMGetParam(function, 0), field);
-            LLVMValueRef object = LLVMBuildLoad2(codegen->builder, codegen->object_type,
-                                                 address, "object");
-            LLVMValueRef arguments[] = {object, LLVMGetParam(function, 1)};
-            call_function(codegen, codegen->drop, arguments, 2);
+            drop_at(codegen, function,
+                    field_address(codegen, structure, LLVMGetParam(function, 0), field));
         }
     }
     if (structure->has_weak_users) {
@@ -1597,19 +1604,11 @@ static LLVMValueRef box_address(const Codegen *codegen, const Variable *variable
                                variable->box, BOX_VALUE, "boxed");
 }
 
-// Function of the Destroy type of runtime.c, for all the boxes that hold an object.
+// One function for all the boxes that hold an object.
 static void generate_box_destroy(Codegen *codegen) {
-    LLVMTypeRef parameters[] = {codegen->object_type, codegen->object_type};
-    LLVMTypeRef type = LLVMFunctionType(codegen->nothing_type, parameters, 2, false);
-    codegen->destroy_box = LLVMAddFunction(codegen->module, ".destroy_box", type);
-    LLVMSetLinkage(codegen->destroy_box, LLVMInternalLinkage);
-    codegen->function = codegen->destroy_box;
-    continue_in(codegen, new_block(codegen, "entry"));
-    Variable box = {.type = &type_string, .box = LLVMGetParam(codegen->function, 0)};
-    LLVMValueRef object = LLVMBuildLoad2(codegen->builder, codegen->object_type,
-                                         box_address(codegen, &box), "object");
-    LLVMValueRef arguments[] = {object, LLVMGetParam(codegen->function, 1)};
-    call_function(codegen, codegen->drop, arguments, 2);
+    codegen->destroy_box = start_destroy(codegen, ".destroy_box");
+    Variable box = {.type = &type_string, .box = LLVMGetParam(codegen->destroy_box, 0)};
+    drop_at(codegen, codegen->destroy_box, box_address(codegen, &box));
     LLVMBuildRetVoid(codegen->builder);
 }
 
@@ -1731,22 +1730,14 @@ static LLVMValueRef create_closure_destroy(Codegen *codegen, const Function *lam
     if (!is_needed) {
         return LLVMConstNull(codegen->object_type);
     }
-    LLVMTypeRef parameters[] = {codegen->object_type, codegen->object_type};
-    LLVMTypeRef type = LLVMFunctionType(codegen->nothing_type, parameters, 2, false);
-    LLVMValueRef function = LLVMAddFunction(codegen->module, ".destroy", type);
-    LLVMSetLinkage(function, LLVMInternalLinkage);
-
     LLVMBasicBlockRef current = current_block(codegen);
-    continue_in(codegen, LLVMAppendBasicBlockInContext(codegen->context, function, "entry"));
+    LLVMValueRef function = start_destroy(codegen, ".destroy");
     unsigned index = FIRST_CAPTURE;
     for (const Capture *capture = lambda->captures; capture != NULL; capture = capture->next) {
         if (capture_is_counted(capture)) {
-            LLVMValueRef address = LLVMBuildStructGEP2(
-                codegen->builder, layout, LLVMGetParam(function, 0), index, "captured");
-            LLVMValueRef object = LLVMBuildLoad2(codegen->builder, codegen->object_type,
-                                                 address, "object");
-            LLVMValueRef arguments[] = {object, LLVMGetParam(function, 1)};
-            call_function(codegen, codegen->drop, arguments, 2);
+            drop_at(codegen, function,
+                    LLVMBuildStructGEP2(codegen->builder, layout, LLVMGetParam(function, 0),
+                                        index, "captured"));
         }
         index++;
     }

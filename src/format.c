@@ -84,6 +84,9 @@ static const Expression *find_update(const Statement *assign) {
         value = value->left;
     }
     TokenKind operation = value->token.kind;
+    if (value != assign->value && operation != TOKEN_DOT_DOT) {
+        return NULL; // x = x * 2 .. "a" is not x *= 2 .. "a".
+    }
     bool has_short_form = operation == TOKEN_PLUS || operation == TOKEN_MINUS ||
                           operation == TOKEN_STAR || operation == TOKEN_DOT_DOT;
     return value->kind == EXPRESSION_BINARY && has_short_form ? value : NULL;
@@ -442,6 +445,8 @@ static FormattedText lay_out(const char *source, size_t length) {
     Formatter formatter = {0};
     append(&formatter.output, "", 0); // An empty file gives an empty text, not NULL.
     Lexer lexer = lexer_create(source, length);
+    length -= (size_t)(lexer.current - source); // The lexer can skip a mark at the start.
+    source = lexer.current;
     const char *position = source; // End of the last token written.
     Token token = lexer_next(&lexer);
     while (token.kind != TOKEN_END_OF_FILE) {

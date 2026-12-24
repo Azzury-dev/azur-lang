@@ -12,98 +12,24 @@
 
 #include "checker.h"
 
+#include "checker_internal.h"
 #include "memory.h"
 #include "parser.h"
 
 #include <stdlib.h>
 #include <string.h>
 
-typedef struct {
-    Diagnostics *diagnostics;
-    Module *modules;       // All the files. A module follows those it imports.
-    const Module *module;  // File being checked.
-    TypeList *types;       // Receives the inferred types.
-    Function *function;   // Function whose body is being checked.
-    Variable *variables;  // Visible variables, the most recent first.
-    int block_depth;
-    int loop_depth;       // Number of loops around the statement.
-    bool in_global;       // While computing a file-level local.
-    bool in_extern;       // While checking an extern signature.
-    bool loop_has_break;  // A break was seen in the current loop.
-    bool has_pcall;       // See Program.
-    bool has_callbacks;   // See Program.
-} Checker;
-
 static SourcePosition error_at(const Checker *checker, Token token) {
     return (SourcePosition){checker->diagnostics, token.line, token.column};
 }
 
-static bool same_name(Token a, Token b) {
+// --- Lookup ---
+
+bool same_name(Token a, Token b) {
     // memcmp refuses NULL, which an absent name holds (length 0).
     return a.length == b.length &&
            (a.length == 0 || memcmp(a.start, b.start, a.length) == 0);
 }
-
-// --- Suggestions ---
-
-// Beyond that, we suggest nothing: this allows a fixed-size array.
-#define MAX_SUGGESTION_LENGTH 64
-
-static int min(int a, int b) {
-    return a < b ? a : b;
-}
-
-// Minimum number of letters to add, remove or replace to go from a
-// to b (Levenshtein distance). Both names have at most
-// MAX_SUGGESTION_LENGTH letters.
-static int name_distance(Token a, Token b) {
-    // row[j]: distance between the letters of a already read and the first j of b.
-    int row[MAX_SUGGESTION_LENGTH + 1];
-    for (size_t j = 0; j <= b.length; j++) {
-        row[j] = (int)j;
-    }
-
-    for (size_t i = 1; i <= a.length; i++) {
-        int diagonal = row[0]; // row[j - 1] of the previous row.
-        row[0] = (int)i;
-        for (size_t j = 1; j <= b.length; j++) {
-            int above = row[j];
-            int replace = diagonal + (a.start[i - 1] == b.start[j - 1] ? 0 : 1);
-            row[j] = min(replace, min(above, row[j - 1]) + 1);
-            diagonal = above;
-        }
-    }
-    return row[b.length];
-}
-
-// Closest name found so far.
-typedef struct {
-    Token wanted;
-    Token best; // Length 0: nothing close enough.
-    int best_distance;
-} Suggestion;
-
-static Suggestion start_suggestion(Token wanted) {
-    // About one mistake per three letters: beyond that, the suggested name would
-    // have little to do with it.
-    int maximum = ((int)wanted.length + 1) / 3;
-    return (Suggestion){.wanted = wanted, .best_distance = maximum + 1};
-}
-
-static void consider_name(Suggestion *suggestion, Token candidate) {
-    if (candidate.length == 0 || // A hidden variable.
-        suggestion->wanted.length > MAX_SUGGESTION_LENGTH ||
-        candidate.length > MAX_SUGGESTION_LENGTH) {
-        return;
-    }
-    int distance = name_distance(suggestion->wanted, candidate);
-    if (distance < suggestion->best_distance) {
-        suggestion->best = candidate;
-        suggestion->best_distance = distance;
-    }
-}
-
-// --- Lookup ---
 
 typedef struct {
     Token name;
@@ -258,7 +184,7 @@ static const Field *find_field(const Structure *structure, Token name) {
     return NULL;
 }
 
-static Variable *find_variable(const Checker *checker, Token name) {
+Variable *find_variable(const Checker *checker, Token name) {
     for (Variable *variable = checker->variables; variable != NULL;
          variable = variable->previous) {
         if (same_name(variable->name, name)) {
@@ -268,103 +194,21 @@ static Variable *find_variable(const Checker *checker, Token name) {
     return NULL;
 }
 
-// --- Captured variables ---
-
-// What a function does with a name, anywhere in its body.
-typedef struct {
-    Token name;
-    bool is_assigned;
-    bool is_used_in_lambda;
-} NameUse;
-
-static void find_use_in_block(NameUse *use, const Statement *statement, bool in_lambda);
-
-static void find_use(NameUse *use, const Expression *expression, bool in_lambda) {
-    for (; expression != NULL; expression = expression->next) {
-        bool is_name = expression->kind == EXPRESSION_VARIABLE ||
-                       expression->kind == EXPRESSION_CALL;
-        if (in_lambda && is_name && same_name(expression->token, use->name)) {
-            use->is_used_in_lambda = true;
-        }
-        find_use(use, expression->left, in_lambda);
-        find_use(use, expression->right, in_lambda);
-        find_use(use, expression->arguments, in_lambda);
-        find_use(use, expression->entry_key, in_lambda);
-        if (expression->lambda != NULL) {
-            find_use_in_block(use, expression->lambda->body, true);
-        }
-    }
-}
-
-static void find_use_in_block(NameUse *use, const Statement *statement, bool in_lambda) {
-    for (; statement != NULL; statement = statement->next) {
-        if (statement->kind == STATEMENT_ASSIGN &&
-            statement->place->kind == EXPRESSION_VARIABLE &&
-            same_name(statement->token, use->name)) {
-            use->is_assigned = true;
-        }
-        find_use(use, statement->place, in_lambda);
-        find_use(use, statement->value, in_lambda);
-        find_use(use, statement->limit, in_lambda);
-        find_use(use, statement->step, in_lambda);
-        find_use_in_block(use, statement->body, in_lambda);
-        find_use_in_block(use, statement->else_body, in_lambda);
-    }
-}
-
-// Must the variable name, about to be declared, live in a box? We compare names, because
-// what follows is not yet checked: at worst, a box is useless.
-static bool is_shared_name(const Checker *checker, Token name) {
-    const Function *outermost = checker->function;
-    while (outermost != NULL && outermost->outer != NULL) {
-        outermost = outermost->outer;
-    }
-    if (outermost == NULL || !outermost->has_lambda || name.length == 0) {
-        return false;
-    }
-    NameUse use = {.name = name};
-    find_use_in_block(&use, outermost->body, false);
-    for (const Contract *contract = outermost->contracts; contract != NULL;
-         contract = contract->next) {
-        find_use(&use, contract->condition, false);
-    }
-    return use.is_assigned && use.is_used_in_lambda;
-}
-
-// variable as function sees it: itself, or a copy if it belongs to an outer function. A
-// function in between captures it too.
-static Variable *capture_variable(Function *function, Variable *variable) {
-    if (variable->is_global || variable->owner == function) {
-        return variable;
-    }
-    Variable *outer = capture_variable(function->outer, variable);
-    for (Capture *capture = function->captures; capture != NULL; capture = capture->next) {
-        if (capture->outer == outer) {
-            return &capture->inner;
-        }
-    }
-    Capture *capture = ast_new_capture(function, outer);
-    capture->inner = *outer;
-    capture->inner.owner = function;
-    return &capture->inner;
-}
-
-// Can a called function change it? What a nil test says would then no longer be certain.
-static bool can_change_elsewhere(const Variable *variable) {
-    return variable->is_global || variable->is_shared;
-}
-
 // --- Variables ---
 
 static void report_unknown_variable(Checker *checker, Token name) {
-    // A file-level local declared further down exists, but it is computed later.
+    // A file-level local that is not visible is declared further down: it is computed later.
     for (const Statement *global = checker->module->globals; global != NULL;
          global = global->next) {
-        if (checker->in_global && same_name(global->token, name)) {
+        if (same_name(global->token, name)) {
             diagnostic_report_source(error_at(checker, name), DIAG_GLOBAL_TOO_EARLY,
                                      token_text(name));
             return;
         }
+    }
+    if (find_import(checker, name) != NULL) {
+        diagnostic_report_source(error_at(checker, name), DIAG_MODULE_VALUE, token_text(name));
+        return;
     }
     Suggestion suggestion = start_suggestion(name);
     for (const Variable *variable = checker->variables; variable != NULL;
@@ -835,22 +679,33 @@ static void check_argument_values(Checker *checker, Expression *argument,
     }
 }
 
-// Can a value of this type hold a function, even through a table?
-static bool may_hold_function(const Type *type) {
+// A struct already searched stays marked: searching it again would give nothing new.
+static bool finds_function(const Type *type) {
     if (type->kind != TYPE_STRUCT) {
         return type->kind == TYPE_FUNCTION ||
-               (type->element != NULL && may_hold_function(type->element));
+               (type->element != NULL && finds_function(type->element));
     }
-    Structure *structure = type->structure;
-    if (structure->is_searched) {
-        return false; // The type contains itself: the search is already in progress.
+    if (type->structure->is_searched) {
+        return false;
     }
-    structure->is_searched = true;
-    bool found = false;
-    for (const Field *field = structure->fields; field != NULL; field = field->next) {
-        found = found || may_hold_function(field->type);
+    type->structure->is_searched = true;
+    for (const Field *field = type->structure->fields; field != NULL; field = field->next) {
+        if (finds_function(field->type)) {
+            return true;
+        }
     }
-    structure->is_searched = false;
+    return false;
+}
+
+// Can a value of this type hold a function, even through a table?
+static bool may_hold_function(const Checker *checker, const Type *type) {
+    bool found = finds_function(type);
+    for (const Module *module = checker->modules; module != NULL; module = module->next) {
+        for (Structure *structure = module->structures; structure != NULL;
+             structure = structure->next) {
+            structure->is_searched = false;
+        }
+    }
     return found;
 }
 
@@ -865,7 +720,7 @@ static void check_call_in_global(Checker *checker, const Expression *call) {
                          !ast_is_extern(call->function));
     for (const Expression *argument = call->arguments; argument != NULL;
          argument = argument->next) {
-        may_run_file = may_run_file || may_hold_function(argument->type);
+        may_run_file = may_run_file || may_hold_function(checker, argument->type);
     }
     if (may_run_file) {
         diagnostic_report_source(error_at(checker, call->token), DIAG_CALL_IN_GLOBAL,
@@ -1099,13 +954,15 @@ static Function *create_instance(Checker *checker, Function *generic, const Type
     checker->function = instance;
     check_signature(checker, instance);
     check_body(checker, instance);
-    outer.has_pcall = checker->has_pcall;
     *checker = outer;
     checker->diagnostics->file = checker->module->file;
     return instance;
 }
 
 static Function *find_or_create_method(Checker *checker, const Type *receiver, Token name) {
+    if (receiver->kind == TYPE_UNKNOWN) {
+        return NULL;
+    }
     Function *method = find_method(checker, receiver, name);
     if (method != NULL) {
         return method;
@@ -1393,128 +1250,6 @@ static const Type *check_index(Checker *checker, const Expression *access) {
                                owner->name);
     }
     return &type_unknown;
-}
-
-// --- Nil tests ---
-// After "if x ~= nil then", x is no longer a T? but a T: this is is_not_nil. Only
-// the variables of a function are tracked. A field, or a file-level local, could
-// be modified elsewhere between the test and the use.
-
-// Copy of is_not_nil for all the visible variables. To give back to
-// restore_not_nil or merge_not_nil.
-static bool *save_not_nil(const Checker *checker) {
-    size_t count = 0;
-    for (const Variable *variable = checker->variables; variable != NULL;
-         variable = variable->previous) {
-        count++;
-    }
-    bool *saved = allocate(count * sizeof(bool));
-    size_t index = 0;
-    for (const Variable *variable = checker->variables; variable != NULL;
-         variable = variable->previous) {
-        saved[index++] = variable->is_not_nil;
-    }
-    return saved;
-}
-
-static void restore_not_nil(Checker *checker, bool *saved) {
-    size_t index = 0;
-    for (Variable *variable = checker->variables; variable != NULL;
-         variable = variable->previous) {
-        variable->is_not_nil = saved[index++];
-    }
-    free(saved);
-}
-
-// Two paths join: we keep only what is certain on both.
-static void merge_not_nil(Checker *checker, bool *other) {
-    size_t index = 0;
-    for (Variable *variable = checker->variables; variable != NULL;
-         variable = variable->previous) {
-        variable->is_not_nil = variable->is_not_nil && other[index];
-        index++;
-    }
-    free(other);
-}
-
-// variable is going to change: what the ok of a pcall tells us no longer holds for it.
-static void forget_pcall(Checker *checker, const Variable *changed) {
-    for (Variable *variable = checker->variables; variable != NULL;
-         variable = variable->previous) {
-        if (variable == changed || variable->not_nil_if_true == changed) {
-            variable->not_nil_if_true = NULL;
-        }
-        if (variable == changed || variable->not_nil_if_false == changed) {
-            variable->not_nil_if_false = NULL;
-        }
-    }
-}
-
-// Retains what an already checked condition tells us, if it is outcome.
-static void learn_from(const Expression *condition, bool outcome) {
-    TokenKind operator = condition->token.kind;
-    if (condition->kind == EXPRESSION_UNARY && operator == TOKEN_NOT) {
-        learn_from(condition->right, !outcome);
-        return;
-    }
-    if (condition->kind == EXPRESSION_VARIABLE && condition->variable != NULL) {
-        // The ok of a pcall. For the other variables, both are NULL.
-        const Variable *variable = condition->variable->declared;
-        Variable *learned = outcome ? variable->not_nil_if_true : variable->not_nil_if_false;
-        // The type is unknown if the declaration is faulty.
-        if (learned != NULL && learned->type->kind == TYPE_OPTIONAL &&
-            !can_change_elsewhere(learned) && !can_change_elsewhere(variable)) {
-            learned->is_not_nil = true;
-        }
-        return;
-    }
-    if (condition->kind != EXPRESSION_BINARY) {
-        return;
-    }
-    // A true and has both sides true, a false or has both sides false.
-    if (operator == (outcome ? TOKEN_AND : TOKEN_OR)) {
-        learn_from(condition->left, outcome);
-        learn_from(condition->right, outcome);
-        return;
-    }
-    if (operator == (outcome ? TOKEN_NOT_EQUAL : TOKEN_EQUAL_EQUAL)) {
-        const Expression *left = condition->left;
-        const Expression *right = condition->right;
-        const Expression *compared = left->kind == EXPRESSION_NIL ? right : left;
-        bool has_nil = left->kind == EXPRESSION_NIL || right->kind == EXPRESSION_NIL;
-        if (has_nil && compared->kind == EXPRESSION_VARIABLE &&
-            compared->type->kind == TYPE_OPTIONAL &&
-            !can_change_elsewhere(compared->variable)) {
-            compared->variable->declared->is_not_nil = true;
-        }
-    }
-}
-
-// value has just been stored in variable.
-static void learn_value(Variable *variable, const Expression *value) {
-    variable->is_not_nil = variable->type->kind == TYPE_OPTIONAL &&
-                           !can_change_elsewhere(variable) &&
-                           value->type->kind != TYPE_NIL &&
-                           value->type->kind != TYPE_OPTIONAL &&
-                           value->type->kind != TYPE_ANY; // An any can be nil.
-}
-
-// Before a loop: its body may put nil back into the variables it modifies,
-// and then return to the start. We compare names, because the body is not yet
-// checked: at worst, we forget one variable too many.
-static void forget_assigned(Checker *checker, const Statement *statement) {
-    for (; statement != NULL; statement = statement->next) {
-        if (statement->kind == STATEMENT_ASSIGN &&
-            statement->place->kind == EXPRESSION_VARIABLE) {
-            Variable *variable = find_variable(checker, statement->token);
-            if (variable != NULL) {
-                variable->is_not_nil = false;
-                forget_pcall(checker, variable);
-            }
-        }
-        forget_assigned(checker, statement->body);
-        forget_assigned(checker, statement->else_body);
-    }
 }
 
 // --- Expressions ---
@@ -1874,7 +1609,6 @@ static void check_lambda_body(Checker *checker, Function *lambda) {
     }
     check_body(checker, lambda);
     leave_block(checker);
-    outer.has_pcall = checker->has_pcall;
     *checker = outer;
     restore_not_nil(checker, before);
 }
@@ -2015,7 +1749,7 @@ static const Type *pcall_result_type(Checker *checker, const Expression *call) {
 // local ok, result, message = pcall(f, x), or local ok, message = pcall(f, x) if f
 // returns nothing.
 static void check_pcall(Checker *checker, Statement *statement) {
-    checker->has_pcall = true;
+    checker->program->has_pcall = true;
     Expression *call = statement->value;
     Variable *ok = &statement->variable;
     Variable *result = &statement->pcall_result;
@@ -2273,6 +2007,11 @@ static void check_return(Checker *checker, Statement *statement) {
     if (function->guesses_result) {
         function->guesses_result = false;
         function->return_type = guess_result(checker, statement);
+        if (statement->value != NULL && function->return_type == NULL) {
+            diagnostic_report_source(error_at(checker, statement->token), DIAG_NIL_RESULT,
+                                     token_text(statement->token));
+            function->return_type = (Type *)&type_unknown; // One error is enough.
+        }
     }
     SourceText function_name = token_text(function->name);
 
@@ -2485,7 +2224,8 @@ static void check_extern_parameters(Checker *checker, const Function *function) 
         while (!same_name(first->name, parameter->name)) {
             first = first->next;
         }
-        if (first != parameter) {
+        const Token ignored = {.start = "_", .length = 1};
+        if (first != parameter && !same_name(first->name, ignored)) {
             diagnostic_report_duplicate(error_at(checker, parameter->name),
                                         DIAG_DUPLICATE_VARIABLE,
                                         token_text(parameter->name), first->name.line);
@@ -2558,8 +2298,8 @@ static void check_signature(Checker *checker, Function *function) {
         parameter->variable.type = resolve_type(checker, parameter->type);
         if (ast_is_extern(function) && parameter->type->kind == TYPE_FUNCTION) {
             // An error in the given function must go through C, then leave the caller.
-            checker->has_callbacks = true;
-            checker->has_pcall = true;
+            checker->program->has_callbacks = true;
+            checker->program->has_pcall = true;
         }
     }
     if (function->return_type != NULL) {
@@ -2746,7 +2486,8 @@ static void check_bodies(Checker *checker, const Module *module) {
 }
 
 bool checker_check(Diagnostics *diagnostics, Program *program, bool must_run) {
-    Checker checker = {.diagnostics = diagnostics, .modules = program->modules,
+    Checker checker = {.diagnostics = diagnostics, .program = program,
+                       .modules = program->modules,
                        .types = &program->types};
 
     for (const Module *module = program->modules; module != NULL; module = module->next) {
@@ -2760,7 +2501,5 @@ bool checker_check(Diagnostics *diagnostics, Program *program, bool must_run) {
         diagnostics->file = module->file;
         check_bodies(&checker, module);
     }
-    program->has_pcall = checker.has_pcall;
-    program->has_callbacks = checker.has_callbacks;
     return diagnostics->count == 0;
 }

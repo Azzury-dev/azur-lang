@@ -10,6 +10,6 @@ tests/errors/library.azr:18:11: error E0160: private to its file, declare it wit
 tests/errors/library.azr:19:15: error E0109: wrong type for operator '<': expected string, got int
 tests/errors/library.azr:20:13: error E0109: wrong type for operator '<': expected int, got string
 tests/errors/library.azr:22:17: error E0112: wrong type for an argument of 'lengths': expected string, got int
-tests/errors/library.azr:23:30: error E0116: value returned by a function without a return type: 'function'
+tests/errors/library.azr:23:30: error E0186: the type of the result cannot be guessed from nil, write it after the parameters, like (n: int): string?: 'return'
 tests/errors/library.azr:26:12: error E0113: wrong type for the value returned by 'function': expected int, got string
 tests/errors/library.azr:28:24: error E0143: unknown method for this type: 'keys'

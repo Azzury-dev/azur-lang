@@ -149,6 +149,9 @@ bool same_type(const Type *left, const Type *right) {
     if (left->kind != right->kind) {
         return false;
     }
+    if (left->kind == TYPE_UNKNOWN) {
+        return true; // Faulty, already reported: its element or its key can be missing.
+    }
     if (left->kind == TYPE_FUNCTION) {
         return same_function(left, right);
     }

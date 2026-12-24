@@ -22,6 +22,7 @@ function main()
   -- These would mean something else, or lose a comment.
   x = x - 1 - 2
   x = x * 2 + 1
+  x = x * 2 .. "a"
   x = (x + 1)
   x = 1 + x
   x = x // 2

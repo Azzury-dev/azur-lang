@@ -1,0 +1,6 @@
+tests/errors/clear_names.azr:8:10: error E0152: this file local has no value yet here, declare it higher up: 'late'
+tests/errors/clear_names.azr:14:9: error E0185: a module is not a value, use one of its functions or types: name.something: 'time'
+tests/errors/clear_names.azr:15:3: error E0185: a module is not a value, use one of its functions or types: name.something: 'time'
+tests/errors/clear_names.azr:17:15: error E0127: unknown field: 'time', did you mean 'times'?
+tests/errors/clear_names.azr:19:11: error E0143: unknown method for this type: 'map'
+tests/errors/clear_names.azr:21:20: error E0186: the type of the result cannot be guessed from nil, write it after the parameters, like (n: int): string?: 'return'

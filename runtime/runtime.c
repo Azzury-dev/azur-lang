@@ -480,7 +480,9 @@ static uint64_t hash_key(int64_t key, bool is_string) {
             hash = (hash ^ (unsigned char)text->bytes[i]) * 1099511628211u;
         }
     } else {
-        hash = (hash ^ (uint64_t)key) * 1099511628211u;
+        // Twice: with keys like y * 1048576 + x, one multiplication gives the same low bits.
+        hash = (uint64_t)key * 0x9E3779B97F4A7C15;
+        hash = (hash ^ (hash >> 32)) * 0xD6E8FEB86659FD93;
     }
     return hash ^ (hash >> 32); // slots only uses the low bits.
 }

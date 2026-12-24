@@ -1,0 +1,15 @@
+function bar.h(self: {foo})
+end
+
+function {foo}.g(self: {int})
+end
+
+function {Plyer}.total(self: {Plyer}): int
+  return 0
+end
+
+function main()
+  local team = load()
+  print(team:total())
+  team:g()
+end

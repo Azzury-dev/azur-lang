@@ -148,6 +148,9 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_LIBRARY_NOT_DECLARED] = {"E0182", "this package uses a C library that is not in the c_libraries of its azur.toml"},
     [DIAG_CALLBACK_CAPTURES] = {"E0183", "C can only receive a function of the file, or an anonymous function that uses no local"},
     [DIAG_BOOL_DEFAULT] = {"E0184", "'or' gives no default value to a bool?, false would also be replaced: test it with ~= nil"},
+    [DIAG_MODULE_VALUE] = {"E0185", "a module is not a value, use one of its functions or types: name.something"},
+    [DIAG_NIL_RESULT] = {"E0186", "the type of the result cannot be guessed from nil, write it after the parameters, like (n: int): string?"},
+    [DIAG_UNREADABLE_PROJECT] = {"E0187", "the project file is wrong, azur check without --json explains it"},
     [DIAG_USAGE] = {"E0901", "usage: azur COMMAND file.azr\n"
                    "  build   creates the executable (--release at the end: optimized, no contracts)\n"
                    "  run     compiles then runs (the rest is given to the program)\n"
@@ -272,6 +275,11 @@ static const char *find_hint(const LuaHint *hints, size_t count, SourceText name
 
 static const char *find_lua_hint(SourceText name) {
     return find_hint(lua_hints, sizeof(lua_hints) / sizeof(lua_hints[0]), name);
+}
+
+// t:map() does not look for the type map, nor c:time() for the module time.
+static bool is_type_or_module_hint(const char *hint) {
+    return hint[0] == '{' || strncmp(hint, "import", strlen("import")) == 0;
 }
 
 // --- JSON ---
@@ -460,7 +468,10 @@ void diagnostic_report_unknown(SourcePosition position, DiagnosticKind kind,
     start_report(&report, position, kind);
     fputs(": ", report.stream);
     print_quoted(report.stream, name);
-    const char *hint = find_lua_hint(name);
+    const char *hint = kind != DIAG_UNKNOWN_FIELD ? find_lua_hint(name) : NULL;
+    if (kind == DIAG_UNKNOWN_METHOD && hint != NULL && is_type_or_module_hint(hint)) {
+        hint = NULL;
+    }
     if (hint != NULL) {
         fprintf(report.stream, " (in Azur: %s)", hint);
         suggestion = (SourceText){0}; // A close name would be less useful.
@@ -502,7 +513,8 @@ void diagnostic_report_type(SourcePosition position, DiagnosticKind kind,
     } else if (strcmp(expected, "any") == 0) {
         fputs(" (an any holds an int, float, bool, string, nil or a table {...} written in place)",
               report.stream);
-    } else if (kind == DIAG_WRONG_OPERAND && subject.start[0] == 'o') { // or
+    } else if (kind == DIAG_WRONG_OPERAND && subject.length == 2 &&
+               memcmp(subject.start, "or", 2) == 0) {
         fputs(" (a default value, x or value, needs an x of type T? or any)", report.stream);
     } else if (kind == DIAG_WRONG_OPERAND && subject.start[0] == 'a') { // and
         fputs(" (to choose between two values, use if)", report.stream);

@@ -541,7 +541,15 @@ static Token scan_symbol(Lexer *lexer, Token token) {
     }
 }
 
+// Some Windows editors start a file with this invisible mark.
+#define UTF8_MARK "\xEF\xBB\xBF"
+
 Lexer lexer_create(const char *source, size_t length) {
+    size_t mark_length = strlen(UTF8_MARK);
+    if (length >= mark_length && memcmp(source, UTF8_MARK, mark_length) == 0) {
+        source += mark_length;
+        length -= mark_length;
+    }
     Lexer lexer = {
         .current = source,
         .end = source + length,

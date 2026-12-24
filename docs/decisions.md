@@ -209,3 +209,6 @@ So the priorities are the library and `x or value`, before the shortcuts.
 | Discord package | In `packages/discord`, used by its folder | It is an example of a package. To publish it, copy it into its own repository. |
 | Tests of the Discord package | An imitation of Discord on this computer, given by `DISCORD_API` | No token and no Internet in the tests. |
 | `bot.mjs` and `bot.py` | Without a Discord library | They do the same work as the Azur package, so the comparison is honest. |
+| Error inside a provided function | Shows the line of the library | Showing the caller would cost time at each call. |
+| Module, function or `local` used in the wrong place | Its own message (E0185, E0152) | "Unknown variable" was false: the name exists. |
+| `checker.c` | Three independent parts have their own file | 2,800 lines were too many to read. |

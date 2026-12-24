@@ -290,7 +290,7 @@ v0.1 extends some of these rules to `float` and `string`: see the next section.
 - **Variables**: `local` always needs a value. The type is optional: `local x: int = 5`.
 - **`return`**: always last in its block, with or without a value.
 - **Statements**: only a function call can serve as a statement, not an expression like `x + 1`.
-- **Scope**: a variable is visible until the end of its block. Redeclaring it in the same block is an error, in an inner block it is allowed. `_`, for the values that are not used, can be redeclared everywhere. The parameters belong to the same block as the body of the function.
+- **Scope**: a variable is visible until the end of its block. Redeclaring it in the same block is an error, in an inner block it is allowed. `_`, for the values that are not used, can be redeclared everywhere. A file `local` is not visible in the values of the file `local`s written above it, even inside an anonymous function. The parameters belong to the same block as the body of the function.
 - **Types**: the type of a variable never changes. `+ - * // %` and `< <= > >=` need two `int`s. `==` and `~=` need two values of the same type. The conditions of `if` and `while` are `bool`s.
 - **`not a == b` with `int`s**: error that suggests `not (a == b)` or `a ~= b`. Same with the other comparisons.
 - **Functions**: a function can be called before its definition. Two functions cannot have the same name, and `print` cannot be redefined. A variable or a parameter cannot have the name of a function of the file, nor `print`.
@@ -451,7 +451,7 @@ v0.1 extends some of these rules to `float` and `string`: see the next section.
 | `string` | `s:contains(x)`, `s:starts_with(x)`, `s:ends_with(x)`, `s:trim()`, `s:replace(old, new)`, `s:upper()`, `s:lower()`, `s:rep(n)`, `s:pad_left(length, fill?)`, `s:pad_right(length, fill?)` |
 | `int` and `float` | `x:abs()`, `x:min(y)`, `x:max(y)` |
 | `float` | `x:format(decimals)` |
-| Others | `char(byte)`, `read_lines()` |
+| Others | `char(byte)`, `read_lines()`. A program cannot reuse these two names |
 
 `sort` changes the array itself, and two equal elements keep their order. `find` and `contains` compare like `==`: two tables are equal if they are the same one. `insert` and `remove` stop the program outside of the array (error E0211). A program cannot give a method of this table to an array or a dictionary.
 
@@ -465,7 +465,7 @@ v0.1 extends some of these rules to `float` and `string`: see the next section.
 | `std/time` | `now(): float`, `clock(): float`, `sleep(seconds)`, `format(seconds, pattern): string`, `format_utc(seconds, pattern): string` |
 
 - **Failures**: they call `error`, with the reason: `cannot read "a.txt": No such file or directory`. `pcall` catches them.
-- **JSON**: `null` becomes `nil`, so the key is absent, and an array that contains `null` keeps a hole: written again, it is an object. A number without point nor exponent is an `int`, or a `float` if it is too large. An empty table is written `[]`. More than 500 tables inside one another are refused.
+- **JSON**: `null` becomes `nil`, so the key is absent, and an array that contains `null` keeps a hole: written again, it is an object. A number without point nor exponent is an `int`, or a `float` if it is too large. An empty table is written `[]`. More than 500 tables inside one another are refused, when reading and when writing.
 - **`random`**: good for a game, not for a secret.
 
 ### Details of v0.6
