@@ -13,6 +13,7 @@ et le modifier seul. En cas de doute, choisis la solution la plus simple
   - main.c : ligne de commande, enchaîne les étapes, lance le linker.
   - lexer.c : texte → jetons.
   - ast.c : nœuds de l'arbre, création, affichage et libération.
+  - types.c : création, comparaison et libération des types.
   - parser.c : jetons → arbre.
   - checker.c : noms et types.
   - codegen.c : arbre → fichier objet.

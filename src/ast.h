@@ -13,18 +13,10 @@
 #define AZUR_AST_H
 
 #include "lexer.h"
+#include "types.h"
 
 #include <stdbool.h>
 #include <stdio.h>
-
-typedef enum {
-    TYPE_UNKNOWN, // Pas encore vérifié, ou fautif et déjà signalé.
-    TYPE_NOTHING, // Résultat d'une fonction sans type de retour.
-    TYPE_INT,
-    TYPE_FLOAT,
-    TYPE_BOOL,
-    TYPE_STRING,
-} Type;
 
 // Fonctions fournies par Azur.
 typedef enum {
@@ -40,7 +32,7 @@ typedef enum {
 typedef struct Variable Variable;
 struct Variable {
     Token name;
-    Type type;
+    const Type *type;
     bool is_counter;    // Compteur d'un for : non modifiable.
     bool is_assigned;   // Modifiée au moins une fois après sa déclaration.
     int block_depth;    // Sert seulement pendant la vérification.
@@ -74,14 +66,14 @@ struct Expression {
     Expression *right;
     Expression *arguments;
     Expression *next; // Argument suivant du même appel.
-    Type type;          // [checker]
+    const Type *type;   // [checker]
     Variable *variable; // [checker] Pour EXPRESSION_VARIABLE.
     Builtin builtin;    // [checker] Pour EXPRESSION_CALL.
     int height;       // Niveaux sous ce nœud, pour respecter AST_MAX_DEPTH.
 };
 
 typedef enum {
-    STATEMENT_LOCAL,  // token : le nom ; has_type, type_name, value, variable
+    STATEMENT_LOCAL,  // token : le nom ; type, value, variable
     STATEMENT_ASSIGN, // token : le nom ; value, target
     STATEMENT_CALL,   // token : le nom ; value est l'appel
     STATEMENT_IF,     // token : if ou elseif ; value (condition), body, else_body
@@ -97,8 +89,7 @@ typedef struct Statement Statement;
 struct Statement {
     StatementKind kind;
     Token token;
-    bool has_type;
-    Token type_name;
+    Type *type; // NULL si le type n'est pas écrit.
     Expression *value;
     Expression *limit;
     Expression *step; // NULL si le pas n'est pas écrit : il vaut 1.
@@ -112,7 +103,7 @@ struct Statement {
 typedef struct Parameter Parameter;
 struct Parameter {
     Token name;
-    Token type_name;
+    Type *type;
     Parameter *next;
     Variable variable; // [checker]
 };
@@ -121,22 +112,21 @@ typedef struct Function Function;
 struct Function {
     Token name;
     Parameter *parameters;
-    bool has_return_type;
-    Token return_type_name;
+    Type *return_type; // NULL si la fonction ne renvoie rien.
     Statement *body;
     Function *next;
-    Type return_type; // [checker] TYPE_NOTHING sans type de retour.
 };
 
 typedef struct {
     Function *functions;
+    TypeList types; // Tous les types écrits dans le programme.
 } Program;
 
 // Ces fonctions ne renvoient jamais NULL : si la mémoire manque, le
 // compilateur s'arrête avec un message.
 Expression *ast_new_expression(ExpressionKind kind, Token token);
 Statement *ast_new_statement(StatementKind kind, Token token);
-Parameter *ast_new_parameter(Token name, Token type_name);
+Parameter *ast_new_parameter(Token name, Type *type);
 Function *ast_new_function(Token name);
 
 // Accepte un arbre incomplet, comme celui d'un programme fautif.
@@ -146,8 +136,5 @@ void ast_free_program(Program *program);
 // rendre les priorités visibles : 1 + 2 * 3 donne (1 + (2 * 3)).
 void ast_print_program(const Program *program, FILE *output);
 void ast_print_expression(const Expression *expression, FILE *output);
-
-// Nom d'un type tel qu'on l'écrit en Azur.
-const char *ast_type_name(Type type);
 
 #endif

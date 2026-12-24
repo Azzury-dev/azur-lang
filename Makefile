@@ -12,12 +12,12 @@ LLVM_LIBS = $(shell llvm-config --ldflags --libs)
 SANITIZERS = -fsanitize=address,undefined -fno-sanitize-recover=all
 
 # Un nouveau fichier de src/ s'ajoute ici (sauf main.c, absent des tests C).
-SOURCES = src/lexer.c src/ast.c src/parser.c src/checker.c \
+SOURCES = src/lexer.c src/ast.c src/types.c src/parser.c src/checker.c \
           src/codegen.c src/diagnostic.c
 OBJECTS = $(SOURCES:src/%.c=build/%.o)
 
 # Le lexer seul n'a pas besoin de LLVM.
-LEXER_SOURCES = src/lexer.c src/ast.c src/diagnostic.c
+LEXER_SOURCES = src/lexer.c src/ast.c src/types.c src/diagnostic.c
 
 all: build/azur
 

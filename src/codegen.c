@@ -66,8 +66,8 @@ typedef struct {
 
 // --- Outils ---
 
-static LLVMTypeRef llvm_type(const Codegen *codegen, Type type) {
-    switch (type) {
+static LLVMTypeRef llvm_type(const Codegen *codegen, const Type *type) {
+    switch (type->kind) {
     case TYPE_INT:
         return codegen->int_type;
     case TYPE_FLOAT:
@@ -77,7 +77,8 @@ static LLVMTypeRef llvm_type(const Codegen *codegen, Type type) {
     case TYPE_STRING:
         return codegen->object_type;
     case TYPE_NOTHING:
-    case TYPE_UNKNOWN: // Impossible après le vérificateur.
+    case TYPE_NAMED:
+    case TYPE_UNKNOWN: // Impossibles après le vérificateur.
         break;
     }
     return codegen->nothing_type;
@@ -114,8 +115,8 @@ static LLVMValueRef call_function(const Codegen *codegen, LLVMValueRef function,
 
 // --- Comptage de références ---
 
-static bool is_counted(Type type) {
-    return type == TYPE_STRING;
+static bool is_counted(const Type *type) {
+    return type->kind == TYPE_STRING;
 }
 
 static void retain(const Codegen *codegen, LLVMValueRef object) {
@@ -481,10 +482,10 @@ static LLVMValueRef generate_binary(Codegen *codegen, const Expression *binary) 
 
     LLVMValueRef left = generate_expression(codegen, binary->left);
     LLVMValueRef right = generate_expression(codegen, binary->right);
-    if (binary->left->type == TYPE_FLOAT) {
+    if (binary->left->type->kind == TYPE_FLOAT) {
         return generate_float_operation(codegen, token, left, right);
     }
-    if (binary->left->type == TYPE_STRING) {
+    if (binary->left->type->kind == TYPE_STRING) {
         return generate_string_operation(codegen, binary, left, right);
     }
     return generate_int_operation(codegen, token, left, right);
@@ -501,7 +502,7 @@ static LLVMValueRef generate_unary(Codegen *codegen, const Expression *unary) {
         release_temporary(codegen, unary->right, value);
         return length;
     }
-    if (unary->type == TYPE_FLOAT) {
+    if (unary->type->kind == TYPE_FLOAT) {
         return LLVMBuildFNeg(codegen->builder, value, "opposite");
     }
     // -x est 0 - x, ce qui détecte aussi le dépassement du plus petit int.
@@ -511,19 +512,19 @@ static LLVMValueRef generate_unary(Codegen *codegen, const Expression *unary) {
 
 static LLVMValueRef generate_print(Codegen *codegen, const Expression *argument,
                                    LLVMValueRef value) {
-    LLVMValueRef function = argument->type == TYPE_FLOAT    ? codegen->print_float
-                            : argument->type == TYPE_BOOL   ? codegen->print_bool
-                            : argument->type == TYPE_STRING ? codegen->print_string
+    LLVMValueRef function = argument->type->kind == TYPE_FLOAT    ? codegen->print_float
+                            : argument->type->kind == TYPE_BOOL   ? codegen->print_bool
+                            : argument->type->kind == TYPE_STRING ? codegen->print_string
                                                             : codegen->print_int;
     LLVMValueRef result = call_function(codegen, function, &value, 1);
     release_temporary(codegen, argument, value);
     return result;
 }
 
-static LLVMValueRef generate_string_conversion(Codegen *codegen, Type type,
+static LLVMValueRef generate_string_conversion(Codegen *codegen, const Type *type,
                                                LLVMValueRef value) {
-    LLVMValueRef function = type == TYPE_FLOAT  ? codegen->string_from_float
-                            : type == TYPE_BOOL ? codegen->string_from_bool
+    LLVMValueRef function = type->kind == TYPE_FLOAT  ? codegen->string_from_float
+                            : type->kind == TYPE_BOOL ? codegen->string_from_bool
                                                 : codegen->string_from_int;
     return call_function(codegen, function, &value, 1);
 }
@@ -848,8 +849,10 @@ static void declare_function(Codegen *codegen, const Function *function) {
         index++;
     }
 
-    LLVMTypeRef type = LLVMFunctionType(llvm_type(codegen, function->return_type),
-                                        types, count, false);
+    LLVMTypeRef result_type = function->return_type != NULL
+                                  ? llvm_type(codegen, function->return_type)
+                                  : codegen->nothing_type;
+    LLVMTypeRef type = LLVMFunctionType(result_type, types, count, false);
     char *name = binary_name(function->name);
     LLVMValueRef result = LLVMAddFunction(codegen->module, name, type);
     // Seule main est appelée par runtime.c. Rendre les autres internes permet
@@ -889,7 +892,7 @@ static void generate_function(Codegen *codegen, Function *function) {
     if (block_is_finished(codegen)) {
         return;
     }
-    if (function->has_return_type) {
+    if (function->return_type != NULL) {
         // Après un if dont toutes les branches font return. Le vérificateur
         // garantit que l'exécution n'arrive jamais ici.
         LLVMBuildUnreachable(codegen->builder);

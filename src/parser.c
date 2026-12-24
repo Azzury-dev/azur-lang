@@ -17,6 +17,7 @@ typedef struct {
     Token previous; // Dernier jeton consommé.
     Token current;  // Prochain jeton à consommer.
     int depth; // Nombre de blocs et d'expressions en cours de lecture.
+    TypeList *types; // Reçoit tous les types créés.
 } Parser;
 
 // --- Jetons ---
@@ -115,12 +116,10 @@ static void expect_end(Parser *parser, Token opener) {
     stop_parsing(parser);
 }
 
-// Sert aux noms et aux types, qui sont aussi des noms pour le lexer. error est
-// l'erreur à signaler si le jeton courant n'en est pas un.
-static Token expect_identifier(Parser *parser, DiagnosticKind error) {
+static Token expect_name(Parser *parser) {
     Token token = parser->current;
     if (!match(parser, TOKEN_IDENTIFIER)) {
-        report_syntax_error(parser, error);
+        report_syntax_error(parser, DIAG_EXPECTED_NAME);
     }
     return token;
 }
@@ -168,6 +167,17 @@ static void update_height(Parser *parser, Expression *expression) {
     if (expression->height > AST_MAX_DEPTH) {
         report_too_deep(parser, expression->token);
     }
+}
+
+// --- Types ---
+
+// type = NOM
+static Type *parse_type(Parser *parser) {
+    Token token = parser->current;
+    if (!match(parser, TOKEN_IDENTIFIER)) {
+        report_syntax_error(parser, DIAG_EXPECTED_TYPE);
+    }
+    return types_new_named(parser->types, token);
 }
 
 // --- Expressions ---
@@ -316,12 +326,11 @@ static Statement *parse_block(Parser *parser);
 // local = "local" NOM [":" TYPE] "=" expression
 static Statement *parse_local(Parser *parser) {
     expect(parser, TOKEN_LOCAL);
-    Token name = expect_identifier(parser, DIAG_EXPECTED_NAME);
+    Token name = expect_name(parser);
     Statement *statement = ast_new_statement(STATEMENT_LOCAL, name);
 
     if (match(parser, TOKEN_COLON)) {
-        statement->has_type = true;
-        statement->type_name = expect_identifier(parser, DIAG_EXPECTED_TYPE);
+        statement->type = parse_type(parser);
     }
     expect(parser, TOKEN_ASSIGN);
     statement->value = parse_expression(parser);
@@ -368,7 +377,7 @@ static Statement *parse_while(Parser *parser) {
 static Statement *parse_for(Parser *parser) {
     Token opener = parser->current;
     advance(parser);
-    Token name = expect_identifier(parser, DIAG_EXPECTED_NAME);
+    Token name = expect_name(parser);
     Statement *statement = ast_new_statement(STATEMENT_FOR, name);
 
     expect(parser, TOKEN_ASSIGN);
@@ -498,10 +507,9 @@ static Parameter *parse_parameters(Parser *parser) {
         return NULL;
     }
     do {
-        Token name = expect_identifier(parser, DIAG_EXPECTED_NAME);
+        Token name = expect_name(parser);
         expect(parser, TOKEN_COLON);
-        Token type_name = expect_identifier(parser, DIAG_EXPECTED_TYPE);
-        *slot = ast_new_parameter(name, type_name);
+        *slot = ast_new_parameter(name, parse_type(parser));
         slot = &(*slot)->next;
     } while (match(parser, TOKEN_COMMA));
 
@@ -513,12 +521,11 @@ static Parameter *parse_parameters(Parser *parser) {
 static Function *parse_function(Parser *parser) {
     Token opener = parser->current;
     expect(parser, TOKEN_FUNCTION);
-    Function *function = ast_new_function(expect_identifier(parser, DIAG_EXPECTED_NAME));
+    Function *function = ast_new_function(expect_name(parser));
     function->parameters = parse_parameters(parser);
 
     if (match(parser, TOKEN_COLON)) {
-        function->has_return_type = true;
-        function->return_type_name = expect_identifier(parser, DIAG_EXPECTED_TYPE);
+        function->return_type = parse_type(parser);
     }
     function->body = parse_block(parser);
     expect_end(parser, opener);
@@ -528,10 +535,12 @@ static Function *parse_function(Parser *parser) {
 // programme = {fonction}
 bool parser_parse(Diagnostics *diagnostics, const char *source, size_t length,
                   Program *program) {
-    Parser parser = {.diagnostics = diagnostics, .lexer = lexer_create(source, length)};
+    *program = (Program){0};
+    Parser parser = {.diagnostics = diagnostics,
+                     .lexer = lexer_create(source, length),
+                     .types = &program->types};
     parser.current = next_valid_token(&parser);
 
-    program->functions = NULL;
     Function **slot = &program->functions; // Même principe que dans parse_block.
     while (check(&parser, TOKEN_FUNCTION)) {
         *slot = parse_function(&parser);

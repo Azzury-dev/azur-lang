@@ -34,10 +34,10 @@ Statement *ast_new_statement(StatementKind kind, Token token) {
     return statement;
 }
 
-Parameter *ast_new_parameter(Token name, Token type_name) {
+Parameter *ast_new_parameter(Token name, Type *type) {
     Parameter *parameter = allocate_node(sizeof(Parameter));
     parameter->name = name;
-    parameter->type_name = type_name;
+    parameter->type = type;
     return parameter;
 }
 
@@ -93,27 +93,10 @@ void ast_free_program(Program *program) {
         function = next;
     }
     program->functions = NULL;
+    types_free(&program->types);
 }
 
 // --- Affichage ---
-
-const char *ast_type_name(Type type) {
-    switch (type) {
-    case TYPE_INT:
-        return "int";
-    case TYPE_FLOAT:
-        return "float";
-    case TYPE_STRING:
-        return "string";
-    case TYPE_BOOL:
-        return "bool";
-    case TYPE_NOTHING:
-    case TYPE_UNKNOWN:
-        break;
-    }
-    // Ces deux-là ne s'écrivent pas en Azur : aucun message ne les cite.
-    return "?";
-}
 
 static void print_token(Token token, FILE *output) {
     fwrite(token.start, 1, token.length, output);
@@ -194,9 +177,8 @@ static void print_statement_line(const Statement *statement, FILE *output) {
     case STATEMENT_LOCAL:
         fputs("local ", output);
         print_token(statement->token, output);
-        if (statement->has_type) {
-            fputs(": ", output);
-            print_token(statement->type_name, output);
+        if (statement->type != NULL) {
+            fprintf(output, ": %s", statement->type->name);
         }
         fputs(" = ", output);
         break;
@@ -250,17 +232,15 @@ static void print_function_line(const Function *function, FILE *output) {
     for (const Parameter *parameter = function->parameters; parameter != NULL;
          parameter = parameter->next) {
         print_token(parameter->name, output);
-        fputs(": ", output);
-        print_token(parameter->type_name, output);
+        fprintf(output, ": %s", parameter->type->name);
         if (parameter->next != NULL) {
             fputs(", ", output);
         }
     }
     fputc(')', output);
 
-    if (function->has_return_type) {
-        fputs(": ", output);
-        print_token(function->return_type_name, output);
+    if (function->return_type != NULL) {
+        fprintf(output, ": %s", function->return_type->name);
     }
     fputc('\n', output);
 }

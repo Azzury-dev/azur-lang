@@ -1,0 +1,53 @@
+// Rôle : décrire les types d'Azur.
+// Reçoit : les types écrits dans le source, lus par le parser.
+// Produit : des Type, que le vérificateur complète et compare.
+//
+// Tous les types créés vont dans une TypeList, libérée avec le programme : on peut
+// donc partager un type sans se demander qui doit le libérer.
+
+#ifndef AZUR_TYPES_H
+#define AZUR_TYPES_H
+
+#include "lexer.h"
+
+#include <stdbool.h>
+
+typedef enum {
+    TYPE_UNKNOWN, // Fautif et déjà signalé : ne provoque pas d'autre erreur.
+    TYPE_NAMED,   // Écrit dans le source, pas encore vérifié : seul name compte.
+    TYPE_NOTHING, // Résultat d'une fonction sans type de retour.
+    TYPE_INT,
+    TYPE_FLOAT,
+    TYPE_BOOL,
+    TYPE_STRING,
+} TypeKind;
+
+typedef struct Type Type;
+struct Type {
+    TypeKind kind;
+    const char *name; // Tel qu'on l'écrit en Azur, pour les messages.
+    Token token;      // Où il est écrit, pour la position des erreurs.
+    Type *next;       // Type suivant dans la TypeList.
+};
+
+typedef struct {
+    Type *first;
+} TypeList;
+
+extern const Type type_unknown;
+extern const Type type_nothing;
+extern const Type type_int;
+extern const Type type_float;
+extern const Type type_bool;
+extern const Type type_string;
+
+// Type désigné par un nom, à résoudre par le vérificateur.
+Type *types_new_named(TypeList *list, Token name);
+
+void types_free(TypeList *list);
+
+// Deux types écrits à deux endroits sont deux objets différents : il faut donc les
+// comparer avec cette fonction et non avec ==.
+bool same_type(const Type *left, const Type *right);
+
+#endif
