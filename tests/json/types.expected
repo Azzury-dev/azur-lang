@@ -1,6 +1,6 @@
 [
-  {"code": "E0101", "message": "variable inconnue : 'scroe'", "file": "tests/json/types.azr", "line": 3, "column": 9, "suggestion": "score"},
-  {"code": "E0111", "message": "mauvais type pour la variable 'score' : int attendu, bool reçu", "file": "tests/json/types.azr", "line": 4, "column": 11},
-  {"code": "E0119", "message": "'not' s'applique seulement à 'score' : écris plutôt not (score == 2) ou score ~= 2", "file": "tests/json/types.azr", "line": 5, "column": 6, "suggestion": "not (score == 2)"}
+  {"code": "E0101", "message": "unknown variable: 'scroe'", "file": "tests/json/types.azr", "line": 3, "column": 9, "suggestion": "score"},
+  {"code": "E0111", "message": "wrong type for variable 'score': expected int, got bool", "file": "tests/json/types.azr", "line": 4, "column": 11},
+  {"code": "E0119", "message": "'not' only applies to 'score': write instead not (score == 2) or score ~= 2", "file": "tests/json/types.azr", "line": 5, "column": 6, "suggestion": "not (score == 2)"}
 ]
 [code 1]

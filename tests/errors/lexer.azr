@@ -1,4 +1,4 @@
--- Chaque ligne fautive donne sa propre erreur.
+-- Each faulty line gives its own error.
 function main()
   local a = 1 @ 2
   local b = é

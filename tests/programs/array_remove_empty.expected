@@ -1,3 +1,3 @@
 3
-tests/programs/array_remove_empty.azr:4:24: erreur E0208 : seule la dernière case peut recevoir nil (indice 0, longueur 0)
+tests/programs/array_remove_empty.azr:4:24: error E0208: only the last element can be set to nil (index 0, length 0)
 [code 1]

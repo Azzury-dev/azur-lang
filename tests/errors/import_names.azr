@@ -1,6 +1,6 @@
 import "modules/base" as b
-import "modules/crie1" as b
-import "modules/crie1" as string
+import "modules/shout1" as b
+import "modules/shout1" as string
 import "modules/base" as print
 
 function main()

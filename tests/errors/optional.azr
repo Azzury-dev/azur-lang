@@ -4,7 +4,7 @@ function f(): int?
   return nil
 end
 
-function g(a: int??, b: Inconnu?): int
+function g(a: int??, b: Unknown?): int
   return nil
 end
 

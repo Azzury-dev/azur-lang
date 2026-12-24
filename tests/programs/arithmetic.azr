@@ -4,7 +4,7 @@ function main()
   print(-3 * 2)
   print(- -4)
 
-  -- // arrondit vers le bas, même avec des nombres négatifs.
+  -- // rounds down, even with negative numbers.
   print(7 // 2)
   print(-7 // 2)
   print(7 // -2)
@@ -13,7 +13,7 @@ function main()
   print(-1 // 2)
   print(0 // -5)
 
-  -- Les bornes sont accessibles sans dépassement.
+  -- The bounds are reachable without overflow.
   local maximum = 9223372036854775807
   local minimum = -maximum - 1
   print(maximum)

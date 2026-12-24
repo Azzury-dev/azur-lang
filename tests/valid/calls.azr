@@ -1,4 +1,4 @@
--- Une fonction peut être appelée avant sa définition, ou s'appeler elle-même.
+-- A function can be called before its definition, or call itself.
 function main()
   print(fib(10))
   log(even(4), 1)

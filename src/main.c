@@ -1,12 +1,12 @@
-// Rôle : point d'entrée du compilateur, enchaîne les étapes et lance le linker.
-// Reçoit : une commande (build, run, check, fmt, --tree, --llvm) et un fichier .azr. Avec run,
-//          la suite de la ligne de commande est donnée au programme.
-// Produit : selon la commande, un exécutable, son exécution, du texte ou le
-//           fichier mis en forme.
-//           Code de sortie 0 si tout va bien, 1 en cas d'erreur. Avec run,
-//           c'est celui du programme.
+// Role: entry point of the compiler, chains the steps and runs the linker.
+// Receives: a command (build, run, check, fmt, --tree, --llvm) and an .azr file. With run,
+//           the rest of the command line is given to the program.
+// Produces: depending on the command, an executable, its execution, text or the
+//           formatted file.
+//           Exit code 0 if all goes well, 1 on error. With run,
+//           it is the program's.
 
-// Rend visibles les fonctions système de Linux : fork, execvp, mkdtemp, realpath...
+// Makes visible the Linux system functions: fork, execvp, mkdtemp, realpath...
 #define _XOPEN_SOURCE 700
 
 #include "checker.h"
@@ -28,9 +28,9 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-// --- Chemins ---
+// --- Paths ---
 
-// Colle deux textes. L'appelant doit libérer le résultat.
+// Joins two strings. The caller must free the result.
 static char *join(const char *first, const char *second) {
     size_t size = strlen(first) + strlen(second) + 1;
     char *result = malloc(size);
@@ -42,8 +42,8 @@ static char *join(const char *first, const char *second) {
     return result;
 }
 
-// Chemin de l'exécutable : celui du source sans .azr. Renvoie NULL si le nom ne
-// finit pas par .azr, car l'exécutable écraserait alors le source.
+// Path of the executable: that of the source without .azr. Returns NULL if the name does not
+// end with .azr, because the executable would then overwrite the source.
 static char *output_path(const char *source_path) {
     const char *slash = strrchr(source_path, '/');
     const char *name = slash != NULL ? slash + 1 : source_path;
@@ -53,15 +53,15 @@ static char *output_path(const char *source_path) {
         return NULL;
     }
 
-    // ./ devant un chemin relatif : cc prendrait un nom qui commence par - ou @
-    // pour une option.
+    // ./ in front of a relative path: cc would take a name that starts with - or @
+    // for an option.
     char *path = join(source_path[0] == '/' ? "" : "./", source_path);
     path[strlen(path) - strlen(".azr")] = '\0';
     return path;
 }
 
-// Chemin d'un fichier rangé à côté du compilateur : runtime.o ou prelude.azr. L'appelant
-// doit libérer le résultat.
+// Path of a file stored beside the compiler: runtime.o or prelude.azr. The caller
+// must free the result.
 static char *path_beside_compiler(const char *name) {
     char compiler[PATH_MAX];
     ssize_t length = readlink("/proc/self/exe", compiler, sizeof(compiler) - 1);
@@ -74,16 +74,16 @@ static char *path_beside_compiler(const char *name) {
     return join(compiler, name);
 }
 
-// --- Fichiers temporaires ---
+// --- Temporary files ---
 
 typedef struct {
     char *directory;
     char *object;
-    char *program; // Seulement pour azur run.
+    char *program; // Only for azur run.
 } TemporaryFiles;
 
-// Retarde Ctrl-C et les autres demandes d'arrêt tant que des fichiers
-// temporaires existent. L'arrêt a lieu juste après leur suppression.
+// Delays Ctrl-C and the other stop requests as long as temporary files
+// exist. The stop happens just after they are deleted.
 static void set_signals_delayed(bool delayed) {
     sigset_t signals;
     sigemptyset(&signals);
@@ -93,7 +93,7 @@ static void set_signals_delayed(bool delayed) {
     sigprocmask(delayed ? SIG_BLOCK : SIG_UNBLOCK, &signals, NULL);
 }
 
-// En cas de succès, l'appelant doit appeler delete_temporary_files.
+// On success, the caller must call delete_temporary_files.
 static bool create_temporary_files(TemporaryFiles *files) {
     const char *parent = getenv("TMPDIR");
     if (parent == NULL || parent[0] == '\0') {
@@ -114,7 +114,7 @@ static bool create_temporary_files(TemporaryFiles *files) {
 }
 
 static void delete_temporary_files(TemporaryFiles *files) {
-    // Un fichier qui n'a pas été créé donne une erreur sans conséquence.
+    // A file that was not created gives a harmless error.
     unlink(files->object);
     unlink(files->program);
     rmdir(files->directory);
@@ -126,14 +126,14 @@ static void delete_temporary_files(TemporaryFiles *files) {
 
 // --- Linker ---
 
-// Lance une commande sans passer par un shell : les espaces et les caractères
-// spéciaux des arguments n'ont donc aucun effet. Renvoie true si elle réussit.
+// Runs a command without going through a shell: spaces and special
+// characters in the arguments therefore have no effect. Returns true if it succeeds.
 static bool run_command(char **arguments) {
     pid_t child = fork();
     if (child == 0) {
-        set_signals_delayed(false); // Ctrl-C doit pouvoir arrêter le linker.
+        set_signals_delayed(false); // Ctrl-C must be able to stop the linker.
         execvp(arguments[0], arguments);
-        _exit(127); // Seulement si la commande n'existe pas.
+        _exit(127); // Only if the command does not exist.
     }
     if (child < 0) {
         return false;
@@ -148,7 +148,7 @@ static bool run_command(char **arguments) {
     return WIFEXITED(status) && WEXITSTATUS(status) == 0;
 }
 
-// Les fonctions extern du prélude sont dans runtime.o, déjà donné au linker.
+// The prelude's extern functions are in runtime.o, already given to the linker.
 static size_t count_externs(const Program *program) {
     size_t count = 0;
     for (const Module *module = program->modules; module != NULL; module = module->next) {
@@ -160,17 +160,17 @@ static size_t count_externs(const Program *program) {
     return count;
 }
 
-// L'appelant doit libérer le résultat, par exemple -lm.
+// The caller must free the result, for example -lm.
 static char *library_option(Token library) {
     char *option = allocate(strlen("-l") + library.length + 1);
     memcpy(option, "-l", strlen("-l"));
-    // Le vérificateur n'accepte que des noms sans échappement.
+    // The checker only accepts names without escapes.
     decode_string(library, option + strlen("-l"));
     return option;
 }
 
-// Une option par fonction extern. La même bibliothèque peut donc revenir, ce qui est sans
-// effet.
+// One option per extern function. The same library can therefore come back, which has no
+// effect.
 static void add_libraries(const Program *program, char **arguments) {
     for (const Module *module = program->modules; module != NULL; module = module->next) {
         for (const Function *function = module->functions; function != NULL;
@@ -183,14 +183,14 @@ static void add_libraries(const Program *program, char **arguments) {
     }
 }
 
-// Assemble le programme et le runtime. cc connaît l'emplacement de la libc,
-// qu'il faudrait sinon chercher nous-mêmes pour appeler ld.
+// Assembles the program and the runtime. cc knows the location of libc,
+// which we would otherwise have to look for ourselves to call ld.
 static bool link_program(const Program *program, char *object, char *output) {
     char *runtime = path_beside_compiler("runtime.o");
     char *start[] = {"cc", object, runtime, "-o", output};
     size_t start_count = sizeof(start) / sizeof(start[0]);
     size_t count = start_count + count_externs(program);
-    char **arguments = allocate((count + 1) * sizeof(char *)); // Le dernier reste NULL.
+    char **arguments = allocate((count + 1) * sizeof(char *)); // The last one stays NULL.
     memcpy(arguments, start, sizeof(start));
     add_libraries(program, arguments + start_count);
 
@@ -206,7 +206,7 @@ static bool link_program(const Program *program, char *object, char *output) {
     return success;
 }
 
-// --- Remplacement d'un fichier ---
+// --- Replacing a file ---
 
 static bool write_all(int descriptor, const FormattedText *text) {
     FILE *stream = fdopen(descriptor, "wb");
@@ -215,11 +215,11 @@ static bool write_all(int descriptor, const FormattedText *text) {
         return false;
     }
     bool success = fwrite(text->bytes, 1, text->length, stream) == text->length;
-    return fclose(stream) == 0 && success; // Un disque plein peut n'apparaître qu'ici.
+    return fclose(stream) == 0 && success; // A full disk may only show up here.
 }
 
-// Écrit d'abord un fichier voisin, qui prend ensuite la place de path : si l'écriture
-// échoue, le source de l'auteur est intact. path ne doit pas être un lien.
+// Writes a neighboring file first, which then takes the place of path: if the writing
+// fails, the author's source is intact. path must not be a link.
 static bool replace_file(const char *path, const FormattedText *text) {
     struct stat status;
     if (stat(path, &status) != 0 || access(path, W_OK) != 0) {
@@ -230,7 +230,7 @@ static bool replace_file(const char *path, const FormattedText *text) {
     int descriptor = mkstemp(temporary);
     bool success = false;
     if (descriptor >= 0) {
-        success = fchmod(descriptor, status.st_mode) == 0; // Mêmes droits qu'avant.
+        success = fchmod(descriptor, status.st_mode) == 0; // Same permissions as before.
         success = write_all(descriptor, text) && success && rename(temporary, path) == 0;
         if (!success) {
             unlink(temporary);
@@ -241,7 +241,7 @@ static bool replace_file(const char *path, const FormattedText *text) {
     return success;
 }
 
-// --- Commandes ---
+// --- Commands ---
 
 static bool build(char **arguments, Program *program) {
     char *output = output_path(arguments[0]);
@@ -252,7 +252,7 @@ static bool build(char **arguments, Program *program) {
     TemporaryFiles files;
     bool success = false;
     if (create_temporary_files(&files)) {
-        bool release = arguments[1] != NULL; // run_compiler n'accepte que --release.
+        bool release = arguments[1] != NULL; // run_compiler only accepts --release.
         success = codegen_write_object(program, files.object, release) &&
                   link_program(program, files.object, output);
         delete_temporary_files(&files);
@@ -261,19 +261,19 @@ static bool build(char **arguments, Program *program) {
     return success;
 }
 
-// Remplace azur par le programme compilé : son code de sortie, ses entrées et
-// Ctrl-C fonctionnent donc comme si on l'avait lancé soi-même. Ne revient qu'en
-// cas d'échec.
+// Replaces azur with the compiled program: its exit code, its input and
+// Ctrl-C therefore work as if it had been launched by hand. Returns only
+// on failure.
 static bool run(char **arguments, Program *program) {
     TemporaryFiles files;
     if (!create_temporary_files(&files)) {
         return false;
     }
 
-    // Une fois ouvert, le programme peut être lancé même si son fichier est
-    // supprimé : rien ne reste sur le disque, quoi qu'il arrive ensuite.
+    // Once open, the program can be launched even if its file is
+    // deleted: nothing stays on disk, whatever happens afterwards.
     int descriptor = -1;
-    int reason = 0; // Copie de errno, que les appels suivants écrasent.
+    int reason = 0; // Copy of errno, which the following calls overwrite.
     bool compiled = codegen_write_object(program, files.object, false) &&
                     link_program(program, files.object, files.program);
     if (compiled) {
@@ -306,7 +306,7 @@ static bool show_llvm(char **arguments, Program *program) {
 }
 
 static bool check(char **arguments, Program *program) {
-    (void)arguments; // Rien de plus à faire : le programme est déjà vérifié.
+    (void)arguments; // Nothing more to do: the program is already checked.
     (void)program;
     return true;
 }
@@ -318,7 +318,7 @@ static bool format(char **arguments, Program *program) {
                    memcmp(text.bytes, module->source, text.length) == 0;
     bool success = true;
     if (!is_same) {
-        // Le vrai fichier, si l'auteur a donné un lien.
+        // The real file, if the author gave a link.
         char *path = realpath(arguments[0], NULL);
         success = path != NULL && replace_file(path, &text);
         free(path);
@@ -332,8 +332,8 @@ static bool format(char **arguments, Program *program) {
 
 typedef struct {
     const char *name;
-    bool needs_check; // --tree s'en passe : il sert à comprendre une erreur.
-    // arguments : le chemin du source, puis la suite de la ligne de commande et NULL.
+    bool needs_check; // --tree goes without it: it is used to understand an error.
+    // arguments: the source path, then the rest of the command line and NULL.
     bool (*execute)(char **arguments, Program *program);
 } Command;
 
@@ -357,7 +357,7 @@ static const Command *find_command(const char *name) {
 
 static bool load(const Command *command, Diagnostics *diagnostics, Program *program,
                  const char *path) {
-    if (command->execute == format) { // Un import introuvable ne doit pas l'arrêter.
+    if (command->execute == format) { // A missing import must not stop it.
         return modules_load_alone(diagnostics, program, path);
     }
     char *prelude = path_beside_compiler("prelude.azr");
@@ -378,7 +378,7 @@ static bool compile(const Command *command, Diagnostics *diagnostics, char **arg
 
 static bool run_compiler(int argc, char **argv) {
     const Command *command = argc >= 3 ? find_command(argv[1]) : NULL;
-    // En dernier : --json avec check, --release avec build.
+    // Last: --json with check, --release with build.
     const char *option = argc == 4 ? argv[3] : "";
     bool json = strcmp(option, "--json") == 0 && command != NULL &&
                 command->execute == check;
@@ -400,9 +400,9 @@ static bool run_compiler(int argc, char **argv) {
 int main(int argc, char **argv) {
     bool success = run_compiler(argc, argv);
     codegen_shutdown();
-    // Un disque plein, par exemple, n'apparaît qu'ici : printf garde le texte.
+    // A full disk, for example, only shows up here: printf keeps the text.
     if (fflush(stdout) != 0 || ferror(stdout)) {
-        diagnostic_report_tool(DIAG_CANNOT_WRITE_FILE, "sortie standard");
+        diagnostic_report_tool(DIAG_CANNOT_WRITE_FILE, "standard output");
         success = false;
     }
     return success ? EXIT_SUCCESS : EXIT_FAILURE;

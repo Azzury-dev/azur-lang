@@ -1,22 +1,22 @@
-tests/errors/structs.azr:1:33: erreur E0126 : champ déjà écrit dans cette table : 'x' (ligne 1)
-tests/errors/structs.azr:2:6: erreur E0124 : type déjà défini : 'A' (ligne 1)
-tests/errors/structs.azr:3:6: erreur E0125 : type fourni par Azur, impossible à redéfinir : 'int'
-tests/errors/structs.azr:4:21: erreur E0103 : type inconnu : 'Inconnu'
-tests/errors/structs.azr:7:10: erreur E0128 : valeur absente pour le champ : 'nom'
-tests/errors/structs.azr:11:13: erreur E0130 : type à préciser pour cette table (local t: Nom = {...}, local t: {int} = {} ou local t: {[string]: int} = {}) : '{'
-tests/errors/structs.azr:12:18: erreur E0131 : table donnée à la place d'une valeur de type : 'int'
-tests/errors/structs.azr:13:22: erreur E0132 : mauvais type pour le champ 'x' : int attendu, float reçu
-tests/errors/structs.azr:13:38: erreur E0127 : champ inconnu : 'nmo'
-tests/errors/structs.azr:13:49: erreur E0126 : champ déjà écrit dans cette table : 'x' (ligne 13)
-tests/errors/structs.azr:14:18: erreur E0129 : nom de champ attendu (champ = valeur) pour une table de type : 'A'
-tests/errors/structs.azr:14:21: erreur E0129 : nom de champ attendu (champ = valeur) pour une table de type : 'A'
-tests/errors/structs.azr:15:11: erreur E0127 : champ inconnu : 'nim', essaie 'nom'
-tests/errors/structs.azr:16:11: erreur E0133 : valeur sans champs, impossible d'y trouver 'x' : struct attendu, int reçu
-tests/errors/structs.azr:17:9: erreur E0112 : mauvais type pour un argument de 'print' : int, float, bool ou string attendu, A reçu
-tests/errors/structs.azr:18:9: erreur E0132 : mauvais type pour le champ 'x' : int attendu, bool reçu
-tests/errors/structs.azr:19:5: erreur E0127 : champ inconnu : 'z'
-tests/errors/structs.azr:20:7: erreur E0111 : mauvais type pour la variable 'a' : A attendu, int reçu
-tests/errors/structs.azr:21:26: erreur E0132 : mauvais type pour le champ 'nom' : string attendu, int reçu
-tests/errors/structs.azr:22:26: erreur E0109 : mauvais type pour l'opérateur '+' : int attendu, string reçu
-tests/errors/structs.azr:23:3: erreur E0101 : variable inconnue : 'inconnu'
-tests/errors/structs.azr:24:11: erreur E0109 : mauvais type pour l'opérateur '==' : A attendu, int reçu
+tests/errors/structs.azr:1:34: error E0126: field already written in this table: 'x' (line 1)
+tests/errors/structs.azr:2:6: error E0124: type already defined: 'A' (line 1)
+tests/errors/structs.azr:3:6: error E0125: type provided by Azur, cannot be redefined: 'int'
+tests/errors/structs.azr:4:21: error E0103: unknown type: 'Unknown'
+tests/errors/structs.azr:7:10: error E0128: missing value for field: 'name'
+tests/errors/structs.azr:11:13: error E0130: this table needs a type (local t: Name = {...}, local t: {int} = {} or local t: {[string]: int} = {}): '{'
+tests/errors/structs.azr:12:18: error E0131: table given instead of a value of type: 'int'
+tests/errors/structs.azr:13:22: error E0132: wrong type for field 'x': expected int, got float
+tests/errors/structs.azr:13:39: error E0127: unknown field: 'nmae'
+tests/errors/structs.azr:13:51: error E0126: field already written in this table: 'x' (line 13)
+tests/errors/structs.azr:14:18: error E0129: expected a field name (field = value) in a table of type: 'A'
+tests/errors/structs.azr:14:21: error E0129: expected a field name (field = value) in a table of type: 'A'
+tests/errors/structs.azr:15:11: error E0127: unknown field: 'nama', did you mean 'name'?
+tests/errors/structs.azr:16:11: error E0133: value without fields, cannot look up 'x': expected struct, got int
+tests/errors/structs.azr:17:9: error E0112: wrong type for an argument of 'print': expected int, float, bool or string, got A
+tests/errors/structs.azr:18:9: error E0132: wrong type for field 'x': expected int, got bool
+tests/errors/structs.azr:19:5: error E0127: unknown field: 'z'
+tests/errors/structs.azr:20:7: error E0111: wrong type for variable 'a': expected A, got int
+tests/errors/structs.azr:21:24: error E0132: wrong type for field 'name': expected string, got int
+tests/errors/structs.azr:22:23: error E0109: wrong type for operator '+': expected int, got string
+tests/errors/structs.azr:23:3: error E0101: unknown variable: 'unknown'
+tests/errors/structs.azr:24:11: error E0109: wrong type for operator '==': expected A, got int

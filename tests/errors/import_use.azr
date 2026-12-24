@@ -2,7 +2,7 @@ import "modules/base" as b
 
 extern "c" function abs(x: float): float
 
-type Point = { x: int, nom: string }
+type Point = { x: int, name: string }
 
 function b.Point.double(self: b.Point): int
   return 1
@@ -10,11 +10,11 @@ end
 
 function main()
   b.secret(1)
-  b.rien()
-  local x: b.Rien? = nil
-  local p: Point = b.creer(1)
-  print(b.creer(1):cache())
+  b.nothing()
+  local x: b.Nothing? = nil
+  local p: Point = b.create(1)
+  print(b.create(1):hidden())
   print(b)
   pcall(b.secret, 1)
-  b.creer()
+  b.create()
 end

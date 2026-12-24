@@ -1,0 +1,46 @@
+-- Counts the words read from the keyboard, then shows the most frequent ones.
+-- Try: azur run examples/words.azr < docs/ai-guide.md
+
+type Word = { text: string, count: int }
+
+-- Puts each word after those that are more frequent than it.
+function sort_by_count(counts: {[string]: int}): {Word}
+  local words: {Word} = {}
+  for text, count in pairs(counts) do
+    words[#words + 1] = { text = text, count = count }
+    local i = #words
+    while i > 1 and words[i - 1].count < words[i].count do
+      local other = words[i - 1]
+      words[i - 1] = words[i]
+      words[i] = other
+      i = i - 1
+    end
+  end
+  return words
+end
+
+function main()
+  local counts: {[string]: int} = {}
+  local line = read_line()
+  while line ~= nil do
+    for _, word in ipairs(line:split(" ")) do
+      if #word > 3 then
+        local count = counts[word]
+        if count == nil then
+          counts[word] = 1
+        else
+          counts[word] = count + 1
+        end
+      end
+    end
+    line = read_line()
+  end
+
+  print(string(#counts) .. " different words")
+  for rank, word in ipairs(sort_by_count(counts)) do
+    if rank > 10 then
+      break
+    end
+    print(string(word.count) .. "  " .. word.text)
+  end
+end

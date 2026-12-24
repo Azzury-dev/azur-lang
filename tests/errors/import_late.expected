@@ -1,1 +1,1 @@
-tests/errors/import_late.azr:2:4: erreur E0032 : les imports se placent en haut du fichier : déclaration attendue avant 'import'
+tests/errors/import_late.azr:2:4: error E0032: imports go at the top of the file: expected a declaration before 'import'

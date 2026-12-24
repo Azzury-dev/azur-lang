@@ -1,22 +1,22 @@
--- Lit son propre texte : voir run_programs.sh.
-function premiere_ligne_avec(mot: string): string?
-  local ligne = read_line()
-  while ligne ~= nil do
-    if ligne:find(mot) ~= nil then
-      return ligne
+-- Reads its own text: see run_programs.sh.
+function first_line_with(word: string): string?
+  local line = read_line()
+  while line ~= nil do
+    if line:find(word) ~= nil then
+      return line
     end
-    ligne = read_line()
+    line = read_line()
   end
   return nil
 end
 
 function main()
   read_line()
-  local ligne = premiere_ligne_avec("while")
-  if ligne ~= nil then
-    print(ligne)
+  local line = first_line_with("while")
+  if line ~= nil then
+    print(line)
   end
-  print(premiere_ligne_avec("introu" .. "vable") == nil)
+  print(first_line_with("xylo" .. "phone") == nil)
   local arguments = program_args()
   for i = 1, #arguments do
     print(arguments[i] .. arguments:join("+"))

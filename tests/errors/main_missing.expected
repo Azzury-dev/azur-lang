@@ -1,1 +1,1 @@
-tests/errors/main_missing.azr:1:1: erreur E0107 : fonction obligatoire absente : 'main'
+tests/errors/main_missing.azr:1:1: error E0107: missing required function: 'main'

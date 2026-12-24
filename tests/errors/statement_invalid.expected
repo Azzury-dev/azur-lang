@@ -1,1 +1,1 @@
-tests/errors/statement_invalid.azr:2:3: erreur E0014 : instruction attendue avant '1'
+tests/errors/statement_invalid.azr:2:3: error E0014: expected a statement before '1'

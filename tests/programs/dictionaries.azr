@@ -1,81 +1,81 @@
-type Joueur = { nom: string, pv: int }
+type Player = { name: string, hp: int }
 
-local scores: {[string]: int} = { Bob = 3, ["Lé" .. "a"] = 5 }
+local scores: {[string]: int} = { Bob = 3, ["Noë" .. "l"] = 5 }
 
-function neuf(n: int): string
+function fresh(n: int): string
   return "n" .. string(n)
 end
 
-function trace(texte: string): string
-  print("calcul de " .. texte)
-  return texte
+function trace(text: string): string
+  print("computing " .. text)
+  return text
 end
 
--- Un return et un break au milieu d'un parcours rendent la clé, la valeur et la table.
-function premier(d: {[string]: Joueur}, pv: int): string?
-  for nom, joueur in pairs(d) do
-    if joueur.pv == pv then
-      return nom .. joueur.nom
+-- A return and a break in the middle of a walk release the key, the value and the table.
+function first(d: {[string]: Player}, hp: int): string?
+  for name, player in pairs(d) do
+    if player.hp == hp then
+      return name .. player.name
     end
   end
   return nil
 end
 
-function compter(texte: string): {[string]: int}
-  local nombres: {[string]: int} = {}
-  for _, mot in ipairs(texte:split(" ")) do
-    local avant = nombres[mot]
-    if avant == nil then
-      nombres[mot] = 1
+function count(text: string): {[string]: int}
+  local numbers: {[string]: int} = {}
+  for _, word in ipairs(text:split(" ")) do
+    local before = numbers[word]
+    if before == nil then
+      numbers[word] = 1
     else
-      nombres[mot] = avant + 1
+      numbers[word] = before + 1
     end
   end
-  return nombres
+  return numbers
 end
 
-function rate(n: int): string
+function fail(n: int): string
   if n > 0 then
-    error("raté " .. string(n))
+    error("failed " .. string(n))
   end
-  return "bon"
+  return "good"
 end
 
-function pendant_parcours(n: int): int
+function during_walk(n: int): int
   local total = 0
-  local d: {[string]: string} = { [neuf(1)] = neuf(2), [neuf(3)] = neuf(4) }
-  for cle, valeur in pairs(d) do
-    local ici = cle .. valeur
-    if #rate(n) > 0 then
-      total = total + #ici
+  local d: {[string]: string} = { [fresh(1)] = fresh(2), [fresh(3)] = fresh(4) }
+  for key, value in pairs(d) do
+    local here = key .. value
+    if #fail(n) > 0 then
+      total = total + #here
     end
   end
   return total
 end
 
-function table_ratee(n: int): {[string]: string}
-  return { [neuf(1)] = neuf(2), [rate(0) .. "!"] = rate(n) }
+function failing_table(n: int): {[string]: string}
+  return { [fresh(1)] = fresh(2), [fail(0) .. "!"] = fail(n) }
 end
 
-function cle_ratee(n: int)
+function failing_key(n: int)
   local d: {[string]: string} = {}
-  d[rate(n)] = neuf(1)
+  d[fail(n)] = fresh(1)
 end
 
-function valeur_ratee(n: int)
+function failing_value(n: int)
   local d: {[string]: {string}} = {}
-  d[neuf(1)] = { neuf(2), rate(n) }
+  d[fresh(1)] = { fresh(2), fail(n) }
 end
 
-function ajoute(d: {[int]: string})
-  for cle, valeur in pairs(d) do
-    d[cle + 100] = valeur .. "!"
+function add_keys(d: {[int]: string})
+  for key, value in pairs(d) do
+    d[key + 100] = value .. "!"
   end
 end
 
 function main()
-  -- Lecture, ajout, remplacement, retrait.
-  scores["Zoé"] = 7
+  -- Read, add, replace, remove.
+  scores["Zoë"] = 7
   scores["Bob"] = 4
   local bob = scores["Bob"]
   if bob ~= nil then
@@ -86,100 +86,100 @@ function main()
   scores["absent"] = nil
   print(#scores)
   scores["Bob"] = 9
-  for nom, score in pairs(scores) do
-    print(nom .. " " .. string(score))
+  for name, score in pairs(scores) do
+    print(name .. " " .. string(score))
   end
 
-  -- Clés int, valeurs de chaque genre.
-  local carres: {[int]: float} = { [-1] = 1.5, [0] = 0.0 }
-  carres[9223372036854775807] = 2.5
-  local dernier = carres[9223372036854775807]
-  if dernier ~= nil then
-    print(dernier)
+  -- int keys, values of each kind.
+  local squares: {[int]: float} = { [-1] = 1.5, [0] = 0.0 }
+  squares[9223372036854775807] = 2.5
+  local last = squares[9223372036854775807]
+  if last ~= nil then
+    print(last)
   end
-  local vus: {[int]: bool} = {}
+  local seen: {[int]: bool} = {}
   for i = 1, 1000 do
-    vus[i * i] = i % 2 == 0
+    seen[i * i] = i % 2 == 0
   end
-  local pairs_vus = 0
-  for _, est_pair in pairs(vus) do
-    if est_pair then
-      pairs_vus = pairs_vus + 1
+  local even_count = 0
+  for _, is_even in pairs(seen) do
+    if is_even then
+      even_count = even_count + 1
     end
   end
-  print(pairs_vus)
+  print(even_count)
 
-  -- Retirer pendant le parcours est permis.
-  for cle in pairs(vus) do
-    if cle > 25 then
-      vus[cle] = nil
+  -- Removing during the walk is allowed.
+  for key in pairs(seen) do
+    if key > 25 then
+      seen[key] = nil
     end
   end
-  print(#vus)
-  for cle, est_pair in pairs(vus) do
-    print(string(cle) .. " " .. string(est_pair))
+  print(#seen)
+  for key, is_even in pairs(seen) do
+    print(string(key) .. " " .. string(is_even))
   end
 
-  -- Des tables dedans.
-  local joueurs: {[string]: Joueur} = {}
+  -- Tables inside.
+  local players: {[string]: Player} = {}
   for i = 1, 3 do
-    joueurs[neuf(i)] = { nom = "J" .. string(i), pv = i * 10 }
+    players[fresh(i)] = { name = "J" .. string(i), hp = i * 10 }
   end
-  local trouve = premier(joueurs, 20)
-  if trouve ~= nil then
-    print(trouve)
+  local found = first(players, 20)
+  if found ~= nil then
+    print(found)
   end
-  print(premier(joueurs, 5) == nil)
-  local listes: {[string]: {[int]: {string}}} = { a = { [1] = { "x", "y" } } }
-  local a = listes["a"]
+  print(first(players, 5) == nil)
+  local lists: {[string]: {[int]: {string}}} = { a = { [1] = { "x", "y" } } }
+  local a = lists["a"]
   if a ~= nil then
-    local un = a[1]
-    if un ~= nil then
-      print(un[2])
+    local one = a[1]
+    if one ~= nil then
+      print(one[2])
     end
   end
 
-  local nombres = compter("le chat et le chien et le rat")
-  for mot, nombre in pairs(nombres) do
-    print(mot .. " " .. string(nombre))
+  local numbers = count("the cat and the dog and the rat")
+  for word, number in pairs(numbers) do
+    print(word .. " " .. string(number))
   end
 
-  -- La table est parcourue même si sa variable change.
+  -- The table is walked even if its variable changes.
   local t = { "a", "b" }
-  for i, texte in ipairs(t) do
-    print(string(i) .. texte)
+  for i, text in ipairs(t) do
+    print(string(i) .. text)
     if i == 1 then
       t[#t + 1] = "c"
     end
   end
-  for cle, valeur in pairs(nombres) do
-    nombres = {}
-    if valeur == 2 then
-      print(cle)
+  for key, value in pairs(numbers) do
+    numbers = {}
+    if value == 2 then
+      print(key)
       break
     end
   end
-  print(#nombres)
+  print(#numbers)
 
-  -- Comme en Lua : clé, valeur, clé, valeur. La dernière gagne.
-  local ordre: {[string]: string} = { [trace("k1")] = trace("v1"), [trace("k1")] = trace("v2") }
-  local v = ordre["k1"]
+  -- As in Lua: key, value, key, value. The last one wins.
+  local order: {[string]: string} = { [trace("k1")] = trace("v1"), [trace("k1")] = trace("v2") }
+  local v = order["k1"]
   if v ~= nil then
-    print(v .. string(#ordre))
+    print(v .. string(#order))
   end
 
-  -- Erreurs au milieu.
-  local ok, r, m = pcall(pendant_parcours, 1)
+  -- Errors in the middle.
+  local ok, r, m = pcall(during_walk, 1)
   if not ok then print(m) end
-  local ok2, r2, m2 = pcall(table_ratee, 2)
+  local ok2, r2, m2 = pcall(failing_table, 2)
   if not ok2 then print(m2) end
-  local ok3, m3 = pcall(cle_ratee, 3)
+  local ok3, m3 = pcall(failing_key, 3)
   if not ok3 then print(m3) end
-  local ok4, m4 = pcall(valeur_ratee, 4)
+  local ok4, m4 = pcall(failing_value, 4)
   if not ok4 then print(m4) end
-  local par_int: {[int]: string} = { [1] = neuf(1) }
-  local ok5, m5 = pcall(ajoute, par_int)
+  local by_int: {[int]: string} = { [1] = fresh(1) }
+  local ok5, m5 = pcall(add_keys, by_int)
   if not ok5 then print(m5) end
-  print(#par_int)
-  print(pendant_parcours(0))
+  print(#by_int)
+  print(during_walk(0))
 end

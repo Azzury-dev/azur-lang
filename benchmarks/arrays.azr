@@ -1,0 +1,88 @@
+-- Sieve of prime numbers, matrix product and quicksort.
+function count_primes(limit: int): int
+  local prime: {bool} = {}
+  for i = 1, limit do
+    prime[i] = i > 1
+  end
+  local total = 0
+  for i = 2, limit do
+    if prime[i] then
+      total = total + 1
+      for multiple = i * i, limit, i do
+        prime[multiple] = false
+      end
+    end
+  end
+  return total
+end
+
+function matrix(n: int, seed: int): {{float}}
+  local lines: {{float}} = {}
+  for i = 1, n do
+    local line: {float} = {}
+    for j = 1, n do
+      line[j] = float((i * seed + j) % 10)
+    end
+    lines[i] = line
+  end
+  return lines
+end
+
+function multiply(a: {{float}}, b: {{float}}): {{float}}
+  local result: {{float}} = {}
+  for i = 1, #a do
+    local line: {float} = {}
+    for j = 1, #b[1] do
+      local sum = 0.0
+      for k = 1, #b do
+        sum = sum + a[i][k] * b[k][j]
+      end
+      line[j] = sum
+    end
+    result[i] = line
+  end
+  return result
+end
+
+function sort(t: {int}, start: int, finish: int)
+  if start >= finish then
+    return
+  end
+  local pivot = t[(start + finish) // 2]
+  local i = start
+  local j = finish
+  while i <= j do
+    while t[i] < pivot do
+      i = i + 1
+    end
+    while t[j] > pivot do
+      j = j - 1
+    end
+    if i <= j then
+      local saved = t[i]
+      t[i] = t[j]
+      t[j] = saved
+      i = i + 1
+      j = j - 1
+    end
+  end
+  sort(t, start, j)
+  sort(t, i, finish)
+end
+
+function main()
+  print(count_primes(5000000))
+
+  local c = multiply(matrix(300, 3), matrix(300, 7))
+  print(int(c[1][1] + c[150][200] + c[300][300]))
+
+  local t: {int} = {}
+  local x = 42
+  for i = 1, 1000000 do
+    x = (x * 16807) % 2147483647
+    t[i] = x
+  end
+  sort(t, 1, #t)
+  print(t[1])
+  print(t[500000])
+end

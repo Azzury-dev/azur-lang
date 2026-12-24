@@ -1,12 +1,12 @@
-type Boite = { contenu: any, nom: string }
+type Box = { content: any, name: string }
 
-local global: any = "au début"
+local global: any = "at first"
 
-function neuf(n: int): string
+function fresh(n: int): string
   return "n" .. string(n)
 end
 
-function identite(x: any): any
+function identity(x: any): any
   return x
 end
 
@@ -21,62 +21,62 @@ function double(x: any): any
   return nil
 end
 
-function peut(n: int): int?
+function maybe(n: int): int?
   if n > 0 then
     return n
   end
   return nil
 end
 
--- Parcourt une table de n'importe quelle profondeur, comme du JSON.
-function decrire(x: any, marge: string)
+-- Walks a table of any depth, like JSON.
+function describe(x: any, margin: string)
   if type(x) ~= "table" then
-    print(marge .. string(x))
+    print(margin .. string(x))
     return
   end
-  for cle, valeur in pairs(x) do
-    if type(valeur) == "table" then
-      print(marge .. string(cle) .. " :")
-      decrire(valeur, marge .. "  ")
+  for key, value in pairs(x) do
+    if type(value) == "table" then
+      print(margin .. string(key) .. " :")
+      describe(value, margin .. "  ")
     else
-      print(marge .. string(cle) .. " = " .. string(valeur))
+      print(margin .. string(key) .. " = " .. string(value))
     end
   end
 end
 
-function vers_int(x: any): int
-  local avant = neuf(1)
+function to_int_checked(x: any): int
+  local before = fresh(1)
   local n: int = x
-  return n + #avant
+  return n + #before
 end
 
-function vers_texte(x: any): string
-  return neuf(1) .. x .. neuf(2)
+function to_string_checked(x: any): string
+  return fresh(1) .. x .. fresh(2)
 end
 
-function vers_table(x: any): any
-  return { neuf(1), x.nom, neuf(2) }
+function to_table_checked(x: any): any
+  return { fresh(1), x.name, fresh(2) }
 end
 
-function mauvaise_cle(x: any): any
+function wrong_key(x: any): any
   local t: any = {}
-  t[x] = neuf(1)
+  t[x] = fresh(1)
   return t
 end
 
-function vers_option(x: any): int?
+function to_option_checked(x: any): int?
   return x
 end
 
 function main()
-  -- Chaque genre de valeur, dans les deux sens.
+  -- Each kind of value, in both directions.
   local x: any = 5
   local n: int = x
   print(n + x)
   x = 2.5
   local f: float = x
   print(f + x)
-  x = "te" .. "xte"
+  x = "wo" .. "rld"
   print(x .. "!")
   print(#x)
   x = true
@@ -86,86 +86,86 @@ function main()
   x = nil
   print(x)
   print(x == nil)
-  x = peut(3)
+  x = maybe(3)
   print(x)
-  x = peut(0)
+  x = maybe(0)
   print(x)
   print(double(21))
   print(double(1.5))
   print(double("ab"))
   print(double(false))
 
-  -- Comparaisons.
+  -- Comparisons.
   local a: any = 1
   local b: any = 1.0
   print(a == b)
   print(a == 1)
   print(a ~= "1")
-  local grand: any = 9007199254740993
-  local reel: any = 9007199254740992.0
-  print(grand == reel)
-  print(reel == 9007199254740992)
-  print(identite("a" .. "b") == "ab")
+  local big: any = 9007199254740993
+  local real: any = 9007199254740992.0
+  print(big == real)
+  print(real == 9007199254740992)
+  print(identity("a" .. "b") == "ab")
 
   -- Tables.
-  local json: any = { nom = "Bob", age = 30, tags = { "a", "b", neuf(3) }, [7] = 1.5, vide = nil }
-  print(json.nom .. " " .. string(json.tags[3]))
+  local json: any = { name = "Bob", age = 30, tags = { "a", "b", fresh(3) }, [7] = 1.5, empty = nil }
+  print(json.name .. " " .. string(json.tags[3]))
   json.age = json.age + 1
   json.tags[#json.tags + 1] = { x = 1 }
   json.tags[1] = nil
-  json["nou" .. "veau"] = false
-  decrire(json, "")
+  json["ne" .. "w"] = false
+  describe(json, "")
   print(json.absent)
-  local autre = json
-  autre.nom = "Léa"
-  print(json.nom)
-  print(autre == json)
-  local cle: any = "nom"
-  print(json[cle])
-  json[cle] = nil
-  print(json.nom == nil)
-  for i, valeur in ipairs({ 1 }) do
-    print(i + valeur)
+  local other = json
+  other.name = "Noël"
+  print(json.name)
+  print(other == json)
+  local key: any = "name"
+  print(json[key])
+  json[key] = nil
+  print(json.name == nil)
+  for i, value in ipairs({ 1 }) do
+    print(i + value)
   end
-  local liste: any = { "x", "y", nil, "z" }
-  for i, valeur in ipairs(liste) do
-    print(string(i) .. valeur)
+  local list: any = { "x", "y", nil, "z" }
+  for i, value in ipairs(list) do
+    print(string(i) .. value)
   end
-  for i in ipairs(liste) do
+  for i in ipairs(list) do
     print(i)
   end
 
-  -- Dans des tables typées.
-  local boite: Boite = { contenu = { 1, 2 }, nom = "b" }
-  boite.contenu[3] = boite.nom
-  print(#boite.contenu)
-  boite.contenu = 4
-  print(boite.contenu)
-  local anys: {any} = { 1, "deux", nil }
+  -- In typed tables.
+  local box: Box = { content = { 1, 2 }, name = "b" }
+  box.content[3] = box.name
+  print(#box.content)
+  box.content = 4
+  print(box.content)
+  local anys: {any} = { 1, "two", nil }
   print(#anys)
   print(anys[2])
-  local d: {[string]: any} = { un = 1 }
-  d["deux"] = "2"
-  d["un"] = identite(nil)
+  local d: {[string]: any} = { one = 1 }
+  d["two"] = "2"
+  d["one"] = identity(nil)
   print(#d)
-  print(d["un"] == nil)
+  print(d["one"] == nil)
   global = global .. "?"
   print(global)
 
-  -- Contrôles à l'exécution, avec des objets à rendre.
-  local o1, r1, m1 = pcall(vers_int, neuf(5))
+  -- Run-time checks, with objects to release.
+  local o1, r1, m1 = pcall(to_int_checked, fresh(5))
   if not o1 then print(m1) end
-  local o2, r2, m2 = pcall(vers_texte, nil)
+  local o2, r2, m2 = pcall(to_string_checked, nil)
   if not o2 then print(m2) end
-  local o3, r3, m3 = pcall(vers_table, neuf(5))
+  local o3, r3, m3 = pcall(to_table_checked, fresh(5))
   if not o3 then print(m3) end
-  local o4, r4, m4 = pcall(mauvaise_cle, 1.5)
+  local o4, r4, m4 = pcall(wrong_key, 1.5)
   if not o4 then print(m4) end
-  local o5, r5, m5 = pcall(vers_option, 1.5)
+  local o5, r5, m5 = pcall(to_option_checked, 1.5)
   if not o5 then print(m5) end
-  local o6, r6 = pcall(vers_option, nil)
+  local o6, r6 = pcall(to_option_checked, nil)
   print(o6 and r6 == nil)
   local o7, r7, m7 = pcall(double, "z")
   print(r7)
-  print(vers_int(40))
+  print(to_int_checked(40))
 end

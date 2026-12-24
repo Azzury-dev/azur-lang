@@ -1,6 +1,6 @@
--- La position est celle du fichier importé.
+-- The position is the one of the imported file.
 import "modules/base" as base
 
 function main()
-  print(base.plante({ 1 }))
+  print(base.crashes({ 1 }))
 end

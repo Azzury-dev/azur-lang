@@ -5,13 +5,13 @@ function main()
   local t: {int} = {}
   t:insert(1)
   t:remove()
-  local vide = {}
-  local ligne = read_line() or ""
+  local empty = {}
+  local line = read_line() or ""
   print(tostring(1))
   local n = tonumber("1")
   local m = int("12")
   local s = "abc"
   print(s:len())
-  local mots = split(s, ",")
-  local a = 1 > 0 and "oui" or "non"
+  local words = split(s, ",")
+  local a = 1 > 0 and "yes" or "no"
 end

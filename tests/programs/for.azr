@@ -24,7 +24,7 @@ function main()
   for i = 1, 10, 4 do
     print(i)
   end
-  -- Aucun tour.
+  -- No iteration.
   for i = 2, 1 do
     print(i)
   end
@@ -32,12 +32,12 @@ function main()
     print(i)
   end
 
-  -- Bornes et pas calculés une seule fois.
+  -- Bounds and step computed only once.
   for i = show(1), show(5), show(2) do
     print(i * 10)
   end
 
-  -- break ne quitte que la boucle la plus proche.
+  -- break only leaves the nearest loop.
   for i = 1, 2 do
     for j = 1, 5 do
       if j == 2 then
@@ -56,14 +56,14 @@ function main()
   print(n)
   print(find(6))
 
-  -- Le corps peut redéclarer le nom du compteur.
+  -- The body can redeclare the name of the counter.
   for i = 1, 2 do
     local i = i * 2
     i = i + 1
     print(i)
   end
 
-  -- Aucun dépassement aux limites des int.
+  -- No overflow at the limits of int.
   local maximum = 9223372036854775807
   local minimum = -maximum - 1
   for i = maximum - 1, maximum do

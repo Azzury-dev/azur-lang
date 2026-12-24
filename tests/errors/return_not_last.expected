@@ -1,1 +1,1 @@
-tests/errors/return_not_last.azr:2:11: erreur E0016 : fin de bloc attendue après 'return' avant 'print'
+tests/errors/return_not_last.azr:2:11: error E0016: expected the end of the block after 'return' before 'print'

@@ -1,1 +1,1 @@
-tests/errors/end_extra.azr:3:1: erreur E0018 : 'export', 'function', 'type', 'local' ou 'extern' attendu avant 'end'
+tests/errors/end_extra.azr:3:1: error E0018: expected 'export', 'function', 'type', 'local' or 'extern' before 'end'

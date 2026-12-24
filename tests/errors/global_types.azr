@@ -18,5 +18,5 @@ function main()
   end
   e = 5
   print(e)
-  c = "texte"
+  c = "text"
 end

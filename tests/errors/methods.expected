@@ -1,16 +1,16 @@
-tests/errors/methods.azr:3:12: erreur E0141 : le premier paramètre d'une méthode doit être self, du type écrit avant le point : 'sans'
-tests/errors/methods.azr:7:12: erreur E0141 : le premier paramètre d'une méthode doit être self, du type écrit avant le point : 'autre'
-tests/errors/methods.azr:10:12: erreur E0141 : le premier paramètre d'une méthode doit être self, du type écrit avant le point : 'faux'
-tests/errors/methods.azr:13:12: erreur E0142 : ce type a déjà un champ de ce nom : 'x'
-tests/errors/methods.azr:19:12: erreur E0105 : fonction déjà définie : 'un' (ligne 16)
-tests/errors/methods.azr:22:10: erreur E0103 : type inconnu : 'Inconnu'
-tests/errors/methods.azr:22:26: erreur E0103 : type inconnu : 'Inconnu'
-tests/errors/methods.azr:27:5: erreur E0114 : mauvais nombre d'arguments pour 'un' : 1 à 2 attendus, 0 reçu(s)
-tests/errors/methods.azr:28:19: erreur E0132 : mauvais type pour le champ 'x' : int attendu, float reçu
-tests/errors/methods.azr:28:8: erreur E0112 : mauvais type pour un argument de 'un' : int attendu, string reçu (pour convertir : s:to_int() ou s:to_float())
-tests/errors/methods.azr:29:5: erreur E0143 : méthode inconnue pour ce type : 'nu'
-tests/errors/methods.azr:30:3: erreur E0102 : fonction inconnue : 'un'
-tests/errors/methods.azr:32:5: erreur E0144 : mauvais type pour appeler la méthode 'un' : P attendu, P? reçu (à tester avant avec ~= nil, dans une variable)
-tests/errors/methods.azr:33:5: erreur E0143 : méthode inconnue pour ce type : 'rien'
-tests/errors/methods.azr:34:11: erreur E0115 : cette fonction ne renvoie rien, son résultat est inutilisable : 'un'
-tests/errors/methods.azr:35:13: erreur E0143 : méthode inconnue pour ce type : 'un'
+tests/errors/methods.azr:3:12: error E0141: the first parameter of a method must be self, of the type written before the dot: 'without'
+tests/errors/methods.azr:7:12: error E0141: the first parameter of a method must be self, of the type written before the dot: 'other'
+tests/errors/methods.azr:10:12: error E0141: the first parameter of a method must be self, of the type written before the dot: 'wrong'
+tests/errors/methods.azr:13:12: error E0142: this type already has a field with this name: 'x'
+tests/errors/methods.azr:19:12: error E0105: function already defined: 'one' (line 16)
+tests/errors/methods.azr:22:10: error E0103: unknown type: 'Unknown'
+tests/errors/methods.azr:22:26: error E0103: unknown type: 'Unknown'
+tests/errors/methods.azr:27:5: error E0114: wrong number of arguments for 'one': expected 1 to 2, got 0
+tests/errors/methods.azr:28:20: error E0132: wrong type for field 'x': expected int, got float
+tests/errors/methods.azr:28:9: error E0112: wrong type for an argument of 'one': expected int, got string (to convert: s:to_int() or s:to_float())
+tests/errors/methods.azr:29:5: error E0143: unknown method for this type: 'noe'
+tests/errors/methods.azr:30:3: error E0102: unknown function: 'one'
+tests/errors/methods.azr:32:5: error E0144: wrong type to call method 'one': expected P, got P? (test it first with ~= nil, in a variable)
+tests/errors/methods.azr:33:5: error E0143: unknown method for this type: 'nothing'
+tests/errors/methods.azr:34:11: error E0115: this function returns nothing, its result cannot be used: 'one'
+tests/errors/methods.azr:35:13: error E0143: unknown method for this type: 'one'

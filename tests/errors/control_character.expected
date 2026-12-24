@@ -1,1 +1,1 @@
-tests/errors/control_character.azr:2:9: erreur E0006 : texte non fermé avant la fin de la ligne : '"a?[31m'
+tests/errors/control_character.azr:2:9: error E0006: string not closed before the end of the line: '"a?[31m'

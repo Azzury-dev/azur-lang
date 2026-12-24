@@ -1,6 +1,6 @@
-type Point = { x: int, noms: {string} }
+type Point = { x: int, names: {string} }
 
-function somme(t: {int}): int
+function sum(t: {int}): int
   local total = 0
   for i = 1, #t do
     total = total + t[i]
@@ -8,7 +8,7 @@ function somme(t: {int}): int
   return total
 end
 
-function trier(t: {float})
+function sort(t: {float})
   for i = 2, #t do
     local v = t[i]
     local j = i - 1
@@ -20,78 +20,78 @@ function trier(t: {float})
   end
 end
 
-function grille(n: int): {{int}}
-  local lignes: {{int}} = {}
+function grid(n: int): {{int}}
+  local lines: {{int}} = {}
   for i = 1, n do
-    local ligne: {int} = {}
+    local line: {int} = {}
     for j = 1, n do
-      ligne[#ligne + 1] = i * j
+      line[#line + 1] = i * j
     end
-    lignes[i] = ligne
+    lines[i] = line
   end
-  return lignes
+  return lines
 end
 
--- Vide le tableau pendant qu'une expression s'en sert.
-function vider(t: {string}): string
+-- Empties the array while an expression is using it.
+function clear(t: {string}): string
   while #t > 0 do
     t[#t] = nil
   end
-  t[1] = "neuf"
-  return "vidé"
+  t[1] = "fresh"
+  return "emptied"
 end
 
-function premier(t: {string}?): string
+function first(t: {string}?): string
   if t == nil or #t == 0 then
-    return "aucun"
+    return "none"
   end
   return t[1]
 end
 
 function main()
   local t = { 10, 20, 30, }
-  print(somme(t))
+  print(sum(t))
   t[2] = t[2] + 1
   t[4] = 5
   t[#t + 1] = 6
   print(#t)
-  print(somme(t))
+  print(sum(t))
   t[#t] = nil
   t[#t] = nil
-  print(somme(t))
+  print(sum(t))
 
   local f = { 3.5, -1.0, 2.0, 0.5 }
-  trier(f)
+  sort(f)
   print(string(f[1]) .. " " .. string(f[2]) .. " " .. string(f[3]) .. " " .. string(f[4]))
 
-  local g = grille(5)
+  local g = grid(5)
   g[2][3] = 100
   print(g[2][3] + g[5][5] + #g + #g[1])
 
-  local vrais = { true, false }
-  vrais[3] = not vrais[2]
-  print(vrais[1] and vrais[3] and not vrais[2])
+  local bools = { true, false }
+  bools[3] = not bools[2]
+  print(bools[1] and bools[3] and not bools[2])
 
-  local noms = { "a" .. string(1), "b" .. string(2) }
-  print(noms[1] .. vider(noms) .. noms[1])
-  noms[1] = noms[1] .. "!"
-  noms[2] = noms[1]
-  noms[1] = noms[1]
-  print(noms[1] == noms[2])
-  print(premier(noms) .. premier({}) .. premier(nil) .. premier({ "x" .. "y" }))
+  local names = { "a" .. string(1), "b" .. string(2) }
+  print(names[1] .. clear(names) .. names[1])
+  names[1] = names[1] .. "!"
+  names[2] = names[1]
+  names[1] = names[1]
+  print(names[1] == names[2])
+  print(first(names) .. first({}) .. first(nil) .. first({ "x" .. "y" }))
 
   local points: {Point} = {}
   for i = 1, 100 do
-    points[i] = { x = i, noms = { string(i), "p" .. string(i) } }
+    points[i] = { x = i, names = { string(i), "p" .. string(i) } }
   end
   points[3].x = points[3].x * 2
-  points[3].noms[3] = "z" .. string(points[3].x)
-  print(points[3].noms[3] .. points[100].noms[2])
+  points[3].names[3] = "z" .. string(points[3].x)
+  print(points[3].names[3] .. points[100].names[2])
   local p = points[50]
   while #points > 0 do
     points[#points] = nil
   end
-  print(p.noms[2])
+  print(p.names[2])
   print(({ 7, 8, 9 })[2] + #{ 1, 2 })
   print(points == points)
   for i = 1, 3 do

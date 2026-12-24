@@ -1,1 +1,1 @@
-tests/errors/array_type_not_closed.azr:2:17: erreur E0010 : '}' attendu avant '='
+tests/errors/array_type_not_closed.azr:2:17: error E0010: expected '}' before '='

@@ -1,6 +1,6 @@
 type P = { x: int }
 
-function mauvais(a: {[float]: int}, b: {[string]: int?}, c: {[Rien]: int})
+function wrong(a: {[float]: int}, b: {[string]: int?}, c: {[Nothing]: int})
 end
 
 function main()
@@ -8,7 +8,7 @@ function main()
   local e: {[int]: int} = { a = 1 }
   local t: {int} = { [1] = 5 }
   local p: P = { ["x"] = 1 }
-  local sans = { ["x"] = 1 }
+  local without = { ["x"] = 1 }
   d[1] = 2
   d["a"] = "b"
   d["a"] = d["b"]
@@ -24,10 +24,10 @@ function main()
   end
   for k, k in pairs(d) do
   end
-  for k, v in pairs(inconnu) do
+  for k, v in pairs(unknown) do
     print(k)
   end
-  local peut: {[string]: int}? = nil
-  peut["a"] = 1
+  local maybe: {[string]: int}? = nil
+  maybe["a"] = 1
   print(pairs(d))
 end

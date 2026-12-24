@@ -1,1 +1,1 @@
-tests/errors/expression_missing_argument.azr:2:12: erreur E0013 : expression attendue avant ')'
+tests/errors/expression_missing_argument.azr:2:12: error E0013: expected an expression before ')'

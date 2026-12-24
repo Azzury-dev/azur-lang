@@ -1,0 +1,87 @@
+-- A small game: players buy, trade and sell items.
+type Item = { name: string, price: int, wear: float }
+type Player = { name: string, money: int, bag: {Item}, ally: Player? }
+type Random = { state: int }
+
+function Random.draw(self: Random, maximum: int): int
+  self.state = (self.state * 16807) % 2147483647
+  return self.state % maximum + 1
+end
+
+function Player.buy(self: Player, number: int)
+  local price = number % 90 + 10
+  if self.money >= price then
+    self.money = self.money - price
+    self.bag[#self.bag + 1] = { name = "item " .. string(number), price = price, wear = 0.0 }
+  end
+end
+
+function Player.sell(self: Player)
+  if #self.bag > 0 then
+    local item = self.bag[#self.bag]
+    self.bag[#self.bag] = nil
+    self.money = self.money + int(float(item.price) * (1.0 - item.wear)) + 40
+  end
+end
+
+function Player.wear_out(self: Player)
+  for i = 1, #self.bag do
+    local item = self.bag[i]
+    item.wear = (item.wear + 0.5) / 2.0
+  end
+end
+
+function Player.give(self: Player)
+  local ally = self.ally
+  if ally ~= nil and #self.bag > 0 then
+    ally.bag[#ally.bag + 1] = self.bag[#self.bag]
+    self.bag[#self.bag] = nil
+  end
+end
+
+function Player.search(self: Player, name: string): Item?
+  for i = 1, #self.bag do
+    if self.bag[i].name == name then
+      return self.bag[i]
+    end
+  end
+  return nil
+end
+
+function main()
+  local random: Random = { state = 42 }
+  local players: {Player} = {}
+  for i = 1, 100 do
+    players[i] = { name = "player " .. string(i), money = 1000, bag = {} }
+    if i > 1 then
+      players[i].ally = players[i - 1]
+    end
+  end
+
+  local found = 0
+  for turn = 1, 2000000 do
+    local player = players[random:draw(#players)]
+    local action = random:draw(5)
+    if action == 1 then
+      player:buy(random:draw(500))
+    elseif action == 2 then
+      player:sell()
+    elseif action == 3 then
+      player:wear_out()
+    elseif action == 4 then
+      player:give()
+    elseif player:search("item " .. string(random:draw(500))) ~= nil then
+      found = found + 1
+    end
+  end
+
+  local money = 0
+  local items = 0
+  for i = 1, #players do
+    money = money + players[i].money
+    items = items + #players[i].bag
+  end
+  print(found)
+  print(money)
+  print(items)
+end

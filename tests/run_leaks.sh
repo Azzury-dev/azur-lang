@@ -1,10 +1,10 @@
 #!/bin/sh
-# Rôle : chercher les fuites et accès invalides des programmes compilés.
-# Reçoit : le compilateur à tester, par exemple build/azur.
-# Produit : les problèmes trouvés, et le code de sortie 1 s'il y en a.
+# Role: look for leaks and invalid accesses in compiled programs.
+# Receives: the compiler to test, for example build/azur.
+# Produces: the problems found, and exit code 1 if there are any.
 #
-# Un programme arrêté par une erreur ne libère pas sa mémoire, Linux s'en charge :
-# pour lui, seuls les accès invalides comptent.
+# A program stopped by an error does not free its memory, Linux does it:
+# for such a program, only invalid accesses matter.
 
 compiler=$1
 directory=build/leaks
@@ -12,7 +12,7 @@ rm -rf "$directory"
 mkdir -p "$directory/logs"
 cp -r tests/programs/*.azr tests/programs/modules "$directory"
 
-# Boucle séparée : dans celle d'après, à gauche d'un |, exit ne quitterait pas le
+# Separate loop: in the next one, on the left of a |, exit would not quit the
 # script.
 for source in "$directory"/*.azr; do
     "$compiler" build "$source" || exit 1
@@ -28,17 +28,17 @@ for source in "$directory"/*.azr; do
 done | xargs -P "$(nproc)" -L 1 valgrind --quiet --show-leak-kinds=all \
     --errors-for-leak-kinds=all --log-file="$directory/logs/%p" >/dev/null 2>&1
 
-# xargs donne une entrée vide : celui qui en lit une est relancé à part.
+# xargs gives an empty input: the one that reads input is run again separately.
 valgrind --quiet --leak-check=full --show-leak-kinds=all --errors-for-leak-kinds=all \
-    --log-file="$directory/logs/%p" "$directory/input" un deux <"$0" >/dev/null 2>&1
+    --log-file="$directory/logs/%p" "$directory/input" one two <"$0" >/dev/null 2>&1
 
 if [ -z "$(ls "$directory/logs")" ]; then
-    echo "mémoire des programmes : ÉCHEC, valgrind n'a pas démarré"
+    echo "program memory: FAILED, valgrind did not start"
     exit 1
 fi
 if [ -n "$(cat "$directory"/logs/*)" ]; then
     cat "$directory"/logs/*
-    echo "mémoire des programmes : ÉCHEC"
+    echo "program memory: FAILED"
     exit 1
 fi
-echo "mémoire des programmes : OK ($(ls "$directory/logs" | wc -l) lancements)"
+echo "program memory: OK ($(ls "$directory/logs" | wc -l) runs)"

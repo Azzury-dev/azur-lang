@@ -1,4 +1,4 @@
-  while ligne ~= nil do
+  while line ~= nil do
 true
 0
 [code 0]

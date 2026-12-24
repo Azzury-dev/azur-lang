@@ -1,2 +1,2 @@
-tests/errors/optional_unknown.azr:1:15: erreur E0103 : type inconnu : 'Foo'
-tests/errors/optional_unknown.azr:5:17: erreur E0141 : le premier paramètre d'une méthode doit être self, du type écrit avant le point : 'sans_self'
+tests/errors/optional_unknown.azr:1:15: error E0103: unknown type: 'Foo'
+tests/errors/optional_unknown.azr:5:17: error E0141: the first parameter of a method must be self, of the type written before the dot: 'without_self'

@@ -1,14 +1,14 @@
-// Rôle : troisième étape, vérifier les noms et les types.
-// Reçoit : l'arbre construit par le parser.
-// Produit : le même arbre avec ses types remplis, ou des erreurs dans
+// Role: third step, check names and types.
+// Receives: the tree built by the parser.
+// Produces: the same tree with its types filled in, or errors in
 //           diagnostics.
 //
-// Il y a deux passages : d'abord les signatures de toutes les fonctions, puis
-// leurs corps. Une fonction peut ainsi être appelée avant sa définition.
+// There are two passes: first the signatures of all the functions, then
+// their bodies. A function can thus be called before its definition.
 //
-// Le vérificateur continue après une erreur. Ce qui est fautif reçoit
-// TYPE_UNKNOWN, un type que toutes les règles acceptent en silence : une faute
-// n'en provoque donc pas d'autres plus loin.
+// The checker continues after an error. What is faulty receives
+// TYPE_UNKNOWN, a type that all the rules silently accept: a fault
+// therefore does not cause others further on.
 
 #include "checker.h"
 
@@ -19,17 +19,17 @@
 
 typedef struct {
     Diagnostics *diagnostics;
-    Module *modules;       // Tous les fichiers. Un module suit ceux qu'il importe.
-    const Module *module;  // Fichier en cours de vérification.
-    TypeList *types;       // Reçoit les types déduits.
-    Function *function;   // Fonction dont on vérifie le corps.
-    Variable *variables;  // Variables visibles, la plus récente en premier.
+    Module *modules;       // All the files. A module follows those it imports.
+    const Module *module;  // File being checked.
+    TypeList *types;       // Receives the inferred types.
+    Function *function;   // Function whose body is being checked.
+    Variable *variables;  // Visible variables, the most recent first.
     int block_depth;
-    int loop_depth;       // Nombre de boucles autour de l'instruction.
-    bool in_global;       // Pendant le calcul d'un local en haut du fichier.
-    bool in_extern;       // Pendant la vérification d'une signature extern.
-    bool loop_has_break;  // Un break a été vu dans la boucle en cours.
-    bool has_pcall;       // Un pcall a été vu dans le programme.
+    int loop_depth;       // Number of loops around the statement.
+    bool in_global;       // While computing a file-level local.
+    bool in_extern;       // While checking an extern signature.
+    bool loop_has_break;  // A break was seen in the current loop.
+    bool has_pcall;       // A pcall was seen in the program.
 } Checker;
 
 static SourcePosition error_at(const Checker *checker, Token token) {
@@ -37,32 +37,32 @@ static SourcePosition error_at(const Checker *checker, Token token) {
 }
 
 static bool same_name(Token a, Token b) {
-    // memcmp refuse NULL, que contient un nom absent (longueur 0).
+    // memcmp refuses NULL, which an absent name holds (length 0).
     return a.length == b.length &&
            (a.length == 0 || memcmp(a.start, b.start, a.length) == 0);
 }
 
 // --- Suggestions ---
 
-// Au-delà, on ne propose rien : cela permet un tableau de taille fixe.
+// Beyond that, we suggest nothing: this allows a fixed-size array.
 #define MAX_SUGGESTION_LENGTH 64
 
 static int min(int a, int b) {
     return a < b ? a : b;
 }
 
-// Nombre minimal de lettres à ajouter, retirer ou remplacer pour passer de a
-// à b (distance de Levenshtein). Les deux noms ont au plus
-// MAX_SUGGESTION_LENGTH lettres.
+// Minimum number of letters to add, remove or replace to go from a
+// to b (Levenshtein distance). Both names have at most
+// MAX_SUGGESTION_LENGTH letters.
 static int name_distance(Token a, Token b) {
-    // row[j] : distance entre les lettres de a déjà lues et les j premières de b.
+    // row[j]: distance between the letters of a already read and the first j of b.
     int row[MAX_SUGGESTION_LENGTH + 1];
     for (size_t j = 0; j <= b.length; j++) {
         row[j] = (int)j;
     }
 
     for (size_t i = 1; i <= a.length; i++) {
-        int diagonal = row[0]; // row[j - 1] de la ligne précédente.
+        int diagonal = row[0]; // row[j - 1] of the previous row.
         row[0] = (int)i;
         for (size_t j = 1; j <= b.length; j++) {
             int above = row[j];
@@ -74,22 +74,22 @@ static int name_distance(Token a, Token b) {
     return row[b.length];
 }
 
-// Nom le plus proche trouvé jusqu'ici.
+// Closest name found so far.
 typedef struct {
     Token wanted;
-    Token best; // Longueur 0 : rien d'assez proche.
+    Token best; // Length 0: nothing close enough.
     int best_distance;
 } Suggestion;
 
 static Suggestion start_suggestion(Token wanted) {
-    // Environ une faute pour trois lettres : au-delà, le nom proposé n'aurait
-    // plus grand-chose à voir.
+    // About one mistake per three letters: beyond that, the suggested name would
+    // have little to do with it.
     int maximum = ((int)wanted.length + 1) / 3;
     return (Suggestion){.wanted = wanted, .best_distance = maximum + 1};
 }
 
 static void consider_name(Suggestion *suggestion, Token candidate) {
-    if (candidate.length == 0 || // Une variable cachée.
+    if (candidate.length == 0 || // A hidden variable.
         suggestion->wanted.length > MAX_SUGGESTION_LENGTH ||
         candidate.length > MAX_SUGGESTION_LENGTH) {
         return;
@@ -101,7 +101,7 @@ static void consider_name(Suggestion *suggestion, Token candidate) {
     }
 }
 
-// --- Recherche ---
+// --- Lookup ---
 
 typedef struct {
     Token name;
@@ -147,8 +147,8 @@ static bool is_imported(const Checker *checker, const Module *module) {
     return false;
 }
 
-// Vrai si le fichier en cours peut utiliser cette fonction sans écrire le nom d'un module.
-// Les fonctions extern du prélude ne servent qu'à lui.
+// True if the current file can use this function without writing a module name.
+// The prelude's extern functions are only for the prelude.
 static bool is_visible(const Checker *checker, const Function *function) {
     if (function->module == checker->module) {
         return true;
@@ -159,16 +159,16 @@ static bool is_visible(const Checker *checker, const Function *function) {
     if (function->receiver == NULL || !function->is_exported) {
         return false;
     }
-    // bob:soigner() n'a pas de place pour le nom du module. Une méthode écrite dans le même
-    // fichier que son type le suit donc partout, même là où ce fichier n'est pas importé.
+    // bob:heal() has no room for the module name. A method written in the same
+    // file as its type therefore follows it everywhere, even where this file is not imported.
     const Structure *structure = function->receiver->structure;
     return is_imported(checker, function->module) ||
            (structure != NULL &&
             find_structure(function->module, structure->name) == structure);
 }
 
-// Pour parcourir toutes les fonctions visibles depuis le fichier en cours. previous est
-// la dernière trouvée, ou NULL pour commencer. Renvoie NULL à la fin.
+// To walk through all the functions visible from the current file. previous is
+// the last one found, or NULL to start. Returns NULL at the end.
 static Function *next_function(const Checker *checker, const Function *previous) {
     const Module *module = previous != NULL ? previous->module : checker->modules;
     Function *function = previous != NULL ? previous->next : module->functions;
@@ -207,7 +207,7 @@ static Function *find_method(const Checker *checker, const Type *receiver, Token
     return NULL;
 }
 
-// Module importé sous ce nom, ou NULL.
+// Module imported under this name, or NULL.
 static const Module *find_import(const Checker *checker, Token name) {
     for (const Import *import = checker->module->imports; import != NULL;
          import = import->next) {
@@ -218,7 +218,7 @@ static const Module *find_import(const Checker *checker, Token name) {
     return NULL;
 }
 
-// Fonction d'un module importé, même privée.
+// Function of an imported module, even private.
 static Function *find_module_function(const Module *module, Token name) {
     for (Function *function = module->functions; function != NULL;
          function = function->next) {
@@ -251,7 +251,7 @@ static Variable *find_variable(const Checker *checker, Token name) {
 // --- Variables ---
 
 static void report_unknown_variable(Checker *checker, Token name) {
-    // Un local de fichier déclaré plus bas existe, mais il est calculé plus tard.
+    // A file-level local declared further down exists, but it is computed later.
     for (const Statement *global = checker->module->globals; global != NULL;
          global = global->next) {
         if (checker->in_global && same_name(global->token, name)) {
@@ -269,15 +269,15 @@ static void report_unknown_variable(Checker *checker, Token name) {
                               token_text(name), token_text(suggestion.best));
 }
 
-// Rend la variable visible jusqu'à la fin du bloc. Elle est rangée dans son
-// nœud de l'arbre : rien à allouer ni à libérer ici.
+// Makes the variable visible until the end of the block. It is stored in its
+// tree node: nothing to allocate or free here.
 static void declare_variable(Checker *checker, Variable *variable, Token name,
                              const Type *type) {
     const Variable *existing = find_variable(checker, name);
     if (existing != NULL && existing->block_depth == checker->block_depth) {
         diagnostic_report_duplicate(error_at(checker, name), DIAG_DUPLICATE_VARIABLE,
                                     token_text(name), existing->name.line);
-        // On ne sait plus laquelle des deux est voulue ensuite.
+        // We no longer know which of the two is wanted afterwards.
         type = &type_unknown;
     }
 
@@ -293,8 +293,8 @@ static void declare_variable(Checker *checker, Variable *variable, Token name,
     checker->variables = variable;
 }
 
-// À appeler pour chaque local et chaque paramètre : un nom désigne soit une
-// variable, soit une fonction, jamais les deux.
+// To call for each local and each parameter: a name designates either a
+// variable or a function, never both.
 static void check_variable_name(Checker *checker, Token name) {
     if (find_function(checker, name) != NULL || find_builtin(name) != BUILTIN_NONE) {
         diagnostic_report_source(error_at(checker, name), DIAG_NAME_OF_FUNCTION,
@@ -332,7 +332,7 @@ static const BasicType basic_types[] = {
 };
 static const size_t basic_type_count = sizeof(basic_types) / sizeof(basic_types[0]);
 
-// TYPE_UNKNOWN si ce nom n'est pas celui d'un type fourni par Azur.
+// TYPE_UNKNOWN if this name is not that of a type provided by Azur.
 static TypeKind find_basic_type(Token name) {
     for (size_t i = 0; i < basic_type_count; i++) {
         if (same_name(basic_types[i].name, name)) {
@@ -359,7 +359,7 @@ static bool is_c_type(const Type *type) {
     return type->kind == TYPE_C_INT || type->kind == TYPE_C_STRING;
 }
 
-// Type vu par l'appelant d'une fonction : les types du C sont convertis.
+// Type seen by the caller of a function: the C types are converted.
 static const Type *argument_type(const Type *type) {
     switch (type->kind) {
     case TYPE_C_INT:
@@ -375,7 +375,7 @@ static const Type *result_type(const Function *function) {
     if (function->return_type == NULL) {
         return &type_nothing;
     }
-    // Une fonction C peut toujours renvoyer NULL à la place d'un texte.
+    // A C function can always return NULL in place of a string.
     return function->return_type->kind == TYPE_C_STRING
                ? &type_optional_string
                : argument_type(function->return_type);
@@ -404,7 +404,7 @@ static void resolve_key(Checker *checker, Type *dictionary) {
     }
 }
 
-// Pour T?, {T} et {[K]: T}. T ne peut jamais être lui-même un U?.
+// For T?, {T} and {[K]: T}. T can never itself be a U?.
 static void resolve_derived(Checker *checker, Type *type) {
     TypeKind element = resolve_type(checker, type->element)->kind;
     if (element == TYPE_OPTIONAL) {
@@ -421,9 +421,9 @@ static void resolve_derived(Checker *checker, Type *type) {
     }
 }
 
-// Pour joueur.Joueur. Renvoie NULL après avoir signalé une erreur.
+// For player.Player. Returns NULL after reporting an error.
 static Structure *find_imported_structure(Checker *checker, const Type *type) {
-    // Le parser ne crée ce genre de type que pour un module importé.
+    // The parser only creates this kind of type for an imported module.
     Structure *structure = find_structure(find_import(checker, type->module), type->token);
     if (structure == NULL || !structure->is_exported) {
         diagnostic_report_source(error_at(checker, type->token),
@@ -434,7 +434,7 @@ static Structure *find_imported_structure(Checker *checker, const Type *type) {
     return structure;
 }
 
-// Remplace un type écrit dans le source par ce qu'il désigne. Renvoie ce type.
+// Replaces a type written in the source with what it designates. Returns that type.
 static const Type *resolve_type(Checker *checker, Type *type) {
     if (type->key != NULL) {
         resolve_key(checker, type);
@@ -467,7 +467,7 @@ static const Type *resolve_type(Checker *checker, Type *type) {
     return type;
 }
 
-// Un any peut-il contenir une valeur de ce type ?
+// Can an any hold a value of this type?
 static bool fits_in_any(const Type *type) {
     switch (type->kind) {
     case TYPE_INT:
@@ -479,17 +479,17 @@ static bool fits_in_any(const Type *type) {
     case TYPE_OPTIONAL:
         return fits_in_any(type->element);
     case TYPE_DICTIONARY:
-        return type->key->kind == TYPE_ANY; // Seulement type_any_table.
+        return type->key->kind == TYPE_ANY; // Only type_any_table.
     default:
         return false;
     }
 }
 
-// Vérifie le type d'une expression déjà analysée. kind et subject disent à quoi
-// elle sert : opérande de '+', argument de 'f'... Renvoie false si le type est
-// faux, ou inconnu à cause d'une erreur déjà signalée. Un T ou nil est accepté à la
-// place d'un T?, et un any à la place d'un type simple ou l'inverse : on note alors la
-// conversion à faire.
+// Checks the type of an expression already analyzed. kind and subject say what
+// it is used for: operand of '+', argument of 'f'... Returns false if the type is
+// wrong, or unknown because of an error already reported. A T or nil is accepted in
+// place of a T?, and an any in place of a simple type or the reverse: we then note the
+// conversion to do.
 static bool expect_type(Checker *checker, Expression *value, const Type *expected,
                         DiagnosticKind kind, Token subject) {
     if (value->type->kind == TYPE_UNKNOWN || expected->kind == TYPE_UNKNOWN) {
@@ -500,7 +500,7 @@ static bool expect_type(Checker *checker, Expression *value, const Type *expecte
         value->converted = expected;
         return true;
     }
-    // Vers any, ou depuis any avec un contrôle à l'exécution.
+    // To any, or from any with a runtime check.
     if ((expected->kind == TYPE_ANY && fits_in_any(value->type)) ||
         (value->type->kind == TYPE_ANY && fits_in_any(expected))) {
         value->converted = expected;
@@ -515,7 +515,7 @@ static bool expect_type(Checker *checker, Expression *value, const Type *expecte
     return true;
 }
 
-// --- Appels ---
+// --- Calls ---
 
 static const Type *check_value(Checker *checker, Expression *expression);
 static const Type *check_value_as(Checker *checker, Expression *expression,
@@ -536,8 +536,8 @@ static void report_unknown_function(Checker *checker, Token name) {
                               token_text(name), token_text(suggestion.best));
 }
 
-// Renvoie false si l'appel n'a pas entre minimum et maximum arguments. Inutile alors de
-// comparer les types : on ne sait pas quel argument manque.
+// Returns false if the call does not have between minimum and maximum arguments. No use
+// comparing the types then: we do not know which argument is missing.
 static bool expect_argument_count(Checker *checker, const Expression *call,
                                   int minimum, int maximum) {
     int count = 0;
@@ -546,10 +546,10 @@ static bool expect_argument_count(Checker *checker, const Expression *call,
         count++;
     }
     if (maximum == 0 && call->kind == EXPRESSION_METHOD_CALL) {
-        return false; // Il manque self : déjà signalé dans la méthode.
+        return false; // self is missing: already reported in the method.
     }
     if (call->kind == EXPRESSION_METHOD_CALL) {
-        // Ce qui est avant les deux-points n'est pas un argument pour l'auteur.
+        // What is before the colon is not an argument for the author.
         count--;
         minimum--;
         maximum--;
@@ -565,11 +565,11 @@ static bool expect_argument_count(Checker *checker, const Expression *call,
 static void check_arguments(Checker *checker, Expression *call,
                             const Function *function) {
     int maximum = 0;
-    int minimum = 0; // Sans les derniers paramètres de type T?, qui peuvent manquer.
+    int minimum = 0; // Without the last parameters of type T?, which can be missing.
     for (const Parameter *parameter = function->parameters; parameter != NULL;
          parameter = parameter->next) {
         maximum++;
-        // Un type inconnu est peut-être un T? mal écrit, déjà signalé.
+        // An unknown type may be a badly written T?, already reported.
         if (parameter->type->kind != TYPE_OPTIONAL &&
             parameter->type->kind != TYPE_UNKNOWN) {
             minimum = maximum;
@@ -583,7 +583,7 @@ static void check_arguments(Checker *checker, Expression *call,
     for (const Parameter *parameter = function->parameters; parameter != NULL;
          parameter = parameter->next) {
         if (*argument == NULL) {
-            // On complète l'arbre : le générateur n'a ainsi aucun cas particulier.
+            // We complete the tree: the code generator thus has no special case.
             *argument = ast_new_expression(EXPRESSION_NIL, call->token);
             (*argument)->type = &type_nil;
         }
@@ -599,8 +599,8 @@ static bool is_printable(const Type *type) {
            type->kind == TYPE_ANY || type->kind == TYPE_UNKNOWN;
 }
 
-// print, int, float, string, error et type ont toutes un seul argument. Les autres fonctions fournies
-// sont dans prelude.azr.
+// print, int, float, string, error and type all have a single argument. The other provided functions
+// are in prelude.azr.
 static const Type *check_builtin_call(Checker *checker, const Expression *call) {
     bool valid = expect_argument_count(checker, call, 1, 1);
     Expression *argument = call->arguments;
@@ -621,14 +621,14 @@ static const Type *check_builtin_call(Checker *checker, const Expression *call) 
             (argument->type->kind == TYPE_STRING || !is_printable(argument->type))) {
             diagnostic_report_type(error_at(checker, argument->token),
                                    DIAG_WRONG_ARGUMENT, token_text(call->token),
-                                   "int, float ou bool", argument->type->name);
+                                   "int, float or bool", argument->type->name);
         }
         return &type_string;
     case BUILTIN_PRINT:
         if (valid && !is_printable(argument->type)) {
             diagnostic_report_type(error_at(checker, argument->token),
                                    DIAG_WRONG_ARGUMENT, token_text(call->token),
-                                   "int, float, bool ou string", argument->type->name);
+                                   "int, float, bool or string", argument->type->name);
         }
         break;
     case BUILTIN_ERROR:
@@ -647,8 +647,8 @@ static const Type *check_builtin_call(Checker *checker, const Expression *call) 
     return &type_nothing;
 }
 
-// parameter est celui du premier argument, ou NULL si la fonction est inconnue. Une
-// erreur est alors signalée ailleurs : type_unknown évite d'en ajouter une par table.
+// parameter is that of the first argument, or NULL if the function is unknown. An
+// error is then reported elsewhere: type_unknown avoids adding one per table.
 static void check_argument_values(Checker *checker, Expression *argument,
                                   const Parameter *parameter) {
     for (; argument != NULL; argument = argument->next) {
@@ -659,11 +659,11 @@ static void check_argument_values(Checker *checker, Expression *argument,
     }
 }
 
-// Fin commune aux appels de fonctions et de méthodes, une fois function trouvée.
+// Common end of function and method calls, once function is found.
 static const Type *check_function_call(Checker *checker, Expression *call,
                                        Function *function) {
     check_arguments(checker, call, function);
-    // Une fonction du même fichier pourrait lire un local qui n'a pas encore de valeur.
+    // A function of the same file could read a local that does not have a value yet.
     if (checker->in_global && function->module == checker->module &&
         !ast_is_extern(function)) {
         diagnostic_report_source(error_at(checker, call->token), DIAG_CALL_IN_GLOBAL,
@@ -675,9 +675,9 @@ static const Type *check_function_call(Checker *checker, Expression *call,
     return call->type;
 }
 
-// Fonction appelée par joueur.creer(). Renvoie NULL après avoir signalé une erreur.
+// Function called by player.create(). Returns NULL after reporting an error.
 static Function *find_imported_function(Checker *checker, const Expression *call) {
-    // Le parser ne crée ce genre d'appel que pour un module importé.
+    // The parser only creates this kind of call for an imported module.
     const Module *module = find_import(checker, call->module);
     Function *function = find_module_function(module, call->token);
     if (function == NULL || !function->is_exported) {
@@ -689,7 +689,7 @@ static Function *find_imported_function(Checker *checker, const Expression *call
     return function;
 }
 
-// Peut renvoyer TYPE_NOTHING : c'est permis quand l'appel sert d'instruction.
+// May return TYPE_NOTHING: this is allowed when the call is used as a statement.
 static const Type *check_call(Checker *checker, Expression *call) {
     bool is_imported_call = call->module.length > 0;
     call->builtin = is_imported_call ? BUILTIN_NONE : find_builtin(call->token);
@@ -715,7 +715,7 @@ static const Type *check_call(Checker *checker, Expression *call) {
     return check_function_call(checker, call, function);
 }
 
-// Un autre fichier a-t-il cette méthode sans l'exporter ?
+// Does another file have this method without exporting it?
 static bool has_private_method(const Checker *checker, const Type *receiver, Token name) {
     for (const Module *module = checker->modules; module != checker->module;
          module = module->next) {
@@ -756,12 +756,12 @@ static void report_unknown_method(Checker *checker, Token name, const Type *rece
                               token_text(name), token_text(suggestion.best));
 }
 
-// Comme check_call, mais la fonction dépend aussi du type avant les deux-points.
+// Like check_call, but the function also depends on the type before the colon.
 static const Type *check_method_call(Checker *checker, Expression *call) {
     const Type *receiver = check_value(checker, call->arguments);
     Function *method = find_method(checker, receiver, call->token);
-    // Le premier paramètre, self, correspond à ce qui est avant les deux-points. Il
-    // peut manquer si la méthode est fautive.
+    // The first parameter, self, matches what is before the colon. It
+    // can be missing if the method is faulty.
     const Parameter *parameter = method != NULL ? method->parameters : NULL;
     check_argument_values(checker, call->arguments->next,
                           parameter != NULL ? parameter->next : NULL);
@@ -788,7 +788,7 @@ static void report_unknown_field(Checker *checker, const Structure *structure,
                               token_text(name), token_text(suggestion.best));
 }
 
-// Vérifie une valeur « champ = valeur » et retrouve son champ.
+// Checks a value "field = value" and finds its field.
 static void check_entry(Checker *checker, const Structure *structure, Expression *entry) {
     entry->entry_field = find_field(structure, entry->entry_name);
     if (entry->entry_field != NULL) {
@@ -839,13 +839,13 @@ static void check_struct_table(Checker *checker, const Expression *table,
                                         first->entry_name.line);
         }
     }
-    // Sans noms, tous les champs manqueraient : l'erreur est déjà claire.
+    // Without names, all the fields would be missing: the error is already clear.
     if (all_named) {
         check_missing_fields(checker, table, structure);
     }
 }
 
-// array est le type du tableau. entry et les valeurs suivantes ne sont pas vérifiées.
+// array is the type of the array. entry and the following values are not checked.
 static void check_elements(Checker *checker, const Type *array, Expression *entry) {
     const Token name = {.start = array->name, .length = strlen(array->name)};
     for (; entry != NULL; entry = entry->next) {
@@ -868,7 +868,7 @@ static void check_key(Checker *checker, const Type *dictionary, Expression *key)
     expect_type(checker, key, dictionary->key, DIAG_WRONG_KEY, name);
 }
 
-// Comme en Lua, nom = valeur a pour clé le texte "nom".
+// As in Lua, name = value has the string "name" as its key.
 static void check_dictionary_entries(Checker *checker, const Type *dictionary,
                                      Expression *entry) {
     const Token name = {.start = dictionary->name, .length = strlen(dictionary->name)};
@@ -887,7 +887,7 @@ static void check_dictionary_entries(Checker *checker, const Type *dictionary,
     }
 }
 
-// Déduit le type d'un tableau d'après sa première valeur.
+// Infers the type of an array from its first value.
 static const Type *infer_array(Checker *checker, const Expression *table) {
     Expression *first = table->arguments;
     const Type *element = check_value(checker, first);
@@ -896,23 +896,23 @@ static const Type *infer_array(Checker *checker, const Expression *table) {
                                  DIAG_ARRAY_OF_OPTIONAL, token_text(first->token));
         element = &type_unknown;
     }
-    // element est déjà résolu : personne ne le modifiera malgré la conversion.
+    // element is already resolved: nobody will modify it despite the conversion.
     Type *array = types_new_array(checker->types, (Type *)element, table->token);
     check_elements(checker, array, first->next);
     return element->kind == TYPE_UNKNOWN ? &type_unknown : array;
 }
 
-// Clé d'une table any : un string, un int, ou un any contrôlé à l'exécution.
+// Key of an any table: a string, an int, or an any checked at runtime.
 static void check_any_key(Checker *checker, Expression *key, bool accepts_any) {
     TypeKind kind = check_value(checker, key)->kind;
     if (kind != TYPE_STRING && kind != TYPE_INT && kind != TYPE_UNKNOWN &&
         (kind != TYPE_ANY || !accepts_any)) {
         diagnostic_report_type(error_at(checker, key->token), DIAG_WRONG_KEY,
-                               type_text(&type_any), "string ou int", key->type->name);
+                               type_text(&type_any), "string or int", key->type->name);
     }
 }
 
-// Table écrite là où un any est attendu. Une valeur sans clé reçoit 1, puis 2...
+// Table written where an any is expected. A value without a key gets 1, then 2...
 static void check_any_table(Checker *checker, Expression *entry) {
     const Token name = {.start = type_any.name, .length = strlen(type_any.name)};
     for (; entry != NULL; entry = entry->next) {
@@ -924,8 +924,8 @@ static void check_any_table(Checker *checker, Expression *entry) {
     }
 }
 
-// Une table seule ne dit pas toujours son type : c'est expected, le type de l'endroit
-// où elle va, qui le donne. NULL s'il est inconnu.
+// A table alone does not always tell its type: it is expected, the type of the place
+// where it goes, that gives it. NULL if unknown.
 static const Type *check_table(Checker *checker, const Expression *table,
                                const Type *expected) {
     if (expected != NULL && expected->kind == TYPE_OPTIONAL) {
@@ -965,7 +965,7 @@ static const Type *check_table(Checker *checker, const Expression *table,
     return &type_unknown;
 }
 
-// x.nom ou x[clé], où x est un any : il doit contenir une table à l'exécution.
+// x.name or x[key], where x is an any: it must hold a table at runtime.
 static const Type *use_any_as_table(const Expression *access) {
     access->left->converted = &type_any_table;
     return &type_any;
@@ -985,7 +985,7 @@ static const Type *check_field(Checker *checker, Expression *access) {
         return &type_unknown;
     }
     if (owner->kind != TYPE_STRUCT) {
-        // Pour un Joueur?, citer Joueur fait comprendre qu'il faut tester nil.
+        // For a Player?, naming Player makes it clear that nil must be tested.
         bool is_optional_struct =
             owner->kind == TYPE_OPTIONAL && owner->element->kind == TYPE_STRUCT;
         diagnostic_report_type(error_at(checker, access->token), DIAG_WRONG_FIELD_OWNER,
@@ -1011,9 +1011,9 @@ static const Type *check_index(Checker *checker, const Expression *access) {
     if (owner->kind == TYPE_DICTIONARY) {
         check_key(checker, owner, access->right);
         if (owner->element->kind == TYPE_ANY) {
-            return owner->element; // Peut déjà valoir nil.
+            return owner->element; // May already be nil.
         }
-        // Une clé peut être absente. element est déjà résolu : personne ne le modifiera.
+        // A key may be absent. element is already resolved: nobody will modify it.
         return types_new_optional(checker->types, owner->element, access->token);
     }
     check_value(checker, access->right);
@@ -1022,26 +1022,26 @@ static const Type *check_index(Checker *checker, const Expression *access) {
         return owner->element;
     }
     if (owner->kind != TYPE_UNKNOWN) {
-        // Même idée que dans check_field.
+        // Same idea as in check_field.
         bool is_optional_table =
             owner->kind == TYPE_OPTIONAL && (owner->element->kind == TYPE_ARRAY ||
                                              owner->element->kind == TYPE_DICTIONARY);
         diagnostic_report_type(error_at(checker, access->token), DIAG_WRONG_INDEXED,
                                token_text(access->token),
                                is_optional_table ? owner->element->name
-                                                 : "tableau ou dictionnaire",
+                                                 : "array or dictionary",
                                owner->name);
     }
     return &type_unknown;
 }
 
-// --- Tests de nil ---
-// Après « if x ~= nil then », x n'est plus un T? mais un T : c'est is_not_nil. Seules
-// les variables d'une fonction sont suivies. Un champ, ou un local de fichier, pourrait
-// être modifié ailleurs entre le test et l'utilisation.
+// --- Nil tests ---
+// After "if x ~= nil then", x is no longer a T? but a T: this is is_not_nil. Only
+// the variables of a function are tracked. A field, or a file-level local, could
+// be modified elsewhere between the test and the use.
 
-// Copie de is_not_nil pour toutes les variables visibles. À rendre à
-// restore_not_nil ou merge_not_nil.
+// Copy of is_not_nil for all the visible variables. To give back to
+// restore_not_nil or merge_not_nil.
 static bool *save_not_nil(const Checker *checker) {
     size_t count = 0;
     for (const Variable *variable = checker->variables; variable != NULL;
@@ -1066,7 +1066,7 @@ static void restore_not_nil(Checker *checker, bool *saved) {
     free(saved);
 }
 
-// Deux chemins se rejoignent : on ne garde que ce qui est sûr sur les deux.
+// Two paths join: we keep only what is certain on both.
 static void merge_not_nil(Checker *checker, bool *other) {
     size_t index = 0;
     for (Variable *variable = checker->variables; variable != NULL;
@@ -1077,7 +1077,7 @@ static void merge_not_nil(Checker *checker, bool *other) {
     free(other);
 }
 
-// variable va changer : ce que nous apprend le ok d'un pcall ne vaut plus pour elle.
+// variable is going to change: what the ok of a pcall tells us no longer holds for it.
 static void forget_pcall(Checker *checker, const Variable *changed) {
     for (Variable *variable = checker->variables; variable != NULL;
          variable = variable->previous) {
@@ -1090,7 +1090,7 @@ static void forget_pcall(Checker *checker, const Variable *changed) {
     }
 }
 
-// Retient ce que nous apprend une condition déjà vérifiée, si elle vaut outcome.
+// Retains what an already checked condition tells us, if it is outcome.
 static void learn_from(const Expression *condition, bool outcome) {
     TokenKind operator = condition->token.kind;
     if (condition->kind == EXPRESSION_UNARY && operator == TOKEN_NOT) {
@@ -1098,7 +1098,7 @@ static void learn_from(const Expression *condition, bool outcome) {
         return;
     }
     if (condition->kind == EXPRESSION_VARIABLE && condition->variable != NULL) {
-        // Le ok d'un pcall. Pour les autres variables, les deux valent NULL.
+        // The ok of a pcall. For the other variables, both are NULL.
         Variable *learned = outcome ? condition->variable->not_nil_if_true
                                     : condition->variable->not_nil_if_false;
         if (learned != NULL) {
@@ -1109,7 +1109,7 @@ static void learn_from(const Expression *condition, bool outcome) {
     if (condition->kind != EXPRESSION_BINARY) {
         return;
     }
-    // Un and vrai a ses deux côtés vrais, un or faux a ses deux côtés faux.
+    // A true and has both sides true, a false or has both sides false.
     if (operator == (outcome ? TOKEN_AND : TOKEN_OR)) {
         learn_from(condition->left, outcome);
         learn_from(condition->right, outcome);
@@ -1127,17 +1127,17 @@ static void learn_from(const Expression *condition, bool outcome) {
     }
 }
 
-// value vient d'être rangée dans variable.
+// value has just been stored in variable.
 static void learn_value(Variable *variable, const Expression *value) {
     variable->is_not_nil = variable->type->kind == TYPE_OPTIONAL && !variable->is_global &&
                            value->type->kind != TYPE_NIL &&
                            value->type->kind != TYPE_OPTIONAL &&
-                           value->type->kind != TYPE_ANY; // Un any peut valoir nil.
+                           value->type->kind != TYPE_ANY; // An any can be nil.
 }
 
-// Avant une boucle : son corps pourra remettre nil dans les variables qu'il modifie,
-// et revenir ensuite au début. On compare des noms, car le corps n'est pas encore
-// vérifié : au pire, on oublie une variable de trop.
+// Before a loop: its body may put nil back into the variables it modifies,
+// and then return to the start. We compare names, because the body is not yet
+// checked: at worst, we forget one variable too many.
 static void forget_assigned(Checker *checker, const Statement *statement) {
     for (; statement != NULL; statement = statement->next) {
         if (statement->kind == STATEMENT_ASSIGN &&
@@ -1154,9 +1154,9 @@ static void forget_assigned(Checker *checker, const Statement *statement) {
 }
 
 // --- Expressions ---
-// Les fonctions *_result supposent les opérandes déjà analysés.
+// The *_result functions assume the operands are already analyzed.
 
-// Type attendu par une opération sur des nombres : float si type l'est, sinon int.
+// Type expected by an operation on numbers: float if type is, otherwise int.
 static const Type *number_type(const Type *type) {
     return type->kind == TYPE_FLOAT ? &type_float : &type_int;
 }
@@ -1169,7 +1169,7 @@ static const Type *unary_result(Checker *checker, const Expression *unary) {
             measured != TYPE_UNKNOWN) {
             diagnostic_report_type(error_at(checker, unary->right->token),
                                    DIAG_WRONG_OPERAND, token_text(unary->token),
-                                   "string, tableau ou dictionnaire", unary->right->type->name);
+                                   "string, array or dictionary", unary->right->type->name);
         }
         return &type_int;
     }
@@ -1185,10 +1185,10 @@ static const Type *unary_result(Checker *checker, const Expression *unary) {
     return valid ? type : &type_unknown;
 }
 
-// Les deux côtés doivent avoir le type operand. Renvoie alors result.
+// Both sides must have the type operand. Then returns result.
 static const Type *expect_operands(Checker *checker, const Expression *binary,
                             const Type *operand, const Type *result) {
-    // Deux appels séparés, pour signaler les deux côtés s'ils sont faux.
+    // Two separate calls, to report both sides if they are wrong.
     bool left_valid = expect_type(checker, binary->left, operand,
                                   DIAG_WRONG_OPERAND, binary->token);
     bool right_valid = expect_type(checker, binary->right, operand,
@@ -1196,11 +1196,11 @@ static const Type *expect_operands(Checker *checker, const Expression *binary,
     return left_valid && right_valid ? result : &type_unknown;
 }
 
-// x == nil ou x ~= nil. compared est le côté qui n'est pas écrit nil.
+// x == nil or x ~= nil. compared is the side that is not written nil.
 static const Type *nil_comparison_result(Checker *checker, const Expression *binary,
                                          Expression *compared) {
-    // Tester deux fois la même variable est inutile, mais pas une erreur : on oublie
-    // ici qu'on la sait déjà différente de nil.
+    // Testing the same variable twice is useless, but not an error: we forget
+    // here that we already know it is different from nil.
     if (compared->kind == EXPRESSION_VARIABLE && compared->variable != NULL) {
         compared->type = compared->variable->type;
     }
@@ -1209,14 +1209,14 @@ static const Type *nil_comparison_result(Checker *checker, const Expression *bin
     }
     if (compared->type->kind != TYPE_OPTIONAL && compared->type->kind != TYPE_ANY) {
         diagnostic_report_type(error_at(checker, compared->token), DIAG_WRONG_OPERAND,
-                               token_text(binary->token), "type avec '?'",
+                               token_text(binary->token), "type with '?'",
                                compared->type->name);
         return &type_unknown;
     }
     return &type_bool;
 }
 
-// N'importe quel type, mais le même des deux côtés. Deux T? ne se comparent qu'à nil.
+// Any type, but the same on both sides. Two T? can only be compared to nil.
 static const Type *equality_result(Checker *checker, const Expression *binary) {
     if (binary->right->kind == EXPRESSION_NIL) {
         return nil_comparison_result(checker, binary, binary->left);
@@ -1234,7 +1234,7 @@ static const Type *equality_result(Checker *checker, const Expression *binary) {
     return expect_operands(checker, binary, type, &type_bool);
 }
 
-// Entre deux any, + peut concerner des int ou des float : le type du résultat est inconnu.
+// Between two any, + can involve ints or floats: the type of the result is unknown.
 static bool has_unknown_numbers(const Expression *binary) {
     switch (binary->token.kind) {
     case TOKEN_PLUS:
@@ -1257,7 +1257,7 @@ static const Type *binary_result(Checker *checker, const Expression *binary) {
                                  token_text(binary->token));
         return &type_unknown;
     }
-    // Le côté gauche décide du type attendu, sauf s'il n'est pas un nombre.
+    // The left side decides the expected type, unless it is not a number.
     TypeKind left = binary->left->type->kind;
     bool left_is_number = left == TYPE_INT || left == TYPE_FLOAT;
     const Type *number = number_type(left_is_number ? binary->left->type : binary->right->type);
@@ -1290,7 +1290,7 @@ static const Type *binary_result(Checker *checker, const Expression *binary) {
     }
 }
 
-// Comparaison contraire, ou TOKEN_ERROR si kind n'est pas une comparaison.
+// Opposite comparison, or TOKEN_ERROR if kind is not a comparison.
 static TokenKind opposite_comparison(TokenKind kind) {
     switch (kind) {
     case TOKEN_EQUAL_EQUAL:   return TOKEN_NOT_EQUAL;
@@ -1303,8 +1303,8 @@ static TokenKind opposite_comparison(TokenKind kind) {
     }
 }
 
-// not a == b se lit (not a) == b. Quand a == b a un sens, l'auteur voulait sûrement nier
-// la comparaison : on le lui dit, plutôt que « bool attendu ».
+// not a == b reads as (not a) == b. When a == b makes sense, the author surely wanted to negate
+// the comparison: we tell them so, rather than "expected bool".
 static const Type *check_comparison_after_not(Checker *checker, Expression *binary) {
     Expression *negation = binary->left;
     Expression *left = negation->right;
@@ -1320,8 +1320,8 @@ static const Type *check_comparison_after_not(Checker *checker, Expression *bina
                      right_type->kind == TYPE_NIL;
     if (tests_nil || compares_any || (same_type(left_type, right_type) && comparable)) {
         const char *opposite = token_kind_name(opposite_comparison(comparison));
-        // Avec NaN, toute comparaison d'ordre est fausse : not (a < b) est vrai mais
-        // a >= b ne l'est pas. Seuls == et ~= restent contraires pour des float.
+        // With NaN, every ordering comparison is false: not (a < b) is true but
+        // a >= b is not. Only == and ~= stay opposite for floats.
         if (left_type->kind == TYPE_FLOAT && !is_equality) {
             opposite = NULL;
         }
@@ -1344,7 +1344,7 @@ static const Type *check_binary(Checker *checker, Expression *binary) {
     }
     check_value(checker, binary->left);
     if (binary->token.kind == TOKEN_AND || binary->token.kind == TOKEN_OR) {
-        // La droite n'est calculée que si la gauche est vraie (and) ou fausse (or).
+        // The right side is only computed if the left is true (and) or false (or).
         bool *before = save_not_nil(checker);
         learn_from(binary->left, binary->token.kind == TOKEN_AND);
         check_value(checker, binary->right);
@@ -1369,9 +1369,9 @@ static const Type *check_value(Checker *checker, Expression *expression) {
     return check_value_as(checker, expression, NULL);
 }
 
-// Vérifie une expression dont on utilise la valeur, et note son type. expected est
-// le type voulu, ou NULL : il ne sert qu'à comprendre une table. L'appelant doit
-// encore appeler expect_type.
+// Checks an expression whose value is used, and notes its type. expected is
+// the wanted type, or NULL: it is only used to understand a table. The caller must
+// still call expect_type.
 static const Type *check_value_as(Checker *checker, Expression *expression,
                                   const Type *expected) {
     const Type *type = &type_unknown;
@@ -1428,7 +1428,7 @@ static const Type *check_value_as(Checker *checker, Expression *expression,
     return type;
 }
 
-// --- Instructions ---
+// --- Statements ---
 
 static void check_block(Checker *checker, Statement *statement);
 
@@ -1437,7 +1437,7 @@ static void check_local(Checker *checker, Statement *statement) {
     if (statement->type != NULL) {
         type = resolve_type(checker, statement->type);
     }
-    // La valeur avant la déclaration : dans local x = x + 1, le second x est l'ancien.
+    // The value before the declaration: in local x = x + 1, the second x is the old one.
     const Type *value_type = check_value_as(checker, statement->value, type);
     if (type != NULL) {
         expect_type(checker, statement->value, type, DIAG_WRONG_VALUE, statement->token);
@@ -1454,7 +1454,7 @@ static void check_local(Checker *checker, Statement *statement) {
     learn_value(&statement->variable, statement->value);
 }
 
-// Déclare une variable de pcall, si l'auteur l'a nommée.
+// Declares a pcall variable, if the author named it.
 static void declare_pcall_variable(Checker *checker, Variable *variable, const Type *type) {
     if (variable->name.length > 0) {
         check_variable_name(checker, variable->name);
@@ -1462,18 +1462,18 @@ static void declare_pcall_variable(Checker *checker, Variable *variable, const T
     }
 }
 
-// Le T? qui contient le résultat d'un pcall.
+// The T? that holds the result of a pcall.
 static const Type *pcall_result_type(Checker *checker, const Expression *call) {
     const Type *type = call->type;
     if (type->kind == TYPE_OPTIONAL || type->kind == TYPE_ANY || type->kind == TYPE_UNKNOWN) {
         return type;
     }
-    // type est déjà résolu : personne ne le modifiera malgré la conversion.
+    // type is already resolved: nobody will modify it despite the conversion.
     return types_new_optional(checker->types, (Type *)type, call->token);
 }
 
-// local ok, résultat, message = pcall(f, x), ou local ok, message = pcall(f, x) si f ne
-// renvoie rien.
+// local ok, result, message = pcall(f, x), or local ok, message = pcall(f, x) if f
+// returns nothing.
 static void check_pcall(Checker *checker, Statement *statement) {
     checker->has_pcall = true;
     Expression *call = statement->value;
@@ -1503,13 +1503,13 @@ static void check_pcall(Checker *checker, Statement *statement) {
         declare_pcall_variable(checker, result, pcall_result_type(checker, call));
     }
     declare_pcall_variable(checker, message, &type_optional_string);
-    if (result->name.length > 0 && result->type != type) { // Un T? peut rester nil.
+    if (result->name.length > 0 && result->type != type) { // A T? can stay nil.
         ok->not_nil_if_true = result;
     }
     ok->not_nil_if_false = message->name.length > 0 ? message : NULL;
 }
 
-// Un champ, une case de tableau ou une clé de dictionnaire.
+// A field, an array element or a dictionary key.
 static void check_assign_inside(Checker *checker, Statement *statement) {
     Expression *place = statement->place;
     const Type *type = check_value(checker, place);
@@ -1517,7 +1517,7 @@ static void check_assign_inside(Checker *checker, Statement *statement) {
     if (place->kind == EXPRESSION_FIELD) {
         expect_type(checker, statement->value, type, DIAG_WRONG_FIELD_VALUE, place->token);
     } else if (statement->value->kind != EXPRESSION_NIL && type->kind != TYPE_UNKNOWN) {
-        // nil est permis : t[#t] = nil retire la dernière case, d[k] = nil retire k.
+        // nil is allowed: t[#t] = nil removes the last element, d[k] = nil removes k.
         const Type *table = ast_value_type(place->left);
         expect_type(checker, statement->value, table->element, DIAG_WRONG_ELEMENT,
                     (Token){.start = table->name, .length = strlen(table->name)});
@@ -1531,8 +1531,8 @@ static void check_assign_variable(Checker *checker, Statement *statement) {
 
     if (variable == NULL) {
         report_unknown_variable(checker, statement->token);
-        // Sans doute un local oublié : on déclare la variable, pour ne pas
-        // signaler chacune de ses utilisations suivantes.
+        // Probably a forgotten local: we declare the variable, so as not to
+        // report each of its following uses.
         declare_variable(checker, &statement->variable, statement->token,
                          &type_unknown);
         return;
@@ -1560,15 +1560,15 @@ static bool calls_error(const Statement *statement) {
     return statement->kind == STATEMENT_CALL && statement->value->builtin == BUILTIN_ERROR;
 }
 
-// Vrai si tous les chemins du bloc passent par un return ou un error, ou aussi par un break
-// si break_counts. Une boucle ne compte jamais : son corps peut ne pas être exécuté.
+// True if all the paths of the block go through a return or an error, or also a break
+// if break_counts. A loop never counts: its body may not run.
 static bool always_leaves(const Statement *statement, bool break_counts) {
     for (; statement != NULL; statement = statement->next) {
         if (statement->kind == STATEMENT_RETURN || calls_error(statement) ||
             (statement->kind == STATEMENT_BREAK && break_counts)) {
             return true;
         }
-        // Sans else, else_body est vide et ne quitte donc rien.
+        // Without else, else_body is empty and so exits nothing.
         if (statement->kind == STATEMENT_IF &&
             always_leaves(statement->body, break_counts) &&
             always_leaves(statement->else_body, break_counts)) {
@@ -1589,7 +1589,7 @@ static void check_if(Checker *checker, Statement *statement) {
     learn_from(statement->value, false);
     check_block(checker, statement->else_body);
 
-    // Un côté qui finit par return ou break n'atteint pas la suite.
+    // A side that ends with return or break does not reach what follows.
     if (always_leaves(statement->body, true)) {
         free(after_body);
     } else if (always_leaves(statement->else_body, true)) {
@@ -1599,8 +1599,8 @@ static void check_if(Checker *checker, Statement *statement) {
     }
 }
 
-// Renvoie true si le corps contient un break de cette boucle. L'appelant doit avoir
-// appelé forget_assigned : ce qu'on sait à l'entrée reste alors vrai à la sortie.
+// Returns true if the body contains a break of this loop. The caller must have
+// called forget_assigned: what we know at entry then stays true at exit.
 static bool check_loop_body(Checker *checker, Statement *body) {
     bool *before = save_not_nil(checker);
     bool outer_has_break = checker->loop_has_break;
@@ -1623,7 +1623,7 @@ static void check_while(Checker *checker, Statement *statement) {
     bool has_break = check_loop_body(checker, statement->body);
     restore_not_nil(checker, before);
     if (!has_break) {
-        learn_from(statement->value, false); // Seule façon de sortir de la boucle.
+        learn_from(statement->value, false); // The only way to leave the loop.
     }
 }
 
@@ -1632,7 +1632,7 @@ static void check_bound(Checker *checker, const Statement *loop, Expression *bou
     expect_type(checker, bound, &type_int, DIAG_WRONG_BOUND, loop->token);
 }
 
-// Une variable donnée par la boucle à chaque tour, que son corps ne peut pas modifier.
+// A variable given by the loop on each turn, which its body cannot modify.
 static void declare_loop_variable(Checker *checker, Variable *variable, const Type *type) {
     check_variable_name(checker, variable->name);
     variable->is_counter = true;
@@ -1640,7 +1640,7 @@ static void declare_loop_variable(Checker *checker, Variable *variable, const Ty
 }
 
 static void check_for(Checker *checker, Statement *statement) {
-    // Avant de déclarer le compteur : les bornes ne le voient pas.
+    // Before declaring the counter: the bounds do not see it.
     check_bound(checker, statement, statement->value);
     check_bound(checker, statement, statement->limit);
     if (statement->step != NULL) {
@@ -1655,12 +1655,12 @@ static void check_for(Checker *checker, Statement *statement) {
     leave_block(checker);
 }
 
-// table est le type de ce que l'on parcourt, first celui de la première variable.
+// table is the type of what is walked, first that of the first variable.
 static void check_each_body(Checker *checker, Statement *statement, const Type *table,
                             const Type *first) {
     forget_assigned(checker, statement->body);
     enter_block(checker);
-    // Sans nom, personne ne peut la modifier : la table reste en vie toute la boucle.
+    // Without a name, nobody can modify it: the table stays alive the whole loop.
     declare_variable(checker, &statement->collection, (Token){0}, table);
     enter_block(checker);
     declare_loop_variable(checker, &statement->variable, first);
@@ -1673,7 +1673,7 @@ static void check_each_body(Checker *checker, Statement *statement, const Type *
     leave_block(checker);
 }
 
-// for clé, valeur in pairs(d), ou for indice, valeur in ipairs(t).
+// for key, value in pairs(d), or for index, value in ipairs(t).
 static void check_for_each(Checker *checker, Statement *statement) {
     const Type *type = check_value(checker, statement->value);
     bool wants_dictionary = statement->token.length == strlen("pairs");
@@ -1687,7 +1687,7 @@ static void check_for_each(Checker *checker, Statement *statement) {
         if (type->kind != TYPE_UNKNOWN) {
             diagnostic_report_type(error_at(checker, statement->value->token),
                                    DIAG_WRONG_PAIRS, token_text(statement->token),
-                                   wants_dictionary ? "dictionnaire" : "tableau", type->name);
+                                   wants_dictionary ? "dictionary" : "array", type->name);
         }
         type = &type_unknown;
     }
@@ -1775,7 +1775,7 @@ static void check_block(Checker *checker, Statement *statement) {
     leave_block(checker);
 }
 
-// --- Déclarations ---
+// --- Declarations ---
 
 static void check_structure_name(Checker *checker, const Structure *structure) {
     const Structure *first = find_structure(checker->module, structure->name);
@@ -1877,8 +1877,8 @@ static void check_extern_type(Checker *checker, const Type *type) {
     }
 }
 
-// Une fonction extern garde son nom dans l'exécutable : il ne doit être ni celui du
-// vrai main, ni celui d'une fonction du runtime ou du programme.
+// An extern function keeps its name in the executable: it must be neither that of the
+// real main, nor that of a function of the runtime or the program.
 static void check_extern_name(Checker *checker, Token name) {
     const char *prefix = "azur_";
     const Token main_name = {.start = "main", .length = 4};
@@ -1921,8 +1921,8 @@ static bool same_signature(const Function *left, const Function *right) {
            same_optional_type(left->return_type, right->return_type);
 }
 
-// Deux fichiers peuvent déclarer la même fonction C : il n'y en a qu'une dans
-// l'exécutable, elle doit donc avoir partout les mêmes types.
+// Two files can declare the same C function: there is only one in
+// the executable, so it must have the same types everywhere.
 static void check_extern_elsewhere(Checker *checker, const Function *function) {
     for (const Module *module = checker->modules; module != checker->module;
          module = module->next) {
@@ -1938,7 +1938,7 @@ static void check_extern_elsewhere(Checker *checker, const Function *function) {
 static void check_extern(Checker *checker, const Function *function) {
     check_extern_name(checker, function->name);
     check_extern_elsewhere(checker, function);
-    // Sans les guillemets. Le nom sera donné au linker.
+    // Without the quotes. The name will be given to the linker.
     const char *library = function->library.start + 1;
     size_t length = function->library.length - 2;
     bool valid = length > 0;
@@ -1956,7 +1956,7 @@ static void check_extern(Checker *checker, const Function *function) {
     }
 }
 
-// Premier passage : tout ce que les appels ont besoin de connaître.
+// First pass: everything the calls need to know.
 static void check_signature(Checker *checker, Function *function) {
     if (function->receiver != NULL) {
         resolve_type(checker, function->receiver);
@@ -1977,7 +1977,7 @@ static void check_signature(Checker *checker, Function *function) {
     if (function->receiver != NULL) {
         check_self(checker, function);
     }
-    // Le prélude appelle le runtime : il a droit à tous les types.
+    // The prelude calls the runtime: it is allowed every type.
     if (ast_is_extern(function) && !checker->module->is_prelude) {
         check_extern(checker, function);
     }
@@ -2014,7 +2014,7 @@ static void check_main(Checker *checker, bool must_run) {
     }
 }
 
-// Rend visible result, la valeur renvoyée. Un paramètre du même nom serait caché.
+// Makes result visible, the returned value. A parameter of the same name would be hidden.
 static void declare_result(Checker *checker, Function *function, Token position) {
     Token name = position;
     name.start = "result";
@@ -2034,8 +2034,8 @@ static void check_contract(Checker *checker, const Contract *contract) {
                 contract->keyword);
 }
 
-// Avec les seuls paramètres visibles, avant le corps. Un contrat ne nous apprend rien sur
-// nil dans la suite : --release le retire.
+// With only the visible parameters, before the body. A contract tells us nothing about
+// nil afterwards: --release removes it.
 static void check_contracts(Checker *checker, Function *function) {
     for (const Contract *contract = function->contracts; contract != NULL;
          contract = contract->next) {
@@ -2057,15 +2057,15 @@ static void check_contracts(Checker *checker, Function *function) {
     leave_block(checker);
 }
 
-// Second passage.
+// Second pass.
 static void check_body(Checker *checker, Function *function) {
     if (ast_is_extern(function)) {
         return;
     }
     checker->function = function;
 
-    // Les paramètres sont dans le même bloc que le corps : un local ne peut
-    // donc pas reprendre leur nom.
+    // The parameters are in the same block as the body: a local cannot
+    // therefore reuse their name.
     enter_block(checker);
     for (Parameter *parameter = function->parameters; parameter != NULL;
          parameter = parameter->next) {
@@ -2111,7 +2111,7 @@ static void check_imports(Checker *checker) {
     }
 }
 
-// Les signatures d'abord : une fonction peut être appelée avant sa définition.
+// Signatures first: a function can be called before its definition.
 static void check_declarations(Checker *checker, const Module *module) {
     check_imports(checker);
     for (const Structure *structure = module->structures; structure != NULL;
@@ -2125,13 +2125,13 @@ static void check_declarations(Checker *checker, const Module *module) {
 }
 
 static void check_bodies(Checker *checker, const Module *module) {
-    checker->variables = NULL; // Ceux du module précédent ne sont pas visibles ici.
+    checker->variables = NULL; // Those of the previous module are not visible here.
     checker->in_global = true;
     for (Statement *global = module->globals; global != NULL; global = global->next) {
         if (global->kind == STATEMENT_PCALL) {
             diagnostic_report_source(error_at(checker, global->token), DIAG_PCALL_OUTSIDE,
                                      token_text(global->token));
-            // Connues mais fautives : leurs utilisations ne donneront pas d'autre erreur.
+            // Known but faulty: their uses will not give other errors.
             declare_pcall_variable(checker, &global->variable, &type_unknown);
             declare_pcall_variable(checker, &global->pcall_result, &type_unknown);
             declare_pcall_variable(checker, &global->pcall_message, &type_unknown);
@@ -2155,7 +2155,7 @@ bool checker_check(Diagnostics *diagnostics, Program *program, bool must_run) {
         diagnostics->file = module->file;
         check_declarations(&checker, module);
     }
-    check_main(&checker, must_run); // Le fichier principal est le dernier.
+    check_main(&checker, must_run); // The main file is the last one.
     for (const Module *module = program->modules; module != NULL; module = module->next) {
         checker.module = module;
         diagnostics->file = module->file;

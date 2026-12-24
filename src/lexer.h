@@ -1,6 +1,6 @@
-// Rôle : première étape, découper le texte en jetons.
-// Reçoit : le contenu d'un fichier .azr.
-// Produit : un jeton à chaque appel de lexer_next, jusqu'à TOKEN_END_OF_FILE.
+// Role: first step, split the text into tokens.
+// Receives: the content of an .azr file.
+// Produces: one token per call to lexer_next, up to TOKEN_END_OF_FILE.
 
 #ifndef AZUR_LEXER_H
 #define AZUR_LEXER_H
@@ -17,9 +17,9 @@ typedef enum {
     TOKEN_IDENTIFIER,
     TOKEN_INTEGER,
     TOKEN_FLOAT,
-    TOKEN_STRING, // Guillemets compris. Voir decode_string.
+    TOKEN_STRING, // Quotes included. See decode_string.
 
-    // Mots-clés
+    // Keywords
     TOKEN_AND,
     TOKEN_AS,
     TOKEN_BREAK,
@@ -49,7 +49,7 @@ typedef enum {
     TOKEN_WEAK,
     TOKEN_WHILE,
 
-    // Opérateurs
+    // Operators
     TOKEN_PLUS,
     TOKEN_MINUS,
     TOKEN_STAR,
@@ -66,7 +66,7 @@ typedef enum {
     TOKEN_GREATER_EQUAL,
     TOKEN_ASSIGN,
 
-    // Ponctuation
+    // Punctuation
     TOKEN_LEFT_PAREN,
     TOKEN_RIGHT_PAREN,
     TOKEN_COMMA,
@@ -78,22 +78,22 @@ typedef enum {
     TOKEN_DOT,
     TOKEN_QUESTION,
 
-    TOKEN_KIND_COUNT, // Toujours en dernier : donne le nombre de genres.
+    TOKEN_KIND_COUNT, // Always last: gives the number of kinds.
 } TokenKind;
 
 typedef struct {
     TokenKind kind;
-    const char *start;    // Pointe dans le source, qui doit rester en mémoire.
+    const char *start;    // Points into the source, which must stay in memory.
     size_t length;
-    int line;             // À partir de 1.
-    int column;           // À partir de 1, en caractères et non en octets.
-    int end_column;       // Colonne juste après le jeton.
-    int64_t int_value;    // Seulement pour TOKEN_INTEGER.
-    double float_value;   // Seulement pour TOKEN_FLOAT.
-    DiagnosticKind error; // Seulement pour TOKEN_ERROR.
+    int line;             // Starting at 1.
+    int column;           // Starting at 1, in characters and not in bytes.
+    int end_column;       // Column just after the token.
+    int64_t int_value;    // Only for TOKEN_INTEGER.
+    double float_value;   // Only for TOKEN_FLOAT.
+    DiagnosticKind error; // Only for TOKEN_ERROR.
 } Token;
 
-// Position de lecture dans le source. À créer avec lexer_create.
+// Reading position in the source. To create with lexer_create.
 typedef struct {
     const char *current;
     const char *end;
@@ -101,26 +101,26 @@ typedef struct {
     int column;
 } Lexer;
 
-// source doit être suivi d'un '\0', non compté dans length.
+// source must be followed by a '\0', not counted in length.
 Lexer lexer_create(const char *source, size_t length);
 
-// Après un TOKEN_ERROR, on peut continuer d'appeler lexer_next : cela permet
-// de signaler plusieurs erreurs en une seule compilation.
+// After a TOKEN_ERROR, lexer_next can still be called: this allows
+// reporting several errors in a single compilation.
 Token lexer_next(Lexer *lexer);
 
-// Nombre d'octets du caractère UTF-8 placé au début de text, ou 0 s'il est
-// invalide. text ne doit pas être vide.
+// Number of bytes of the UTF-8 character at the start of text, or 0 if it is
+// invalid. text must not be empty.
 size_t utf8_length(SourceText text);
 
-// Texte du jeton dans le source, pour les messages d'erreur.
+// Text of the token in the source, for error messages.
 SourceText token_text(Token token);
 
-// Écrit dans output le contenu d'un TOKEN_STRING : sans guillemets, avec les
-// échappements remplacés. output doit avoir token.length octets. Renvoie la
-// longueur du contenu.
+// Writes into output the content of a TOKEN_STRING: without quotes, with
+// escapes replaced. output must have token.length bytes. Returns the
+// length of the content.
 size_t decode_string(Token token, char *output);
 
-// Nom d'un genre de jeton, pour l'affichage et les tests.
+// Name of a token kind, for display and tests.
 const char *token_kind_name(TokenKind kind);
 
 #endif

@@ -1,6 +1,6 @@
 10
 5.0
-texte!
+world!
 5
 true
 nil
@@ -18,7 +18,7 @@ false
 true
 true
 Bob n3
-nom = Bob
+name = Bob
 age = 31
 tags :
   2 = b
@@ -26,11 +26,11 @@ tags :
   4 :
     x = 1
 7 = 1.5
-nouveau = false
+new = false
 nil
-Léa
+Noël
 true
-Léa
+Noël
 true
 2
 1x
@@ -40,15 +40,15 @@ true
 3
 4
 3
-deux
+two
 1
 true
-au début?
-mauvais type dans un any : int attendu, string reçu
-mauvais type dans un any : string attendu, nil reçu
-mauvais type dans un any : table attendu, string reçu
-mauvais type dans un any : string ou int attendu, float reçu
-mauvais type dans un any : int attendu, float reçu
+at first?
+wrong type in an any: expected int, got string
+wrong type in an any: expected string, got nil
+wrong type in an any: expected table, got string
+wrong type in an any: expected string or int, got float
+wrong type in an any: expected int, got float
 true
 zz
 42

@@ -2,11 +2,11 @@ function f(a: Foo?): int
   return 1
 end
 
-function string.sans_self()
+function string.without_self()
 end
 
 function main()
   print(f())
   local s = "a"
-  s:sans_self()
+  s:without_self()
 end

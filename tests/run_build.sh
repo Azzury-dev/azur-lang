@@ -1,20 +1,20 @@
 #!/bin/sh
-# Rôle : tester azur build, azur run et --llvm sur le disque.
-# Reçoit : le compilateur à tester, par exemple build/azur.
-# Produit : les échecs, et le code de sortie 1 s'il y en a.
+# Role: test azur build, azur run and --llvm on disk.
+# Receives: the compiler to test, for example build/azur.
+# Produces: the failures, and exit code 1 if there are any.
 
 directory=$(pwd)/build/tests
 rm -rf "$directory"
 mkdir -p "$directory/temporary" "$directory/source"
-# azur doit y créer ses fichiers temporaires : on vérifie qu'il n'y reste rien.
+# azur must create its temporary files there: we check that nothing is left.
 export TMPDIR="$directory/temporary"
 compiler=$1
 failures=0
 
-# expect DESCRIPTION OBTENU ATTENDU
+# expect DESCRIPTION ACTUAL EXPECTED
 expect() {
     if [ "$2" != "$3" ]; then
-        echo "ÉCHEC $1 : attendu « $3 », obtenu « $2 »"
+        echo "FAILED $1: expected '$3', got '$2'"
         failures=$((failures + 1))
     fi
 }
@@ -23,136 +23,136 @@ write_program() {
     printf 'function main()\n  print(%s)\nend\n' "$2" >"$1"
 }
 
-# Des noms qu'un shell, cc ou ld pourraient mal comprendre.
-for name in simple 'deux mots' "l'été" 'a"b' '$HOME' '`id`' 'x;exit 3' 'a&b|c' \
-    '*' '-o' '@fichier' 'a%sb' '%s' 'a\b' 'point.point' '(a)' 'a,b' 'a
+# Names that a shell, cc or ld could misunderstand.
+for name in simple 'two words' "it's café" 'a"b' '$HOME' '`id`' 'x;exit 3' 'a&b|c' \
+    '*' '-o' '@file' 'a%sb' '%s' 'a\b' 'point.point' '(a)' 'a,b' 'a
 b'; do
     source="$directory/source/$name.azr"
     write_program "$source" 42
     expect "build $name" "$("$compiler" build "$source" 2>&1; echo $?)" 0
-    expect "exécution $name" "$("$directory/source/$name" 2>&1; echo $?)" "42
+    expect "execution $name" "$("$directory/source/$name" 2>&1; echo $?)" "42
 0"
     expect "run $name" "$("$compiler" run "$source" 2>&1; echo $?)" "42
 0"
 done
 
-# Mêmes risques avec un chemin relatif, qui commence vraiment par - ou @.
+# Same risks with a relative path, which really starts with - or @.
 relative=$(pwd)/$compiler
-for name in -o @fichier; do
+for name in -o @file; do
     rm "$directory/source/$name"
-    expect "build relatif $name" \
+    expect "relative build $name" \
         "$(cd "$directory/source" && "$relative" build "$name.azr" 2>&1; echo $?)" 0
-    expect "exécution relative $name" "$("$directory/source/$name")" 42
+    expect "relative execution $name" "$("$directory/source/$name")" 42
 done
 
-# Un second build remplace l'exécutable.
+# A second build replaces the executable.
 write_program "$directory/source/simple.azr" 43
 "$compiler" build "$directory/source/simple.azr"
 expect "second build" "$("$directory/source/simple")" 43
 
-# Erreurs : pas d'exécutable, code 1.
-write_program "$directory/source/faux.azr" inconnue
-"$compiler" build "$directory/source/faux.azr" 2>/dev/null
-expect "code d'un programme fautif" $? 1
-expect "exécutable d'un programme fautif" "$(ls "$directory/source/faux" 2>/dev/null)" ""
-write_program "$directory/source/sans_extension" 1
-"$compiler" build "$directory/source/sans_extension" 2>/dev/null
-expect "code sans extension .azr" $? 1
-mkdir "$directory/source/dossier"
-write_program "$directory/source/dossier.azr" 1
-"$compiler" build "$directory/source/dossier.azr" 2>/dev/null
-expect "code si le linker échoue" $? 1
+# Errors: no executable, exit code 1.
+write_program "$directory/source/faulty.azr" unknown
+"$compiler" build "$directory/source/faulty.azr" 2>/dev/null
+expect "exit code of a faulty program" $? 1
+expect "executable of a faulty program" "$(ls "$directory/source/faulty" 2>/dev/null)" ""
+write_program "$directory/source/without_extension" 1
+"$compiler" build "$directory/source/without_extension" 2>/dev/null
+expect "exit code without .azr extension" $? 1
+mkdir "$directory/source/folder"
+write_program "$directory/source/folder.azr" 1
+"$compiler" build "$directory/source/folder.azr" 2>/dev/null
+expect "exit code if the linker fails" $? 1
 
-# Un disque plein ne doit pas passer inaperçu.
+# A full disk must not go unnoticed.
 "$directory/source/simple" >/dev/full 2>/dev/null
-expect "code si la sortie est pleine" $? 1
+expect "exit code if the output is full" $? 1
 
 expect "--llvm montre main" \
     "$("$compiler" --llvm "$directory/source/simple.azr" | grep -c 'define internal void @azur_fn_main')" 1
-expect "fichiers temporaires" "$(ls -A "$TMPDIR")" ""
+expect "temporary files" "$(ls -A "$TMPDIR")" ""
 
-# extern avec une bibliothèque à nous, hors des dossiers habituels du linker.
-cat >"$directory/essai.c" <<'FIN'
+# extern with a library of our own, outside the usual linker folders.
+cat >"$directory/trial.c" <<'END'
 #include <stdbool.h>
 #include <stdint.h>
-bool inverser(bool valeur) { return !valeur; }
-int64_t compter(bool a, bool b, int64_t n) { return a * 100 + b * 10 + n; }
-double moyenne(double a, double b) { return (a + b) / 2; }
-FIN
-cc -c "$directory/essai.c" -o "$directory/essai.o"
-ar rcs "$directory/libessai.a" "$directory/essai.o"
-cat >"$directory/source/extern.azr" <<'FIN'
-extern "essai" function inverser(valeur: bool): bool
-extern "essai" function compter(a: bool, b: bool, n: int): int
-extern "essai" function moyenne(a: float, b: float): float
+bool invert(bool value) { return !value; }
+int64_t count(bool a, bool b, int64_t n) { return a * 100 + b * 10 + n; }
+double average(double a, double b) { return (a + b) / 2; }
+END
+cc -c "$directory/trial.c" -o "$directory/trial.o"
+ar rcs "$directory/libtrial.a" "$directory/trial.o"
+cat >"$directory/source/extern.azr" <<'END'
+extern "trial" function invert(value: bool): bool
+extern "trial" function count(a: bool, b: bool, n: int): int
+extern "trial" function average(a: float, b: float): float
 function main()
   for i = 1, 2 do
-    print(inverser(i % 2 ~= 0))
-    print(compter(i % 2 ~= 0, inverser(i % 2 ~= 0), i))
+    print(invert(i % 2 ~= 0))
+    print(count(i % 2 ~= 0, invert(i % 2 ~= 0), i))
   end
-  print(moyenne(1.0, 2.0))
+  print(average(1.0, 2.0))
 end
-FIN
-expect "bibliothèque C" "$(LIBRARY_PATH="$directory" "$compiler" run "$directory/source/extern.azr" 2>&1)" \
+END
+expect "C library" "$(LIBRARY_PATH="$directory" "$compiler" run "$directory/source/extern.azr" 2>&1)" \
     "false
 101
 true
 12
 1.5"
 "$compiler" build "$directory/source/extern.azr" 2>/dev/null
-expect "bibliothèque C absente" $? 1
+expect "missing C library" $? 1
 
-# Entrée standard : lignes vides, dernière ligne sans retour, longue ligne, fin.
-cat >"$directory/source/entree.azr" <<'FIN'
+# Standard input: empty lines, last line without line break, long line, end.
+cat >"$directory/source/input.azr" <<'END'
 function main()
-  local nombre = 0
-  local ligne = read_line()
-  while ligne ~= nil do
-    nombre = nombre + 1
-    print(string(nombre) .. ":" .. string(#ligne) .. ":" .. ligne:sub(1, 5))
-    ligne = read_line()
+  local number = 0
+  local line = read_line()
+  while line ~= nil do
+    number = number + 1
+    print(string(number) .. ":" .. string(#line) .. ":" .. line:sub(1, 5))
+    line = read_line()
   end
   print(read_line() == nil)
 end
-FIN
-"$compiler" build "$directory/source/entree.azr"
-expect "lignes lues" "$(printf 'un\n\n%0200d\nété' 0 | "$directory/source/entree")" "1:2:un
+END
+"$compiler" build "$directory/source/input.azr"
+expect "lines read" "$(printf 'one\n\n%0200d\ncafé' 0 | "$directory/source/input")" "1:3:one
 2:0:
 3:200:00000
-4:5:été
+4:5:café
 true"
-expect "entrée vide" "$("$directory/source/entree" </dev/null)" true
-expect "entrée avec run" "$(echo un | "$compiler" run "$directory/source/entree.azr")" "1:2:un
+expect "empty input" "$("$directory/source/input" </dev/null)" true
+expect "input with run" "$(echo one | "$compiler" run "$directory/source/input.azr")" "1:3:one
 true"
 
-# Arguments du programme.
-cat >"$directory/source/arguments.azr" <<'FIN'
+# Program arguments.
+cat >"$directory/source/args.azr" <<'END'
 function main()
-  local arguments = program_args()
-  print(string(#arguments) .. "[" .. arguments:join("][") .. "]")
+  local args = program_args()
+  print(string(#args) .. "[" .. args:join("][") .. "]")
 end
-FIN
-"$compiler" build "$directory/source/arguments.azr"
-expect "sans argument" "$("$directory/source/arguments")" "0[]"
-expect "avec arguments" "$("$directory/source/arguments" 'a b' '' --json)" "3[a b][][--json]"
-expect "arguments avec run" "$("$compiler" run "$directory/source/arguments.azr" x --json)" "2[x][--json]"
-"$compiler" build "$directory/source/arguments.azr" de_trop 2>/dev/null
-expect "build avec un argument de trop" $? 1
+END
+"$compiler" build "$directory/source/args.azr"
+expect "without argument" "$("$directory/source/args")" "0[]"
+expect "with arguments" "$("$directory/source/args" 'a b' '' --json)" "3[a b][][--json]"
+expect "arguments with run" "$("$compiler" run "$directory/source/args.azr" x --json)" "2[x][--json]"
+"$compiler" build "$directory/source/args.azr" extra 2>/dev/null
+expect "build with an extra argument" $? 1
 
-# Récursion infinie : un message, code 1, et aucun print perdu. n est le dernier nombre
-# affiché : il doit être égal au nombre de lignes.
-cat >"$directory/source/infini.azr" <<'FIN'
-function descendre(n: int): int
-  local textes = { string(n) }
-  print(textes:join(""))
-  return descendre(n + 1) + #textes
+# Infinite recursion: a message, exit code 1, and no lost print. n is the last number
+# printed: it must be equal to the number of lines.
+cat >"$directory/source/infinite.azr" <<'END'
+function descend(n: int): int
+  local strings = { string(n) }
+  print(strings:join(""))
+  return descend(n + 1) + #strings
 end
 function main()
-  print(descendre(1))
+  print(descend(1))
 end
-FIN
-"$compiler" build "$directory/source/infini.azr"
-cat >"$directory/source/boucle.azr" <<'FIN'
+END
+"$compiler" build "$directory/source/infinite.azr"
+cat >"$directory/source/loop.azr" <<'END'
 function f(n: int): int
   return g(n)
 end
@@ -160,26 +160,26 @@ function g(n: int): int
   return f(n)
 end
 function main()
-  print("avant")
+  print("before")
   print(f(1))
 end
-FIN
-"$compiler" build "$directory/source/boucle.azr"
-expect "récursion infinie en fin de fonction" \
-    "$(timeout 10 "$directory/source/boucle" 2>&1; echo $?)" "avant
-azur: erreur E0210 : trop d'appels imbriqués, sans doute une récursion infinie
+END
+"$compiler" build "$directory/source/loop.azr"
+expect "infinite recursion at the end of a function" \
+    "$(timeout 10 "$directory/source/loop" 2>&1; echo $?)" "before
+azur: error E0210: too many nested calls, probably an infinite recursion
 1"
 for size in 256 1000 8192; do
-    message=$(ulimit -s $size; "$directory/source/infini" 2>&1 >"$directory/infini.txt"; echo "$?")
-    expect "récursion infinie, pile de $size Ko" "$message" \
-        "azur: erreur E0210 : trop d'appels imbriqués, sans doute une récursion infinie
+    message=$(ulimit -s $size; "$directory/source/infinite" 2>&1 >"$directory/infinite.txt"; echo "$?")
+    expect "infinite recursion, stack of $size KB" "$message" \
+        "azur: error E0210: too many nested calls, probably an infinite recursion
 1"
-    expect "print avant la récursion infinie, $size Ko" \
-        "$(tail -n 1 "$directory/infini.txt")" "$(wc -l <"$directory/infini.txt")"
+    expect "print before the infinite recursion, $size KB" \
+        "$(tail -n 1 "$directory/infinite.txt")" "$(wc -l <"$directory/infinite.txt")"
 done
 
-# --release retire les contrats, mais pas les autres contrôles.
-cat >"$directory/source/contrat.azr" <<'FIN'
+# --release removes the contracts, but not the other checks.
+cat >"$directory/source/contract.azr" <<'END'
 function f(n: int): int
   requires n > 0
   return 10 // n
@@ -188,28 +188,28 @@ function main()
   print(f(-1))
   print(f(0))
 end
-FIN
-"$compiler" build "$directory/source/contrat.azr"
-expect "contrat" "$("$directory/source/contrat" 2>&1 | grep -c 'E0212')" 1
-"$compiler" build "$directory/source/contrat.azr" --release
-expect "contrat avec --release" "$("$directory/source/contrat" 2>&1 | sed 's/.*erreur //')" "-10
-E0202 : division par zéro"
+END
+"$compiler" build "$directory/source/contract.azr"
+expect "contract" "$("$directory/source/contract" 2>&1 | grep -c 'E0212')" 1
+"$compiler" build "$directory/source/contract.azr" --release
+expect "contract with --release" "$("$directory/source/contract" 2>&1 | sed 's/.*error //')" "-10
+E0202: division by zero"
 
-# Les exemples et les programmes comparatifs doivent rester valables.
+# The examples and the benchmark programs must stay valid.
 for source in examples/*.azr benchmarks/*.azr; do
     expect "check $source" "$("$compiler" check "$source" 2>&1; echo $?)" 0
 done
 
-# Une sortie impossible à écrire est un échec, pas un succès.
+# An output that cannot be written is a failure, not a success.
 write_program "$directory/source/full.azr" 42
-for arguments in "check $directory/source/full.azr --json" "--tree $directory/source/full.azr"; do
-    # Sans guillemets : le chemin de build/tests ne doit pas contenir d'espace.
-    $compiler $arguments >/dev/full 2>/dev/null
-    expect "sortie pleine : $arguments" "$?" 1
+for options in "check $directory/source/full.azr --json" "--tree $directory/source/full.azr"; do
+    # Without quotes: the build/tests path must not contain a space.
+    $compiler $options >/dev/full 2>/dev/null
+    expect "full output: $options" "$?" 1
 done
 
 if [ "$failures" -gt 0 ]; then
-    echo "build et run : $failures échec(s)"
+    echo "build and run: $failures failure(s)"
     exit 1
 fi
-echo "build et run : OK"
+echo "build and run: OK"

@@ -1,1 +1,1 @@
-tests/errors/statement_name_alone.azr:2:5: erreur E0015 : '=' ou '(' attendu avant '+'
+tests/errors/statement_name_alone.azr:2:5: error E0015: expected '=' or '(' before '+'

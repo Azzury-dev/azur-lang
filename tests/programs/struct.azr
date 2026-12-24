@@ -1,34 +1,34 @@
-type Joueur = { nom: string, pv: int, arme: Arme }
-type Arme = { nom: string, force: float, magique: bool, }
+type Player = { name: string, hp: int, weapon: Weapon }
+type Weapon = { name: string, force: float, magic: bool, }
 
-function creer(nom: string): Joueur
-  return { nom = nom .. "!", pv = 50, arme = { force = 1.5, nom = "épée", magique = true } }
+function create(name: string): Player
+  return { name = name .. "!", hp = 50, weapon = { force = 1.5, name = "sword", magic = true } }
 end
 
-function soigner(j: Joueur, soin: int)
-  j.pv = j.pv + soin
-  j.nom = j.nom .. "+"
+function heal(j: Player, healing: int)
+  j.hp = j.hp + healing
+  j.name = j.name .. "+"
 end
 
-function vole(j: Joueur, nom: string): string
-  j.nom = "volé"
-  j.arme = { nom = "bâton", force = 0.5, magique = false }
-  return nom
+function steal(j: Player, name: string): string
+  j.name = "stolen"
+  j.weapon = { name = "staff", force = 0.5, magic = false }
+  return name
 end
 
 function main()
-  local bob = creer("Bob")
-  soigner(bob, 20)
-  print(bob.nom)
-  print(bob.pv)
-  print(bob.arme.force)
-  print(vole(bob, bob.nom))
-  print(bob.arme.nom .. creer("x").arme.nom)
-  bob.arme.nom = bob.nom
-  local a = bob.arme
-  print(a == bob.arme)
-  print(a ~= creer("z").arme)
-  a.magique = not a.magique
-  print(bob.arme.magique)
-  creer("y").pv = 3
+  local bob = create("Bob")
+  heal(bob, 20)
+  print(bob.name)
+  print(bob.hp)
+  print(bob.weapon.force)
+  print(steal(bob, bob.name))
+  print(bob.weapon.name .. create("x").weapon.name)
+  bob.weapon.name = bob.name
+  local a = bob.weapon
+  print(a == bob.weapon)
+  print(a ~= create("z").weapon)
+  a.magic = not a.magic
+  print(bob.weapon.magic)
+  create("y").hp = 3
 end

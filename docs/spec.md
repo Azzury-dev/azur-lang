@@ -1,44 +1,44 @@
-# Azur : spécification du langage
+# Azur: language specification
 
-23 déc. 2026 · @Azzury
+23 Dec 2026 · @Azzury
 
-Azur est un langage à la syntaxe proche de Lua, typé par défaut et compilé en binaire natif. Il vise les jeux, la performance et le code écrit par des IA. Les fichiers portent l’extension `.azr`.
+Azur is a language with a syntax close to Lua, typed by default and compiled to a native binary. It targets games, performance and code written by AIs. Files have the extension `.azr`.
 
-## Objectifs
+## Goals
 
-Azur doit être presque aussi simple que Lua, avec une vitesse située entre Go et Rust.
+Azur must be almost as simple as Lua, with a speed between Go and Rust.
 
-- **Vitesse** : bien plus rapide que Python sur du calcul, proche de Rust dans les meilleurs cas.
-- **Écriture** : plus rapide à écrire que Rust, pour un humain comme pour une IA.
-- **Évolution** : un noyau petit, facile à modifier.
+- **Speed**: much faster than Python on computation, close to Rust in the best cases.
+- **Writing**: faster to write than Rust, for a human as well as for an AI.
+- **Evolution**: a small core, easy to modify.
 
-## Décisions
+## Decisions
 
-Ces choix sont fixés. Les détails encore proposés sont regroupés dans les questions ouvertes.
+These choices are fixed. The details that are still proposed are gathered in the open questions.
 
-| Sujet | Choix |
+| Subject | Choice |
 | --- | --- |
-| Sortie | Binaire natif via LLVM, puis transpileur Luau séparé |
-| Plateforme | Linux d’abord, Windows ensuite |
-| Compilateur | Écrit en C avec LLVM, puis réécrit en Azur |
-| Syntaxe | Style Lua, une seule façon d’écrire chaque chose |
-| Types | Typé par défaut avec inférence, `any` explicite |
-| Nil | Interdit, sauf si le type finit par `?` |
-| Tables | Table avec un type déclaré : struct. Table `any` : dynamique |
-| Tableaux | Commencent à 1 |
-| Variables | `local` obligatoire, aucune globale |
-| Erreurs | `error` et `pcall` |
-| Contrats | `requires` et `ensures`, vérifiés à l’exécution |
-| Diagnostics | Erreurs de compilation disponibles en JSON |
-| Concurrence | Coroutines, après la v0 |
+| Output | Native binary via LLVM, then a separate Luau transpiler |
+| Platform | Linux first, Windows next |
+| Compiler | Written in C with LLVM, then rewritten in Azur |
+| Syntax | Lua style, a single way to write each thing |
+| Types | Typed by default with inference, explicit `any` |
+| Nil | Forbidden, unless the type ends with `?` |
+| Tables | Table with a declared type: struct. `any` table: dynamic |
+| Arrays | Start at 1 |
+| Variables | `local` mandatory, no globals |
+| Errors | `error` and `pcall` |
+| Contracts | `requires` and `ensures`, checked at run time |
+| Diagnostics | Compile errors available as JSON |
+| Concurrency | Coroutines, after v0 |
 
-## Syntaxe
+## Syntax
 
-Un programme démarre par la fonction `main`. Les blocs se ferment par `end`, sans point-virgule.
+A program starts with the `main` function. Blocks end with `end`, without semicolons.
 
 ```lua
--- commentaire
-function carre(n: int): int
+-- comment
+function square(n: int): int
   return n * n
 end
 
@@ -47,7 +47,7 @@ function main()
 
   for i = 1, 10 do
     if i % 2 == 0 then
-      total = total + carre(i)
+      total = total + square(i)
     elseif i == 9 then
       break
     end
@@ -61,85 +61,85 @@ function main()
 end
 ```
 
-Pour garder une seule écriture possible :
+To keep a single possible way of writing:
 
-- Les chaînes utilisent uniquement les guillemets doubles.
-- Les appels ont toujours des parenthèses : `print("salut")`, jamais `print "salut"`.
-- Les paramètres et le retour d’une fonction sont toujours typés.
-- `azur fmt` impose la mise en forme, sans option.
+- Strings use double quotes only.
+- Calls always have parentheses: `print("hello")`, never `print "hello"`.
+- The parameters and the return of a function are always typed.
+- `azur fmt` imposes the formatting, without options.
 
-Affecter une variable jamais déclarée est une erreur de compilation. Un `local` placé en haut d’un fichier est visible dans tout ce fichier.
+Assigning a variable that was never declared is a compile error. A `local` placed at the top of a file is visible in that whole file.
 
 ## Types
 
-Le type d’une variable locale est déduit de sa valeur, et il ne change plus ensuite.
+The type of a local variable is inferred from its value, and does not change afterwards.
 
-| Type | Contenu | Exemple |
+| Type | Content | Example |
 | --- | --- | --- |
-| `int` | Entier signé 64 bits | `42` |
-| `float` | Flottant 64 bits | `3.14` |
-| `bool` | Vrai ou faux | `true` |
-| `string` | Texte UTF-8 non modifiable | `"Azur"` |
-| `T?` | Une valeur de type T, ou `nil` | `string?` |
-| `any` | Type connu seulement à l’exécution | `local x: any = 5` |
+| `int` | Signed 64-bit integer | `42` |
+| `float` | 64-bit floating point | `3.14` |
+| `bool` | True or false | `true` |
+| `string` | Immutable UTF-8 text | `"Azur"` |
+| `T?` | A value of type T, or `nil` | `string?` |
+| `any` | Type known only at run time | `local x: any = 5` |
 
-Une valeur `T?` doit être testée avant usage. Dans le `if`, le compilateur sait qu’elle n’est plus `nil`.
+A `T?` value must be tested before use. Inside the `if`, the compiler knows it is no longer `nil`.
 
 ```lua
-local pseudo: string? = chercherPseudo(12)
+local nickname: string? = findNickname(12)
 
-if pseudo ~= nil then
-  print(pseudo)
+if nickname ~= nil then
+  print(nickname)
 end
 ```
 
-Aucune conversion n’est automatique entre `int` et `float` : il faut écrire `float(n)` ou `int(x)`. L’opérateur `/` donne un `float`, `//` donne une division entière.
+No conversion between `int` and `float` is automatic: you must write `float(n)` or `int(x)`. The `/` operator gives a `float`, `//` gives an integer division.
 
-`any` coûte plus cher, car chaque opération vérifie le type à l’exécution.
+`any` costs more, because each operation checks the type at run time.
 
-## Tables et mémoire
+## Tables and memory
 
-La table reste la seule structure de données, mais son type décide de sa forme en mémoire.
+The table remains the only data structure, but its type decides its shape in memory.
 
-| Écriture | Forme compilée | Accès |
+| Writing | Compiled shape | Access |
 | --- | --- | --- |
-| `{ nom: string, pv: int }` | Struct | Position fixe, le plus rapide |
-| `{int}` | Tableau contigu, à partir de 1 | Direct, hors limites : erreur |
-| `{[string]: int}` | Table de hachage | Renvoie `int?` |
-| `any` | Table dynamique | Le plus lent |
+| `{ name: string, hp: int }` | Struct | Fixed position, the fastest |
+| `{int}` | Contiguous array, starting at 1 | Direct, out of bounds: error |
+| `{[string]: int}` | Hash table | Returns `int?` |
+| `any` | Dynamic table | The slowest |
 
 ```lua
-type Joueur = { nom: string, pv: int }
+type Player = { name: string, hp: int }
 
-function Joueur.soigner(self: Joueur, soin: int)
-  self.pv = self.pv + soin
+function Player.heal(self: Player, amount: int)
+  self.hp = self.hp + amount
 end
 
 function main()
-  local bob: Joueur = { nom = "Bob", pv = 50 }
-  bob:soigner(20)
+  local bob: Player = { name = "Bob", hp = 50 }
+  bob:heal(20)
 
   local scores: {int} = { 10, 20, 30 }
   print(scores[1])  -- 10
 end
 ```
 
-Une table est passée par référence : la modifier dans une fonction la modifie partout.
+A table is passed by reference: modifying it in a function modifies it everywhere.
 
-La mémoire utilise le comptage de références. Une table est libérée dès que plus rien ne la désigne, sans pause.
+Memory uses reference counting. A table is freed as soon as nothing refers to it any more, without pauses.
 
-Deux tables qui se désignent l’une l’autre ne seraient jamais libérées. Le mot-clé `weak` marque la référence qui ne compte pas :
+Two tables that refer to each other would never be freed. The `weak` keyword marks the reference that does not count:
 
 ```lua
-type Noeud = { valeur: int, enfants: {Noeud}, weak parent: Noeud? }
+type Node = { value: int, children: {Node}, weak parent: Node? }
 ```
 
-### Méthodes sur les types de base
+### Methods on basic types
 
-Une méthode peut s’ajouter à n’importe quel type, y compris `string` ou `{int}`, directement en Azur :
+A method can be added to any type, including `string` or `{int}`, directly in Azur:
 
 ```lua
-function {int}.somme(self: {int}): int
+function {int}.sum(self: {int}): int
   local total = 0
   for i = 1, #self do
     total = total + self[i]
@@ -148,103 +148,103 @@ function {int}.somme(self: {int}): int
 end
 ```
 
-Elle s’appelle ensuite avec `scores:somme()`. La bibliothèque standard est écrite en Azur autant que possible, avec un seul nom par opération.
+It is then called with `scores:sum()`. The standard library is written in Azur as much as possible, with a single name per operation.
 
-## Erreurs et contrats
+## Errors and contracts
 
-`error` interrompt la fonction en cours, `pcall` rattrape l’erreur. Une erreur jamais rattrapée arrête le programme avec le fichier et la ligne.
+`error` interrupts the current function, `pcall` catches the error. An error that is never caught stops the program with the file and the line.
 
-`pcall` renvoie trois valeurs : le succès, le résultat (`T?`) et le message (`string?`).
+`pcall` returns three values: the success, the result (`T?`) and the message (`string?`).
 
 ```lua
-local ok, reste, message = pcall(retirer, 50, 100)
+local ok, rest, message = pcall(withdraw, 50, 100)
 
 if not ok then
   print(message)
 end
 ```
 
-Un contrat décrit ce qu’une fonction exige et ce qu’elle garantit. Il se place entre la signature et le corps.
+A contract describes what a function requires and what it guarantees. It is placed between the signature and the body.
 
 ```lua
-function retirer(solde: int, montant: int): int
-  requires montant > 0 and montant <= solde
+function withdraw(balance: int, amount: int): int
+  requires amount > 0 and amount <= balance
   ensures result >= 0
-  return solde - montant
+  return balance - amount
 end
 ```
 
-- `requires` est testé à l’entrée de la fonction.
-- `ensures` est testé juste avant le retour, où `result` désigne la valeur renvoyée.
-- Un contrat non respecté déclenche une `error` qui cite la condition.
-- Les contrats sont actifs par défaut et retirés avec `--release`.
+- `requires` is tested on entry to the function.
+- `ensures` is tested just before the return, where `result` is the returned value.
+- A contract that is not respected raises an `error` that quotes the condition.
+- Contracts are active by default and removed with `--release`.
 
 ## Modules
 
-Un fichier est un module. Tout y est privé, sauf ce qui est marqué `export`.
+A file is a module. Everything in it is private, except what is marked `export`.
 
 ```lua
--- joueur.azr
-export type Joueur = { nom: string, pv: int }
+-- player.azr
+export type Player = { name: string, hp: int }
 
-export function creer(nom: string): Joueur
-  return { nom = nom, pv = 100 }
+export function create(name: string): Player
+  return { name = name, hp = 100 }
 end
 ```
 
 ```lua
 -- main.azr
-import "joueur" as joueur
+import "player" as player
 
 function main()
-  local bob = joueur.creer("Bob")
-  print(bob.nom)
+  local bob = player.create("Bob")
+  print(bob.name)
 end
 ```
 
-Les imports se placent en haut du fichier. Deux modules qui s’importent l’un l’autre provoquent une erreur de compilation.
+Imports are placed at the top of the file. Two modules that import each other cause a compile error.
 
-## Bibliothèques C
+## C libraries
 
-Azur appelle une bibliothèque C existante avec `extern`, sans code intermédiaire. SQLite, raylib ou curl deviennent ainsi utilisables.
+Azur calls an existing C library with `extern`, without glue code. SQLite, raylib or curl thus become usable.
 
 ```lua
-extern "raylib" function InitWindow(largeur: c_int, hauteur: c_int, titre: c_string)
+extern "raylib" function InitWindow(width: c_int, height: c_int, title: c_string)
 ```
 
-Les types `c_int` et `c_string` suivent les tailles du C, car un `int` Azur fait 64 bits. Azur ne garantit pas la sûreté du code appelé.
+The types `c_int` and `c_string` follow the sizes of C, because an Azur `int` is 64 bits. Azur does not guarantee the safety of the called code.
 
-## Compilateur
+## Compiler
 
-Le compilateur transforme un fichier `.azr` en exécutable en cinq passes :
+The compiler turns an `.azr` file into an executable in five passes:
 
-1. **Lexer** : découpe le texte en jetons.
-2. **Parser** : construit l’arbre du programme.
-3. **Vérificateur** : résout les noms, déduit et contrôle les types.
-4. **Générateur** : produit le code LLVM, qui l’optimise.
-5. **Linker** : assemble le code et le runtime d’Azur en exécutable.
+1. **Lexer**: splits the text into tokens.
+2. **Parser**: builds the tree of the program.
+3. **Checker**: resolves names, infers and checks types.
+4. **Code generator**: produces the LLVM code, which optimizes it.
+5. **Linker**: assembles the code and the Azur runtime into an executable.
 
-Le runtime, écrit en C, contient la mémoire, les chaînes, les tables et `print`. Le code propre à Windows ou Linux tient dans un seul fichier.
+The runtime, written in C, contains memory, strings, tables and `print`. The code specific to Windows or Linux fits in a single file.
 
-L’environnement de développement est Linux, avec GCC et LLVM. Les versions Windows seront produites depuis Linux avec MinGW-w64.
+The development environment is Linux, with GCC and LLVM. The Windows versions will be produced from Linux with MinGW-w64.
 
-| Commande | Effet |
+| Command | Effect |
 | --- | --- |
-| `azur build main.azr` | Crée l’exécutable `main`, à côté du source |
-| `azur build main.azr --release` | Optimise et retire les contrats |
-| `azur run main.azr` | Compile puis lance, et renvoie le code de sortie du programme |
-| `azur check main.azr` | Vérifie sans compiler |
-| `azur check main.azr --json` | Vérifie sans compiler, erreurs en JSON |
-| `azur fmt main.azr` | Met en forme le fichier |
-| `azur --llvm main.azr` | Affiche le code LLVM généré, avant optimisation |
-| `azur --tree main.azr` | Affiche l’arbre du programme sans vérifier les types, pour comprendre ou déboguer |
+| `azur build main.azr` | Creates the executable `main`, next to the source |
+| `azur build main.azr --release` | Optimizes and removes contracts |
+| `azur run main.azr` | Compiles then runs, and returns the exit code of the program |
+| `azur check main.azr` | Checks without compiling |
+| `azur check main.azr --json` | Checks without compiling, errors as JSON |
+| `azur fmt main.azr` | Formats the file |
+| `azur --llvm main.azr` | Prints the generated LLVM code, before optimization |
+| `azur --tree main.azr` | Prints the tree of the program without checking types, to understand or debug |
 
-Chaque erreur a un code stable, une position et, si possible, une correction :
+Each error has a stable code, a position and, if possible, a fix:
 
 ```json
 {
   "code": "E0101",
-  "message": "variable inconnue : scroe",
+  "message": "unknown variable: 'scroe'",
   "file": "main.azr",
   "line": 4,
   "column": 3,
@@ -252,204 +252,204 @@ Chaque erreur a un code stable, une position et, si possible, une correction :
 }
 ```
 
-`azur check main.azr --json` écrit sur la sortie standard un tableau de ces erreurs, une par ligne, ou `[]` s’il n’y en a pas. `suggestion` est absente quand il n’y en a pas. Le code de sortie est `0` sans erreur, `1` sinon. Un fichier illisible donne une erreur à la ligne 0.
+`azur check main.azr --json` writes to standard output an array of these errors, one per line, or `[]` if there are none. `suggestion` is absent when there is none. The exit code is `0` without errors, `1` otherwise. An unreadable file gives an error at line 0.
 
-### Compilation rapide
+### Fast compilation
 
-`azur build` et `azur run` limitent les optimisations pour compiler vite. Les optimisations lourdes sont réservées à `--release`.
+`azur build` and `azur run` limit optimizations to compile quickly. Heavy optimizations are reserved for `--release`.
 
-### Guide pour les IA
+### Guide for AIs
 
-Un guide court résume la syntaxe, les types et les pièges pour quelqu’un qui connaît Lua. Il est fourni à l’IA à chaque session, et ses exemples sont compilés par les tests.
+A short guide summarizes the syntax, the types and the pitfalls for someone who knows Lua. It is given to the AI at each session, and its examples are compiled by the tests.
 
-## Étapes de réalisation
+## Implementation steps
 
-Chaque version doit compiler de vrais programmes avant de passer à la suivante.
+Each version must compile real programs before moving to the next.
 
-1. **v0** : `int`, `bool`, `local`, fonctions, `if`, `while`, `print` d’un entier. Test final : un Fibonacci récursif compilé en exécutable Linux.
-2. **v0.1** : `float`, `string`, `for`, erreurs en JSON.
-3. **v0.2** : structs, tableaux, méthodes, comptage de références, libs C, `T?`.
-4. **v0.3** : `error`, `pcall`, contrats, modules.
-5. **v0.4** : dictionnaires, `any`, `weak`, `azur fmt`.
-6. **v0.5** : projet en anglais, fonctions comme valeurs, fonctions anonymes avec capture, bibliothèque standard, `+= -= *= ..=`, textes avec valeurs `` `Bob has {hp} HP` ``.
-7. **v0.6** : packages : `azur init`, `add`, `remove`, `install`, `update`, fichier de projet et fichier de verrouillage.
-8. **v0.7** : pointeurs opaques et fonctions Azur passées au C, coroutines, `std/http` et `std/websocket`.
-9. **v0.8** : `make install`, README, extension VS Code, tests automatiques sur GitHub.
-10. **v1.0-rc1** : package Discord et bot de démonstration, second test avec une IA, relecture complète, liste de ce qui sera figé.
-11. **v1** : après l’essai réel de Robin.
-12. **Ensuite** : Windows, transpileur Luau pour Roblox, puis compilateur réécrit en Azur, capable de se compiler lui-même.
+1. **v0**: `int`, `bool`, `local`, functions, `if`, `while`, `print` of an integer. Final test: a recursive Fibonacci compiled to a Linux executable.
+2. **v0.1**: `float`, `string`, `for`, errors in JSON.
+3. **v0.2**: structs, arrays, methods, reference counting, C libs, `T?`.
+4. **v0.3**: `error`, `pcall`, contracts, modules.
+5. **v0.4**: dictionaries, `any`, `weak`, `azur fmt`.
+6. **v0.5**: project in English, functions as values, anonymous functions with capture, standard library, `+= -= *= ..=`, strings with values `` `Bob has {hp} HP` ``.
+7. **v0.6**: packages: `azur init`, `add`, `remove`, `install`, `update`, project file and lock file.
+8. **v0.7**: opaque pointers and Azur functions passed to C, coroutines, `std/http` and `std/websocket`.
+9. **v0.8**: `make install`, README, VS Code extension, automatic tests on GitHub.
+10. **v1.0-rc1**: Discord package and demo bot, second test with an AI, full review, list of what will be frozen.
+11. **v1**: after Robin's real-world trial.
+12. **Afterwards**: Windows, Luau transpiler for Roblox, then a compiler rewritten in Azur, able to compile itself.
 
-### Détails de la v0
+### Details of v0
 
-La v0.1 étend certaines de ces règles à `float` et `string` : voir la section suivante.
+v0.1 extends some of these rules to `float` and `string`: see the next section.
 
-- **Opérateurs** : `+ - * // %`, le moins unaire `-x`, `== ~= < <= > >=`, `and or not`.
-- **Priorités**, de la plus faible à la plus forte, comme en Lua : `or`, puis `and`, puis les comparaisons, puis `+ -`, puis `* // %`, puis `not` et le moins unaire. `not a == b` signifie donc `(not a) == b`.
-- **Associativité** : à priorité égale, on calcule de gauche à droite. `1 - 2 - 3` signifie `(1 - 2) - 3`.
-- **Variables** : `local` demande toujours une valeur. Le type est facultatif : `local x: int = 5`.
-- **`return`** : toujours en dernier dans son bloc, avec ou sans valeur.
-- **Instructions** : seul un appel de fonction peut servir d’instruction, pas une expression comme `x + 1`.
-- **Portée** : une variable est visible jusqu’à la fin de son bloc. La redéclarer dans le même bloc est une erreur, dans un bloc intérieur c’est permis. Les paramètres font partie du même bloc que le corps de la fonction.
-- **Types** : le type d’une variable ne change jamais. `+ - * // %` et `< <= > >=` demandent deux `int`. `==` et `~=` demandent deux valeurs du même type. Les conditions de `if` et `while` sont des `bool`.
-- **`not a == b` avec des `int`** : erreur qui propose `not (a == b)` ou `a ~= b`. Même chose avec les autres comparaisons.
-- **Fonctions** : on peut appeler une fonction avant sa définition. Deux fonctions ne peuvent pas avoir le même nom, et `print` ne peut pas être redéfinie. Une variable ou un paramètre ne peut pas porter le nom d’une fonction du fichier, ni `print`.
-- **`main`** : obligatoire, sans paramètre ni type de retour.
-- **Fonction sans type de retour** : elle ne renvoie rien. Utiliser son résultat est une erreur, `return` seul y est permis.
-- **Fonction avec un type de retour** : chaque chemin doit finir par un `return` avec une valeur. Un `while` ne compte jamais comme un chemin sûr, même `while true`.
-- **Résultat ignoré** : appeler une fonction sans utiliser sa valeur est permis.
-- **Plusieurs erreurs** : les erreurs de noms et de types sont signalées ensemble. Une expression fautive ne provoque pas d’autres erreurs plus loin. Un nom inconnu est accompagné du nom le plus proche, s’il y en a un.
-- **Profondeur** : au plus 1000 niveaux de parenthèses, de blocs, de `elseif` ou d’opérations enchaînées comme `1 + 1 + 1`. Au-delà, erreur de compilation.
-- **Division entière** : `//` arrondit vers le bas, comme en Lua. `-7 // 2` donne `-4`.
-- **Division par zéro** : avec `//` comme avec `%`, le programme s’arrête avec l’erreur E0202.
-- **Dépassement d’un `int`** : le programme s’arrête toujours avec l’erreur E0201. Cela concerne `+ - *`, le moins unaire, et le plus petit `int` divisé par `-1`. Le cas de `--release` sera décidé après la v0.
-- **Logique** : `and`, `or` et `not` n’acceptent que des `bool` et donnent un `bool`. `and` et `or` n’évaluent la partie droite que si nécessaire.
-- **Reste `%`** : il a le signe du diviseur, comme en Lua. `-7 % 2` donne `1`, `7 % -2` donne `-1`. On a toujours `a == a // b * b + a % b`, sauf si `a // b` dépasse : le plus petit `int` `% -1` donne `0`, sans erreur.
-- **Commentaires** : `--` jusqu’à la fin de la ligne. Il n’y a pas de commentaire sur plusieurs lignes.
-- **Noms** : lettres ASCII, chiffres et `_`, sans commencer par un chiffre.
-- **Entiers écrits dans le code** : en décimal, de `0` à `9223372036854775807`. Le signe moins est un opérateur à part.
-- **Mots-clés** : `and do else elseif end false function if local not or return then true while`.
-- **Erreurs à l’exécution** : même format que celles du compilateur, avec fichier, ligne et colonne. Ce que `print` a déjà affiché reste visible.
-- **Code de sortie** : `0` si `main` se termine, `1` après une erreur.
-- **Ordre d’évaluation** : de gauche à droite, pour les opérations comme pour les arguments.
-- **Optimisation** : `--release` en ajoute, depuis la v0.3.
-- **Récursion infinie** : le programme s’arrête avec l’erreur E0210, sans ligne ni colonne. Voir la v0.2.1.
-- **Messages d’erreur** : en français, au format `fichier:ligne:colonne: erreur CODE : message`. Les colonnes comptent les caractères à partir de 1.
+- **Operators**: `+ - * // %`, the unary minus `-x`, `== ~= < <= > >=`, `and or not`.
+- **Precedence**, from weakest to strongest, as in Lua: `or`, then `and`, then comparisons, then `+ -`, then `* // %`, then `not` and the unary minus. `not a == b` therefore means `(not a) == b`.
+- **Associativity**: at equal precedence, we compute from left to right. `1 - 2 - 3` means `(1 - 2) - 3`.
+- **Variables**: `local` always needs a value. The type is optional: `local x: int = 5`.
+- **`return`**: always last in its block, with or without a value.
+- **Statements**: only a function call can serve as a statement, not an expression like `x + 1`.
+- **Scope**: a variable is visible until the end of its block. Redeclaring it in the same block is an error, in an inner block it is allowed. The parameters belong to the same block as the body of the function.
+- **Types**: the type of a variable never changes. `+ - * // %` and `< <= > >=` need two `int`s. `==` and `~=` need two values of the same type. The conditions of `if` and `while` are `bool`s.
+- **`not a == b` with `int`s**: error that suggests `not (a == b)` or `a ~= b`. Same with the other comparisons.
+- **Functions**: a function can be called before its definition. Two functions cannot have the same name, and `print` cannot be redefined. A variable or a parameter cannot have the name of a function of the file, nor `print`.
+- **`main`**: mandatory, without parameter or return type.
+- **Function without a return type**: it returns nothing. Using its result is an error, a bare `return` is allowed there.
+- **Function with a return type**: every path must end with a `return` with a value. A `while` never counts as a safe path, even `while true`.
+- **Ignored result**: calling a function without using its value is allowed.
+- **Several errors**: name and type errors are reported together. A faulty expression does not cause other errors further on. An unknown name is accompanied by the closest name, if there is one.
+- **Depth**: at most 1000 levels of parentheses, blocks, `elseif`s or chained operations like `1 + 1 + 1`. Beyond that, compile error.
+- **Integer division**: `//` rounds down, as in Lua. `-7 // 2` gives `-4`.
+- **Division by zero**: with `//` as with `%`, the program stops with error E0202.
+- **Overflow of an `int`**: the program always stops with error E0201. This concerns `+ - *`, the unary minus, and the smallest `int` divided by `-1`. The case of `--release` will be decided after v0.
+- **Logic**: `and`, `or` and `not` only accept `bool`s and give a `bool`. `and` and `or` evaluate the right-hand part only if necessary.
+- **Remainder `%`**: it has the sign of the divisor, as in Lua. `-7 % 2` gives `1`, `7 % -2` gives `-1`. We always have `a == a // b * b + a % b`, except if `a // b` overflows: the smallest `int` `% -1` gives `0`, without error.
+- **Comments**: `--` until the end of the line. There is no multi-line comment.
+- **Names**: ASCII letters, digits and `_`, not starting with a digit.
+- **Integers written in the code**: in decimal, from `0` to `9223372036854775807`. The minus sign is a separate operator.
+- **Keywords**: `and do else elseif end false function if local not or return then true while`.
+- **Run-time errors**: same format as those of the compiler, with file, line and column. What `print` has already printed stays visible.
+- **Exit code**: `0` if `main` finishes, `1` after an error.
+- **Evaluation order**: from left to right, for operations as for arguments.
+- **Optimization**: `--release` adds some, since v0.3.
+- **Infinite recursion**: the program stops with error E0210, without line or column. See v0.2.1.
+- **Error messages**: in English, in the format `file:line:column: error CODE: message`. Columns count characters starting at 1.
 
-### Détails de la v0.1
+### Details of v0.1
 
-- **`for`** : `for i = début, fin do` ou `for i = début, fin, pas do`, avec des `int` seulement. La borne de fin est incluse. Les bornes et le pas sont calculés une seule fois, avant la boucle.
-- **Pas** : `1` s’il n’est pas écrit. Un pas de `0` arrête le programme avec l’erreur E0204.
-- **Limites** : aucune boucle ne dépasse, même jusqu’au plus grand ou au plus petit `int`.
-- **Compteur** : il n’existe que dans la boucle et ne peut pas être modifié.
-- **`break`** : quitte la boucle `for` ou `while` la plus proche. Toujours en dernier dans son bloc, et interdit hors d’une boucle.
-- **Mots-clés ajoutés** : `for` et `break`.
-- **`float`** : 64 bits, écrit `3.14`, `1e9` ou `1.5e-3`. Il faut un chiffre de chaque côté du point : ni `1.` ni `.5`. Un nombre trop grand est une erreur de compilation.
-- **Opérations** : `+ - * /`, le moins unaire et les comparaisons acceptent deux `int` ou deux `float`, jamais un mélange. `//` et `%` restent réservés aux `int`.
-- **`/`** : donne toujours un `float`, même avec deux `int` : `6 / 2` donne `3.0`. Diviser par zéro donne `inf`, `-inf` ou `nan`, sans erreur, comme en Lua.
-- **Conversions** : `float(n)` prend un `int`. `int(x)` prend un `float` et coupe vers zéro : `int(-3.9)` donne `-3`. S’il ne tient pas dans un `int`, le programme s’arrête avec l’erreur E0205.
-- **NaN** : toute comparaison avec NaN est fausse, sauf `~=`. `not (a < b)` n’équivaut donc pas à `a >= b` pour des `float`.
-- **`print`** : un seul argument, `int`, `float`, `bool` ou `string`. Un `float` est affiché avec assez de chiffres pour être relu sans perte, et toujours avec un point ou un exposant : `3.0`, `1e+20`.
-- **`string`** : texte UTF-8 non modifiable, entre guillemets doubles, sur une seule ligne. Échappements : `\n`, `\t`, `\"` et `\\`. L’octet nul est interdit.
-- **Opérations sur les textes** : `..` colle deux `string`, `#s` donne le nombre d’octets (et non de lettres : `#"é"` vaut `2`), `==` et `~=` comparent le contenu. `<` et les autres comparaisons sont refusées.
-- **`string(x)`** : convertit un `int`, un `float` ou un `bool`, avec le même texte que `print`.
-- **Priorité de `..`** : entre les comparaisons et `+ -`, comme en Lua. **Priorité de `#`** : celle de `not`.
-- **Mémoire** : un `string` créé à l’exécution est libéré dès que plus rien ne le désigne. Ceux écrits dans le code ne sont jamais comptés.
-- **Noms réservés** : `print`, `int`, `float` et `string` ne peuvent nommer ni fonction ni variable.
+- **`for`**: `for i = start, end do` or `for i = start, end, step do`, with `int`s only. The end bound is included. The bounds and the step are computed only once, before the loop.
+- **Step**: `1` if not written. A step of `0` stops the program with error E0204.
+- **Limits**: no loop overflows, even up to the largest or the smallest `int`.
+- **Counter**: it exists only in the loop and cannot be modified.
+- **`break`**: leaves the nearest `for` or `while` loop. Always last in its block, and forbidden outside a loop.
+- **Keywords added**: `for` and `break`.
+- **`float`**: 64 bits, written `3.14`, `1e9` or `1.5e-3`. A digit is needed on each side of the point: neither `1.` nor `.5`. A number that is too large is a compile error.
+- **Operations**: `+ - * /`, the unary minus and the comparisons accept two `int`s or two `float`s, never a mix. `//` and `%` remain reserved for `int`s.
+- **`/`**: always gives a `float`, even with two `int`s: `6 / 2` gives `3.0`. Dividing by zero gives `inf`, `-inf` or `nan`, without error, as in Lua.
+- **Conversions**: `float(n)` takes an `int`. `int(x)` takes a `float` and cuts toward zero: `int(-3.9)` gives `-3`. If it does not fit in an `int`, the program stops with error E0205.
+- **NaN**: any comparison with NaN is false, except `~=`. `not (a < b)` is therefore not equivalent to `a >= b` for `float`s.
+- **`print`**: a single argument, `int`, `float`, `bool` or `string`. A `float` is printed with enough digits to be read back without loss, and always with a point or an exponent: `3.0`, `1e+20`.
+- **`string`**: immutable UTF-8 text, between double quotes, on a single line. Escapes: `\n`, `\t`, `\"` and `\\`. The null byte is forbidden.
+- **Operations on strings**: `..` joins two `string`s, `#s` gives the number of bytes (and not of letters: `#"é"` is `2`), `==` and `~=` compare the content. `<` and the other comparisons are refused.
+- **`string(x)`**: converts an `int`, a `float` or a `bool`, with the same text as `print`.
+- **Precedence of `..`**: between the comparisons and `+ -`, as in Lua. **Precedence of `#`**: that of `not`.
+- **Memory**: a `string` created at run time is freed as soon as nothing refers to it any more. Those written in the code are never counted.
+- **Reserved names**: `print`, `int`, `float` and `string` can name neither a function nor a variable.
 
-### Détails de la v0.2
+### Details of v0.2
 
-- **Déclarer un type** : `type Point = { x: int, y: int }`, seulement au niveau du fichier, avant ou après son utilisation. Un type contient au moins un champ, et peut se contenir lui-même. Une virgule finale est permise.
-- **Créer une struct** : `{ x = 1, y = 2 }`. Le type vient de l’endroit où va la table : variable avec un type écrit, champ, argument ou valeur renvoyée. `local p = { x = 1, y = 2 }` est donc une erreur. Tous les champs sont obligatoires, dans n’importe quel ordre, sauf ceux de type `T?` qui valent alors `nil`.
-- **Champs** : `p.x` lit, `p.x = 3` écrit. Le nom d’un champ peut être celui d’une fonction ou d’un type.
-- **Référence** : `local q = p` désigne la même table. `==` et `~=` disent si c’est la même table, pas si le contenu est égal.
-- **`print`** : refuse une table et un `T?`.
-- **Tableaux** : `{int}` est un tableau d’`int`. `{ 1, 2, 3 }` se comprend seul d’après sa première valeur, `{}` demande un type : `local t: {int} = {}`. `#t` donne sa longueur.
-- **Indices** : de `1` à `#t`. Lire ailleurs arrête le programme avec l’erreur E0207.
-- **Ajouter et retirer** : `t[#t + 1] = v` ajoute une case à la fin. `t[#t] = nil` retire la dernière. Un tableau n’a donc jamais de trou : écrire plus loin donne E0207, retirer une autre case donne E0208.
-- **Pas de `{T?}`** : un tableau ne contient jamais `nil`.
-- **Méthodes** : `function Joueur.soigner(self: Joueur, soin: int)` ajoute une méthode à un type : struct, tableau ou type de base. Le premier paramètre est toujours `self`, du type écrit avant le point.
-- **Appeler une méthode** : `bob:soigner(20)`, et seulement ainsi. `Joueur.soigner(bob, 20)` n’existe pas. Un nombre, un texte ou une table écrits directement demandent des parenthèses : `({ 1, 2 }):somme()`.
-- **Noms de méthodes** : deux types peuvent avoir chacun leur `somme`. Une méthode ne peut pas porter le nom d’un champ de sa struct.
-- **`extern`** : `extern "m" function sqrt(x: float): float`, au niveau du fichier. Le nom entre guillemets est celui donné au linker : `"m"` pour `libm`. Pour une bibliothèque hors des dossiers du système, il faut la variable d’environnement `LIBRARY_PATH`.
-- **Types possibles avec `extern`** : `c_int`, `c_string`, `int` (64 bits), `float` (`double`) et `bool`. `c_int` et `c_string` ne s’utilisent nulle part ailleurs.
-- **Conversions avec le C** : on donne un `int` pour un `c_int`, et le programme s’arrête avec l’erreur E0209 s’il ne tient pas dans 32 bits. On donne un `string` pour un `c_string`. Un `c_string` renvoyé devient un `string?`, car le C peut renvoyer `NULL`. Il est copié, et l’original n’est jamais libéré.
-- **Noms interdits avec `extern`** : `main`, et ceux qui commencent par `azur_`.
-- **Pas encore possible avec `extern`** : les fonctions à nombre d’arguments variable comme `printf`, les pointeurs et les structs du C.
-- **Mots-clés ajoutés** : `type`, `nil` et `extern`.
-- **`T?`** : un `T` ou `nil` se range directement dans un `T?`. L’inverse demande un test. `T??` est refusé, et `local x = nil` aussi, car le type est inconnu.
-- **Tester `nil`** : `==` et `~=` comparent un `T?` seulement à `nil`. Le compilateur suit ensuite la variable : dans `if x ~= nil then`, après `if x == nil then return end`, à droite de `x ~= nil and`, après `while x == nil do … end`, ou après `x = 5`. Remettre une valeur `T?` dans `x` annule ce qu’on savait. Une boucle qui modifie `x`, même avec un `T`, l’oublie aussi dès son début : utilise alors une variable de type `T`.
-- **Champ `T?`** : le test ne compte que pour une variable. Il faut donc écrire `local cible = p.cible`, puis tester `cible`.
+- **Declaring a type**: `type Point = { x: int, y: int }`, only at file level, before or after its use. A type contains at least one field, and can contain itself. A trailing comma is allowed.
+- **Creating a struct**: `{ x = 1, y = 2 }`. The type comes from where the table goes: variable with a written type, field, argument or returned value. `local p = { x = 1, y = 2 }` is therefore an error. All fields are mandatory, in any order, except those of type `T?` which are then `nil`.
+- **Fields**: `p.x` reads, `p.x = 3` writes. The name of a field can be that of a function or of a type.
+- **Reference**: `local q = p` refers to the same table. `==` and `~=` tell whether it is the same table, not whether the content is equal.
+- **`print`**: refuses a table and a `T?`.
+- **Arrays**: `{int}` is an array of `int`s. `{ 1, 2, 3 }` is understood alone from its first value, `{}` needs a type: `local t: {int} = {}`. `#t` gives its length.
+- **Indices**: from `1` to `#t`. Reading elsewhere stops the program with error E0207.
+- **Adding and removing**: `t[#t + 1] = v` adds an element at the end. `t[#t] = nil` removes the last one. An array therefore never has a hole: writing further gives E0207, removing another element gives E0208.
+- **No `{T?}`**: an array never contains `nil`.
+- **Methods**: `function Player.heal(self: Player, amount: int)` adds a method to a type: struct, array or basic type. The first parameter is always `self`, of the type written before the point.
+- **Calling a method**: `bob:heal(20)`, and only this way. `Player.heal(bob, 20)` does not exist. A number, a string or a table written directly need parentheses: `({ 1, 2 }):sum()`.
+- **Method names**: two types can each have their own `sum`. A method cannot have the name of a field of its struct.
+- **`extern`**: `extern "m" function sqrt(x: float): float`, at file level. The name between quotes is the one given to the linker: `"m"` for `libm`. For a library outside the system folders, the environment variable `LIBRARY_PATH` is needed.
+- **Possible types with `extern`**: `c_int`, `c_string`, `int` (64 bits), `float` (`double`) and `bool`. `c_int` and `c_string` are not used anywhere else.
+- **Conversions with C**: we give an `int` for a `c_int`, and the program stops with error E0209 if it does not fit in 32 bits. We give a `string` for a `c_string`. A returned `c_string` becomes a `string?`, because C can return `NULL`. It is copied, and the original is never freed.
+- **Names forbidden with `extern`**: `main`, and those that start with `azur_`.
+- **Not yet possible with `extern`**: functions with a variable number of arguments like `printf`, pointers and C structs.
+- **Keywords added**: `type`, `nil` and `extern`.
+- **`T?`**: a `T` or `nil` is stored directly in a `T?`. The reverse needs a test. `T??` is refused, and so is `local x = nil`, because the type is unknown.
+- **Testing `nil`**: `==` and `~=` compare a `T?` only to `nil`. The compiler then follows the variable: in `if x ~= nil then`, after `if x == nil then return end`, to the right of `x ~= nil and`, after `while x == nil do … end`, or after `x = 5`. Putting a `T?` value back into `x` cancels what was known. A loop that modifies `x`, even with a `T`, also forgets it from its start: use a variable of type `T` then.
+- **`T?` field**: the test only counts for a variable. You must therefore write `local target = p.target`, then test `target`.
 
-### Détails de la v0.2.1
+### Details of v0.2.1
 
-- **`local` en haut d’un fichier** : visible dans tout le fichier, même avant sa ligne. Les valeurs sont calculées dans l’ordre, avant `main` : l’une ne peut donc pas utiliser un `local` de fichier placé plus bas. Leur calcul ne peut pas appeler une fonction du même fichier, qui pourrait lire un `local` encore sans valeur.
-- **`T?` en haut d’un fichier** : tester `nil` ne compte pas, comme pour un champ. Il faut d’abord copier la valeur dans une variable.
-- **Arguments facultatifs** : les derniers paramètres de type `T?` peuvent manquer dans un appel, et valent alors `nil`.
-- **`s:sub(i, j)`** : octets `i` à `j`, comme en Lua. `j` vaut `-1` s’il manque. Un nombre négatif compte depuis la fin.
-- **`s:find(texte, début)`** : position en octets de `texte`, ou `nil`. Renvoie un `int?`. `début` vaut `1` s’il manque. Les motifs de Lua n’existent pas : `"."` cherche un point.
-- **`s:split(séparateur)`** : renvoie un `{string}`. `(","):split(",")` donne deux textes vides. Un séparateur vide coupe entre tous les octets.
-- **`textes:join(séparateur)`** : l’inverse de `split`, sur un `{string}`.
-- **`s:byte(i)`** : valeur de l’octet, de `0` à `255`, ou `nil`.
-- **`s:to_int()` et `s:to_float()`** : renvoient `int?` et `float?`, ou `nil` si le texte n’est pas un nombre qui tient dans ce type. Les espaces autour sont permis. `"3.0"` n’est pas un `int`.
-- **`read_line()`** : ligne suivante de l’entrée, sans son retour à la ligne, ou `nil` à la fin.
-- **`program_args()`** : `{string}` qui contient les arguments, sans le nom du programme. `azur run main.azr a b` les transmet.
-- **Récursion infinie** : le programme s’arrête avec l’erreur E0210. Tous les `print` déjà faits sont affichés. Une fonction qui finit par `return f(n)` compte comme une autre : elle ne devient jamais une boucle, et peut donc remplir la pile. Avec `ulimit -s unlimited`, cette erreur n’existe pas.
-- **Noms réservés ajoutés** : `read_line` et `program_args`. Les méthodes ci-dessus ne peuvent pas être redéfinies sur le même type, mais leurs noms restent libres ailleurs.
+- **`local` at the top of a file**: visible in the whole file, even before its line. The values are computed in order, before `main`: one therefore cannot use a file `local` placed further down. Their computation cannot call a function of the same file, which could read a `local` that still has no value.
+- **`T?` at the top of a file**: testing `nil` does not count, as for a field. The value must first be copied into a variable.
+- **Optional arguments**: the last parameters of type `T?` can be missing from a call, and are then `nil`.
+- **`s:sub(i, j)`**: bytes `i` to `j`, as in Lua. `j` is `-1` if missing. A negative number counts from the end.
+- **`s:find(text, start)`**: position in bytes of `text`, or `nil`. Returns an `int?`. `start` is `1` if missing. Lua patterns do not exist: `"."` looks for a point.
+- **`s:split(separator)`**: returns a `{string}`. `(","):split(",")` gives two empty strings. An empty separator cuts between all the bytes.
+- **`texts:join(separator)`**: the inverse of `split`, on a `{string}`.
+- **`s:byte(i)`**: value of the byte, from `0` to `255`, or `nil`.
+- **`s:to_int()` and `s:to_float()`**: return `int?` and `float?`, or `nil` if the string is not a number that fits in that type. Surrounding spaces are allowed. `"3.0"` is not an `int`.
+- **`read_line()`**: next line of the input, without its line break, or `nil` at the end.
+- **`program_args()`**: `{string}` that contains the arguments, without the program name. `azur run main.azr a b` passes them.
+- **Infinite recursion**: the program stops with error E0210. All the `print`s already done are shown. A function that ends with `return f(n)` counts like any other: it never becomes a loop, and can therefore fill the stack. With `ulimit -s unlimited`, this error does not exist.
+- **Reserved names added**: `read_line` and `program_args`. The methods above cannot be redefined on the same type, but their names remain free elsewhere.
 
-### Détails de la v0.3
+### Details of v0.3
 
-- **`error(message)`** : prend un `string`. Compte comme une sortie de la fonction, au même titre qu’un `return`.
-- **Erreur non rattrapée** : le programme s’arrête avec le code E0211, le message et la position de `error`.
-- **`pcall`** : `local ok, résultat, message = pcall(f, a, b)`, et seulement sous cette forme. `f` est le nom d’une fonction écrite en Azur. Les derniers noms peuvent manquer, et `pcall(f, a)` seul est permis.
-- **Fonction sans résultat** : `local ok, message = pcall(f, a)`.
-- **`ok` et `nil`** : quand `ok` est vrai, `résultat` n’est plus un `T?` mais un `T`. Quand il est faux, `message` est un `string`. Cela cesse si l’une de ces variables est modifiée.
-- **Ce que `pcall` rattrape** : `error`, un contrat non respecté, et les erreurs E0201, E0202, E0204, E0205, E0207, E0208 et E0209. Le message ne contient ni code ni position.
-- **Ce qu’il ne rattrape pas** : une récursion infinie, la mémoire épuisée, une sortie impossible à écrire, et une erreur dans le calcul des arguments, qui a lieu avant l’appel.
-- **Mémoire** : une erreur rend tous les objets des fonctions qu’elle traverse. Les tables déjà modifiées le restent.
-- **Contrats** : autant de `requires` et de `ensures` que voulu, juste après la signature. Chaque condition est un `bool`, et ne voit que les paramètres et les `local` de fichier.
-- **`ensures`** : voit aussi `result`, si la fonction renvoie quelque chose. Un paramètre modifié y a sa dernière valeur. Un paramètre ne peut pas s’appeler `result` dans une fonction qui a un `ensures`.
-- **Contrat non respecté** : erreur E0212, à la position de la condition, avec son texte : `contrat non respecté : requires montant > 0`.
-- **Contrats et `nil`** : `requires x ~= nil` ne transforme pas `x` en `T`, car `--release` retire ce contrôle.
-- **`--release`** : seulement avec `azur build`, en dernier. Retire les contrats et optimise davantage. Tous les autres contrôles restent, dont le dépassement. Une condition ne doit donc rien modifier.
-- **Import** : `import "dossier/joueur" as joueur`. Le chemin part du dossier du fichier qui l’écrit, sans `.azr`. Le même fichier importé à plusieurs endroits n’est chargé qu’une fois.
-- **Utiliser un module** : `joueur.creer("Bob")`, `joueur.Joueur` pour un type, et `pcall(joueur.creer, "Bob")`. Aucune variable, aucune fonction ne peut porter le nom d’un module importé dans ce fichier.
-- **`export`** : devant `function`, `type` et `extern`. Un `local` de fichier reste privé : une fonction exportée peut le lire ou le modifier.
-- **Méthodes exportées** : une méthode écrite dans le même fichier que son type marche partout où ce type arrive. Une méthode ajoutée à un autre type, comme `string` ou `{Joueur}`, demande d’importer son fichier. Deux modules importés ne peuvent pas ajouter la même.
-- **Type privé** : une fonction exportée peut recevoir ou renvoyer un type non exporté. L’autre fichier se sert alors de ses valeurs, mais ne peut pas écrire son nom.
-- **Types de même nom** : deux fichiers peuvent chacun avoir un type `Point`. Ce sont deux types différents, même avec les mêmes champs.
-- **Ordre** : les `local` d’un module importé sont calculés avant ceux du fichier qui l’importe.
-- **`main`** : seule celle du fichier donné à `azur` est lancée. `azur check` accepte un fichier sans `main` s’il a un `export`.
-- **Mots-clés ajoutés** : `pcall`, `requires`, `ensures`, `import`, `export` et `as`. **Nom réservé ajouté** : `error`.
+- **`error(message)`**: takes a `string`. Counts as an exit from the function, just like a `return`.
+- **Uncaught error**: the program stops with code E0211, the message and the position of `error`.
+- **`pcall`**: `local ok, result, message = pcall(f, a, b)`, and only in this form. `f` is the name of a function written in Azur. The last names can be missing, and `pcall(f, a)` alone is allowed.
+- **Function without a result**: `local ok, message = pcall(f, a)`.
+- **`ok` and `nil`**: when `ok` is true, `result` is no longer a `T?` but a `T`. When it is false, `message` is a `string`. This stops if one of these variables is modified.
+- **What `pcall` catches**: `error`, a contract not respected, and errors E0201, E0202, E0204, E0205, E0207, E0208 and E0209. The message contains neither code nor position.
+- **What it does not catch**: an infinite recursion, exhausted memory, an output that cannot be written, and an error in the computation of the arguments, which happens before the call.
+- **Memory**: an error releases all the objects of the functions it passes through. Tables already modified stay modified.
+- **Contracts**: as many `requires` and `ensures` as wanted, right after the signature. Each condition is a `bool`, and only sees the parameters and the file `local`s.
+- **`ensures`**: also sees `result`, if the function returns something. A modified parameter has its last value there. A parameter cannot be named `result` in a function that has an `ensures`.
+- **Contract not respected**: error E0212, at the position of the condition, with its text: `contract broken: requires amount > 0`.
+- **Contracts and `nil`**: `requires x ~= nil` does not turn `x` into a `T`, because `--release` removes this check.
+- **`--release`**: only with `azur build`, last. Removes contracts and optimizes more. All the other checks remain, including overflow. A condition must therefore modify nothing.
+- **Import**: `import "folder/player" as player`. The path starts from the folder of the file that writes it, without `.azr`. The same file imported in several places is loaded only once.
+- **Using a module**: `player.create("Bob")`, `player.Player` for a type, and `pcall(player.create, "Bob")`. No variable and no function can have the name of a module imported in that file.
+- **`export`**: before `function`, `type` and `extern`. A file `local` stays private: an exported function can read or modify it.
+- **Exported methods**: a method written in the same file as its type works everywhere that type arrives. A method added to another type, like `string` or `{Player}`, needs its file to be imported. Two imported modules cannot add the same one.
+- **Private type**: an exported function can receive or return a type that is not exported. The other file then uses its values, but cannot write its name.
+- **Types with the same name**: two files can each have a type `Point`. They are two different types, even with the same fields.
+- **Order**: the `local`s of an imported module are computed before those of the file that imports it.
+- **`main`**: only the one in the file given to `azur` is run. `azur check` accepts a file without `main` if it has an `export`.
+- **Keywords added**: `pcall`, `requires`, `ensures`, `import`, `export` and `as`. **Reserved name added**: `error`.
 
-### Détails de la v0.4
+### Details of v0.4
 
-- **Dictionnaires** : `{[string]: int}`. Une clé est un `string` ou un `int`. Une valeur ne peut pas être un `T?`.
-- **Créer** : `local d: {[string]: int} = {}` ou `{ bob = 3, ["Léa B"] = 5 }`. Comme en Lua, `bob = 3` a pour clé le texte `"bob"`. Le type doit être écrit, ou venir de l’endroit où va la table.
-- **Lire** : `d[k]` est un `T?`, `nil` si la clé est absente. Pour s’en servir, copie-le dans une variable et teste-la.
-- **Modifier** : `d[k] = v` ajoute ou remplace. `d[k] = nil` retire, et ne fait rien si la clé est absente.
-- **`#d`** : nombre de clés. En Lua, `#` ne sait pas le faire.
-- **Parcourir** : `for clé, valeur in pairs(d) do`, dans l’ordre d’ajout, et `for i, valeur in ipairs(t) do` pour un tableau. La deuxième variable est facultative. `ipairs` relit la longueur à chaque tour : ajouter une case à chaque tour ne finit jamais. Retirer une clé puis la remettre pendant `pairs` est un ajout, donc une erreur. `pairs` et `ipairs` n’existent que dans un `for`.
-- **Modifier pendant `pairs`** : remplacer une valeur et retirer une clé sont permis. Ajouter une clé provoque l’erreur E0213.
-- **`weak`** : devant un champ de type `T?`, où `T` est une struct : `weak parent: Noeud?`. Le champ ne garde pas la struct en vie, et vaut `nil` dès qu’elle est libérée. Il se lit et se modifie comme un autre champ.
-- **Limite de `weak`** : ni variable, ni case de tableau, ni valeur de dictionnaire. Une table rangée seulement dans un champ `weak` est libérée aussitôt. Une table `any` qui se contient elle-même n’est donc jamais libérée.
-- **`any`** : contient un `int`, un `float`, un `bool`, un `string`, `nil`, ou une table écrite là où un `any` est attendu : `local j: any = { nom = "Bob", tags = { "a", "b" } }`. Ni struct, ni tableau, ni dictionnaire typé. `any?` est refusé, car un `any` peut déjà valoir `nil`.
-- **Sortir une valeur d’un `any`** : il suffit de la mettre là où un type est attendu, comme `local n: int = x`, un argument ou `if x then`. Le contrôle a lieu à l’exécution : un autre type provoque l’erreur E0214. Pour un `T?`, `nil` est accepté. `int` et `float` restent différents.
-- **Opérateurs** : l’autre côté donne le type, donc `x + 1` attend un `int`. Entre deux `any`, `+ - * /` et les comparaisons d’ordre sont refusés à la compilation. `==` compare un `any` à tout ce qu’il peut contenir, et `1 == 1.0` est vrai comme en Lua.
-- **`type(x)`** : donne `"int"`, `"float"`, `"bool"`, `"string"`, `"table"` ou `"nil"`.
-- **Table `any`** : ses clés sont des `string` ou des `int`, mélangés. `x.nom` et `x["nom"]` sont la même chose, `nil` si la clé est absente. Donner `nil` à une clé la retire. `#x` compte les clés. `pairs(x)` donne tout, `ipairs(x)` va de 1 à la première clé absente.
-- **`print` et `string`** : acceptent un `any`. Une table donne le texte `table`.
-- **`{any}` et `{[string]: any}`** : permis. Dans un dictionnaire, une valeur `nil` retire la clé.
-- **`azur fmt`** : remplace le fichier. Il corrige le retrait (2 espaces par bloc), les espaces entre les mots, et garde au plus une ligne vide de suite. Il garde les commentaires et les retours à la ligne de l’auteur : il ne coupe ni ne joint aucune ligne. Les fins de ligne Windows deviennent celles de Linux. Un fichier mal écrit n’est pas modifié. Les imports ne sont pas lus.
-- **Mots-clés ajoutés** : `in` et `weak`.
+- **Dictionaries**: `{[string]: int}`. A key is a `string` or an `int`. A value cannot be a `T?`.
+- **Creating**: `local d: {[string]: int} = {}` or `{ bob = 3, ["Léa B"] = 5 }`. As in Lua, `bob = 3` has the string `"bob"` as key. The type must be written, or come from where the table goes.
+- **Reading**: `d[k]` is a `T?`, `nil` if the key is absent. To use it, copy it into a variable and test that.
+- **Modifying**: `d[k] = v` adds or replaces. `d[k] = nil` removes, and does nothing if the key is absent.
+- **`#d`**: number of keys. In Lua, `#` cannot do this.
+- **Iterating**: `for key, value in pairs(d) do`, in insertion order, and `for i, value in ipairs(t) do` for an array. The second variable is optional. `ipairs` rereads the length at each turn: adding an element at each turn never ends. Removing a key then putting it back during `pairs` is an addition, hence an error. `pairs` and `ipairs` exist only in a `for`.
+- **Modifying during `pairs`**: replacing a value and removing a key are allowed. Adding a key raises error E0213.
+- **`weak`**: before a field of type `T?`, where `T` is a struct: `weak parent: Node?`. The field does not keep the struct alive, and is `nil` as soon as it is freed. It is read and modified like any other field.
+- **Limit of `weak`**: neither variable, nor array element, nor dictionary value. A table stored only in a `weak` field is freed immediately. An `any` table that contains itself is therefore never freed.
+- **`any`**: contains an `int`, a `float`, a `bool`, a `string`, `nil`, or a table written where an `any` is expected: `local j: any = { name = "Bob", tags = { "a", "b" } }`. No struct, no typed array, no typed dictionary. `any?` is refused, because an `any` can already be `nil`.
+- **Taking a value out of an `any`**: just put it where a type is expected, like `local n: int = x`, an argument or `if x then`. The check happens at run time: another type raises error E0214. For a `T?`, `nil` is accepted. `int` and `float` remain different.
+- **Operators**: the other side gives the type, so `x + 1` expects an `int`. Between two `any`s, `+ - * /` and the order comparisons are refused at compile time. `==` compares an `any` to anything it can contain, and `1 == 1.0` is true as in Lua.
+- **`type(x)`**: gives `"int"`, `"float"`, `"bool"`, `"string"`, `"table"` or `"nil"`.
+- **`any` table**: its keys are `string`s or `int`s, mixed. `x.name` and `x["name"]` are the same thing, `nil` if the key is absent. Giving `nil` to a key removes it. `#x` counts the keys. `pairs(x)` gives everything, `ipairs(x)` goes from 1 to the first absent key.
+- **`print` and `string`**: accept an `any`. A table gives the text `table`.
+- **`{any}` and `{[string]: any}`**: allowed. In a dictionary, a `nil` value removes the key.
+- **`azur fmt`**: replaces the file. It fixes the indentation (2 spaces per block), the spaces between words, and keeps at most one empty line in a row. It keeps the author's comments and line breaks: it neither cuts nor joins any line. Windows line endings become Linux ones. A badly written file is not modified. Imports are not read.
+- **Keywords added**: `in` and `weak`.
 
-### Test comparatif à la v0.2
+### Comparative test at v0.2
 
-Cinq petits programmes sont écrits en Azur, Python, JavaScript et Rust. Trois mesures décident de la suite : la vitesse, la longueur du code et le nombre d’essais de l’IA avant un programme correct. Si Azur ne gagne sur aucune, le projet s’arrête ou change d’objectif.
+Five small programs are written in Azur, Python, JavaScript and Rust. Three measurements decide what comes next: speed, code length and the number of attempts by the AI before a correct program. If Azur wins on none, the project stops or changes its goal.
 
-### Démo de la v1 : un bot Discord
+### Demo of v1: a Discord bot
 
-Le même bot est écrit en Azur, JavaScript et Python, avec les mêmes commandes. La démo compare la RAM au repos, la RAM sous charge, le temps de calcul par commande et la taille à déployer.
+The same bot is written in Azur, JavaScript and Python, with the same commands. The demo compares idle RAM, RAM under load, computation time per command and size to deploy.
 
-Le temps de réponse vu par l’utilisateur sera proche dans les trois langages, car le réseau domine. L’avantage attendu d’Azur est la RAM et le déploiement en un seul binaire.
+The response time seen by the user will be close in the three languages, because the network dominates. The expected advantage of Azur is RAM and deployment as a single binary.
 
-La connexion à Discord passe par une bibliothèque C : libcurl ou Concord. Un premier bot limité à `/ping` sert d’essai dès la v0.4.
+The connection to Discord goes through a C library: libcurl or Concord. A first bot limited to `/ping` serves as a trial from v0.4.
 
-## Règles d’évolution
+## Evolution rules
 
-- Avant la v1, tout peut changer, même si du code existant casse.
-- Après la v1, un changement qui casse du code demande une nouvelle version majeure. `azur fmt` convertit l’ancien code quand c’est possible.
-- Chaque changement met à jour ensemble le compilateur, un test et le guide pour les IA.
-- Un ajout s’écrit en Azur si possible, sinon dans le runtime, et en dernier recours dans la syntaxe.
+- Before v1, everything can change, even if existing code breaks.
+- After v1, a change that breaks code requires a new major version. `azur fmt` converts the old code when possible.
+- Each change updates together the compiler, a test and the guide for AIs.
+- An addition is written in Azur if possible, otherwise in the runtime, and as a last resort in the syntax.
 
-## Questions ouvertes
+## Open questions
 
-La spécification suppose une réponse à chacun de ces points. Ils restent à confirmer.
+The specification assumes an answer to each of these points. They remain to be confirmed.
 
-- [x] Mémoire : comptage de références avec `weak`, dans la v0.4.
-- [x] Dépassement d’un `int` : arrêt avec une erreur.
-- [ ] Dépassement d’un `int` en `--release`. Proposition : `--release` garde ces vérifications, et une option séparée `--unchecked` les retire. Voir les mesures dans `docs/benchmarks.md`.
-- [ ] Entiers sur Roblox : un nombre Luau n’est exact que jusqu’à 2^53. Limiter `int` à cette plage dans le transpileur ?
-- [ ] Conversions entre `int` et `float` : toujours explicites ?
-- [ ] Méthodes : `function Joueur.soigner(self: Joueur, …)` comme seule écriture ?
-- [x] Modules : `export` et `import … as …`, dans la v0.3.
-- [x] Messages du compilateur : en français.
+- [x] Memory: reference counting with `weak`, in v0.4.
+- [x] Overflow of an `int`: stop with an error.
+- [ ] Overflow of an `int` in `--release`. Proposal: `--release` keeps these checks, and a separate option `--unchecked` removes them. See the measurements in `docs/benchmarks.md`.
+- [ ] Integers on Roblox: a Luau number is exact only up to 2^53. Limit `int` to this range in the transpiler?
+- [ ] Conversions between `int` and `float`: always explicit?
+- [ ] Methods: `function Player.heal(self: Player, …)` as the only writing?
+- [x] Modules: `export` and `import … as …`, in v0.3.
+- [x] Compiler messages: in English.

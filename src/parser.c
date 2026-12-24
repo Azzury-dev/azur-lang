@@ -1,13 +1,13 @@
-// Rôle : deuxième étape, construire l'arbre du programme.
-// Reçoit : le contenu d'un fichier .azr, qu'il fait découper par le lexer.
-// Produit : un Module rempli, ou des erreurs dans diagnostics.
+// Role: second step, build the program's tree.
+// Receives: the content of an .azr file, which it has the lexer split.
+// Produces: a filled Module, or errors in diagnostics.
 //
-// Il y a une fonction par règle de grammaire. Chacune regarde le jeton
-// courant, consomme les siens et renvoie un nœud.
+// There is one function per grammar rule. Each looks at the current
+// token, consumes its own and returns a node.
 //
-// À la première erreur de syntaxe, le jeton courant devient la fin du fichier.
-// Toutes les fonctions en cours se terminent alors d'elles-mêmes, sans avoir
-// à tester un échec après chaque appel. L'arbre incomplet est jeté à la fin.
+// At the first syntax error, the current token becomes the end of the file.
+// All the functions in progress then finish by themselves, without having
+// to test for a failure after each call. The incomplete tree is thrown away at the end.
 
 #include "parser.h"
 
@@ -16,16 +16,16 @@
 typedef struct {
     Diagnostics *diagnostics;
     Lexer lexer;
-    Token previous; // Dernier jeton consommé.
-    Token current;  // Prochain jeton à consommer.
-    int depth; // Nombre de blocs et d'expressions en cours de lecture.
-    TypeList *types; // Reçoit tous les types créés.
-    Module *module;  // Fichier en cours de lecture.
+    Token previous; // Last token consumed.
+    Token current;  // Next token to consume.
+    int depth; // Number of blocks and expressions being read.
+    TypeList *types; // Receives all the types created.
+    Module *module;  // File being read.
 } Parser;
 
-// --- Jetons ---
+// --- Tokens ---
 
-// Prochain jeton valide. Les erreurs du lexer sont signalées puis sautées.
+// Next valid token. The lexer's errors are reported then skipped.
 static Token next_valid_token(Parser *parser) {
     Token token = lexer_next(&parser->lexer);
 
@@ -46,7 +46,7 @@ static bool check(const Parser *parser, TokenKind kind) {
     return parser->current.kind == kind;
 }
 
-// Consomme le jeton courant seulement s'il est du genre voulu.
+// Consumes the current token only if it is of the wanted kind.
 static bool match(Parser *parser, TokenKind kind) {
     if (!check(parser, kind)) {
         return false;
@@ -55,11 +55,11 @@ static bool match(Parser *parser, TokenKind kind) {
     return true;
 }
 
-// --- Erreurs ---
+// --- Errors ---
 
-// Position du jeton courant, s'il est lui-même la faute ou si l'oubli est juste
-// avant lui. Mais s'il commence une autre ligne, l'oubli est à la fin de la
-// ligne précédente : on montre alors la suite du dernier jeton consommé.
+// Position of the current token, if it is itself the fault or if the omission is just
+// before it. But if it starts another line, the omission is at the end of the
+// previous line: we then show what follows the last token consumed.
 static SourcePosition error_position(const Parser *parser, DiagnosticKind kind) {
     Token previous = parser->previous;
     Token current = parser->current;
@@ -72,16 +72,16 @@ static SourcePosition error_position(const Parser *parser, DiagnosticKind kind) 
     return (SourcePosition){parser->diagnostics, previous.line, previous.end_column};
 }
 
-// Lit le reste du fichier sans l'analyser, pour signaler quand même les
-// erreurs du lexer qui s'y trouvent.
+// Reads the rest of the file without analyzing it, to still report the
+// lexer errors found in it.
 static void stop_parsing(Parser *parser) {
     while (!check(parser, TOKEN_END_OF_FILE)) {
         parser->current = next_valid_token(parser);
     }
 }
 
-// Après une première erreur, les suivantes n'en sont souvent que l'effet : on ne
-// les signale pas.
+// After a first error, the following ones are often only its effect: we do not
+// report them.
 static bool has_error(const Parser *parser) {
     return parser->diagnostics->count > 0;
 }
@@ -106,7 +106,7 @@ static void expect(Parser *parser, TokenKind kind) {
     stop_parsing(parser);
 }
 
-// opener est le mot-clé du bloc à fermer : function, if, while ou for.
+// opener is the keyword of the block to close: function, if, while or for.
 static void expect_end(Parser *parser, Token opener) {
     if (match(parser, TOKEN_END)) {
         return;
@@ -127,10 +127,10 @@ static Token expect_name(Parser *parser) {
     return token;
 }
 
-// --- Profondeur ---
-// Deux mesures sont nécessaires. depth limite la récursion du parser :
-// parenthèses, blocs imbriqués. height limite la hauteur de l'arbre, car
-// 1 + 1 + 1 + ... se lit avec une simple boucle mais donne un arbre profond.
+// --- Depth ---
+// Two measures are needed. depth limits the parser's recursion:
+// parentheses, nested blocks. height limits the height of the tree, because
+// 1 + 1 + 1 + ... is read with a simple loop but gives a deep tree.
 
 static void report_too_deep(Parser *parser, Token token) {
     if (!has_error(parser)) {
@@ -140,8 +140,8 @@ static void report_too_deep(Parser *parser, Token token) {
     stop_parsing(parser);
 }
 
-// À appeler avant toute lecture récursive, avec leave_level après. En cas
-// d'excès, le jeton courant devient la fin du fichier, ce qui arrête tout.
+// To call before any recursive reading, with leave_level after. If
+// the limit is exceeded, the current token becomes the end of the file, which stops everything.
 static void enter_level(Parser *parser) {
     parser->depth++;
     if (parser->depth > AST_MAX_DEPTH) {
@@ -157,7 +157,7 @@ static int max_height(int height, const Expression *child) {
     return child != NULL && child->height > height ? child->height : height;
 }
 
-// À appeler quand les enfants d'une expression sont en place.
+// To call when the children of an expression are in place.
 static void update_height(Parser *parser, Expression *expression) {
     int height = max_height(0, expression->left);
     height = max_height(height, expression->right);
@@ -173,7 +173,7 @@ static void update_height(Parser *parser, Expression *expression) {
     }
 }
 
-// --- Modules importés ---
+// --- Imported modules ---
 
 static bool is_module(const Parser *parser, Token name) {
     for (const Import *import = parser->module->imports; import != NULL;
@@ -186,13 +186,13 @@ static bool is_module(const Parser *parser, Token name) {
     return false;
 }
 
-// Le jeton courant est-il le point de joueur.creer, où name est un module importé ?
+// Is the current token the point of player.create, where name is an imported module?
 static bool is_module_access(const Parser *parser, Token name) {
     return check(parser, TOKEN_DOT) && is_module(parser, name);
 }
 
-// Nom d'une variable, d'une fonction ou d'un type que l'auteur déclare. Si c'était aussi
-// celui d'un module, joueur.x serait ambigu.
+// Name of a variable, function or type that the author declares. If it was also
+// that of a module, player.x would be ambiguous.
 static Token expect_new_name(Parser *parser) {
     Token name = expect_name(parser);
     if (is_module(parser, name)) {
@@ -207,7 +207,7 @@ static Token expect_new_name(Parser *parser) {
 
 static Type *parse_type(Parser *parser);
 
-// "{" type "}" ou "{" "[" type "]" ":" type "}"
+// "{" type "}" or "{" "[" type "]" ":" type "}"
 static Type *parse_table_type(Parser *parser) {
     Token token = parser->current;
     expect(parser, TOKEN_LEFT_BRACE);
@@ -219,7 +219,7 @@ static Type *parse_table_type(Parser *parser) {
         type = types_new_dictionary(parser->types, key, parse_type(parser), token);
     } else {
         type = types_new_array(parser->types, parse_type(parser), token);
-        if (check(parser, TOKEN_COLON)) { // {string: int}, sans crochets.
+        if (check(parser, TOKEN_COLON)) { // {string: int}, without brackets.
             report_syntax_error(parser, DIAG_WRONG_ARRAY_TYPE);
         }
     }
@@ -227,7 +227,7 @@ static Type *parse_table_type(Parser *parser) {
     return type;
 }
 
-// type = ([NOM "."] NOM | type de table) ["?"]
+// type = ([NAME "."] NAME | table type) ["?"]
 static Type *parse_type(Parser *parser) {
     Token token = parser->current;
     Type *type;
@@ -245,12 +245,12 @@ static Type *parse_type(Parser *parser) {
         } else {
             type = types_new_named(parser->types, token);
         }
-        // int[] et array<int> viennent d'autres langages.
+        // int[] and array<int> come from other languages.
         if (check(parser, TOKEN_LEFT_BRACKET) || check(parser, TOKEN_LESS)) {
             report_syntax_error(parser, DIAG_WRONG_ARRAY_TYPE);
         }
     }
-    // Deux ? sont lus mais refusés par le vérificateur, dont le message est plus clair.
+    // Two ? are read but refused by the checker, whose message is clearer.
     for (int i = 0; i < 2 && match(parser, TOKEN_QUESTION); i++) {
         type = types_new_optional(parser->types, type, token);
     }
@@ -262,9 +262,9 @@ static Type *parse_type(Parser *parser) {
 
 static Expression *parse_expression(Parser *parser);
 
-// Plus le nombre est grand, plus l'opérateur est prioritaire. 0 : ce jeton
-// n'est pas un opérateur binaire. not, # et le moins unaire passent avant tous
-// ceux-ci : voir parse_unary.
+// The larger the number, the higher the operator's priority. 0: this token
+// is not a binary operator. not, # and the unary minus come before all
+// of these: see parse_unary.
 static int binary_precedence(TokenKind kind) {
     switch (kind) {
     case TOKEN_OR:
@@ -293,13 +293,13 @@ static int binary_precedence(TokenKind kind) {
     }
 }
 
-// Jeton après le jeton courant, sans rien consommer.
+// Token after the current token, without consuming anything.
 static TokenKind next_kind(const Parser *parser) {
     Lexer copy = parser->lexer;
     return lexer_next(&copy).kind;
 }
 
-// valeur = [NOM "=" | "[" expression "]" "="] expression
+// value = [NAME "=" | "[" expression "]" "="] expression
 static Expression *parse_table_entry(Parser *parser) {
     Token name = {0};
     Expression *key = NULL;
@@ -322,10 +322,10 @@ static Expression *parse_table_entry(Parser *parser) {
     return value;
 }
 
-// table = "{" [valeur {"," valeur} [","]] "}"
+// table = "{" [value {"," value} [","]] "}"
 static Expression *parse_table(Parser *parser) {
     Expression *table = ast_new_expression(EXPRESSION_TABLE, parser->current);
-    Expression **slot = &table->arguments; // Même principe que dans parse_block.
+    Expression **slot = &table->arguments; // Same principle as in parse_block.
     expect(parser, TOKEN_LEFT_BRACE);
 
     while (!check(parser, TOKEN_RIGHT_BRACE)) {
@@ -344,12 +344,12 @@ static Expression *parse_table(Parser *parser) {
 }
 
 // expression {"," expression} ")"
-// Les ajoute à la fin de la liste de call, où slot désigne la prochaine case libre.
+// Adds them to the end of the list of call, where slot designates the next free slot.
 static void parse_argument_list(Parser *parser, Expression *call, Expression **slot) {
     do {
         *slot = parse_expression(parser);
         if (*slot == NULL) {
-            return; // Le jeton courant est déjà la fin du fichier.
+            return; // The current token is already the end of the file.
         }
         slot = &(*slot)->next;
     } while (match(parser, TOKEN_COMMA));
@@ -378,8 +378,8 @@ static bool is_lua_library(Token name) {
     return false;
 }
 
-// access est suivi d'une parenthèse : l'auteur appelle une méthode avec un point, ou bien
-// une fonction de Lua comme io.read.
+// access is followed by a parenthesis: the author calls a method with a dot, or else
+// a Lua function like io.read.
 static void report_call_with_dot(Parser *parser, const Expression *access) {
     Token owner = access->left->token;
     if (access->left->kind != EXPRESSION_VARIABLE || !is_lua_library(owner)) {
@@ -396,7 +396,7 @@ static void report_call_with_dot(Parser *parser, const Expression *access) {
     stop_parsing(parser);
 }
 
-// "." NOM. Le point est déjà consommé.
+// "." NAME. The dot is already consumed.
 static Expression *parse_field_access(Parser *parser, Expression *owner) {
     Expression *access = ast_new_expression(EXPRESSION_FIELD, expect_name(parser));
     access->left = owner;
@@ -406,7 +406,7 @@ static Expression *parse_field_access(Parser *parser, Expression *owner) {
     return access;
 }
 
-// "[" expression "]". Le crochet ouvrant est déjà consommé.
+// "[" expression "]". The opening bracket is already consumed.
 static Expression *parse_index_access(Parser *parser, Expression *owner) {
     Expression *access = ast_new_expression(EXPRESSION_INDEX, parser->previous);
     access->left = owner;
@@ -415,7 +415,7 @@ static Expression *parse_index_access(Parser *parser, Expression *owner) {
     return access;
 }
 
-// ":" NOM arguments. Les deux-points sont déjà consommés.
+// ":" NAME arguments. The colon is already consumed.
 static Expression *parse_method_call(Parser *parser, Expression *receiver) {
     Expression *call = ast_new_expression(EXPRESSION_METHOD_CALL, expect_name(parser));
     call->arguments = receiver;
@@ -423,7 +423,7 @@ static Expression *parse_method_call(Parser *parser, Expression *receiver) {
     return call;
 }
 
-// accès = début {"." NOM | "[" expression "]" | ":" NOM arguments}
+// access = start {"." NAME | "[" expression "]" | ":" NAME arguments}
 static Expression *parse_accesses(Parser *parser, Expression *start) {
     while (true) {
         if (match(parser, TOKEN_DOT)) {
@@ -439,8 +439,8 @@ static Expression *parse_accesses(Parser *parser, Expression *start) {
     }
 }
 
-// Suite de NOM, déjà consommé : l'appel d'une fonction de ce fichier ou, avec un point, d'un
-// module importé. Les arguments restent à lire.
+// Rest of a NAME, already consumed: the call of a function of this file or, with a dot, of an
+// imported module. The arguments remain to be read.
 static Expression *parse_callee(Parser *parser, Token name) {
     if (!is_module_access(parser, name)) {
         return ast_new_expression(EXPRESSION_CALL, name);
@@ -451,7 +451,7 @@ static Expression *parse_callee(Parser *parser, Token name) {
     return call;
 }
 
-// nom = [NOM "."] NOM arguments avec ses accès | NOM avec ses accès
+// name = [NAME "."] NAME arguments with its accesses | NAME with its accesses
 static Expression *parse_name(Parser *parser) {
     Token token = parser->current;
     advance(parser);
@@ -465,9 +465,9 @@ static Expression *parse_name(Parser *parser) {
     return parse_accesses(parser, start);
 }
 
-// primaire = ENTIER | FLOAT | TEXTE | "true" | "false" | "nil" | table | nom
-//          | "(" expression ")" avec ses accès
-// Renvoie NULL en cas d'erreur.
+// primary = INTEGER | FLOAT | STRING | "true" | "false" | "nil" | table | name
+//         | "(" expression ")" with its accesses
+// Returns NULL on error.
 static Expression *parse_primary(Parser *parser) {
     Token token = parser->current;
 
@@ -490,7 +490,7 @@ static Expression *parse_primary(Parser *parser) {
         return ast_new_expression(EXPRESSION_NIL, token);
     case TOKEN_IDENTIFIER:
         return parse_name(parser);
-    case TOKEN_TYPE: { // type(x) : seul mot-clé qui est aussi une fonction, comme en Luau.
+    case TOKEN_TYPE: { // type(x): the only keyword that is also a function, as in Luau.
         advance(parser);
         Expression *call = ast_new_expression(EXPRESSION_CALL, token);
         parse_arguments(parser, call, &call->arguments);
@@ -500,7 +500,7 @@ static Expression *parse_primary(Parser *parser) {
         return parse_table(parser);
     case TOKEN_LEFT_PAREN: {
         advance(parser);
-        // Pas de nœud pour les parenthèses : la forme de l'arbre suffit.
+        // No node for the parentheses: the shape of the tree is enough.
         Expression *inside = parse_expression(parser);
         expect(parser, TOKEN_RIGHT_PAREN);
         return inside != NULL ? parse_accesses(parser, inside) : NULL;
@@ -517,11 +517,11 @@ static Expression *parse_primary(Parser *parser) {
     }
 }
 
-// unaire = ("not" | "-" | "#") unaire | primaire
+// unary = ("not" | "-" | "#") unary | primary
 static Expression *parse_unary(Parser *parser) {
     Expression *expression;
 
-    // Toute expression imbriquée passe par ici : un seul contrôle suffit.
+    // Every nested expression goes through here: a single check is enough.
     enter_level(parser);
     Token operator = parser->current;
     if (match(parser, TOKEN_NOT) || match(parser, TOKEN_MINUS) ||
@@ -536,11 +536,11 @@ static Expression *parse_unary(Parser *parser) {
     return expression;
 }
 
-// Lit une suite d'opérations dont la priorité est au moins minimum.
+// Reads a sequence of operations whose priority is at least minimum.
 //
-// Exemple avec 1 + 2 * 3 : après « 1 + », la partie droite est lue avec un
-// minimum plus grand que la priorité de +. Elle prend donc « 2 * 3 » en entier.
-// Avec 1 - 2 - 3, elle s'arrête à 2, ce qui donne bien (1 - 2) - 3.
+// Example with 1 + 2 * 3: after "1 +", the right side is read with a
+// minimum greater than the priority of +. It therefore takes "2 * 3" entirely.
+// With 1 - 2 - 3, it stops at 2, which correctly gives (1 - 2) - 3.
 static Expression *parse_binary(Parser *parser, int minimum) {
     Expression *left = parse_unary(parser);
 
@@ -561,12 +561,12 @@ static Expression *parse_expression(Parser *parser) {
     return parse_binary(parser, 1);
 }
 
-// --- Instructions ---
+// --- Statements ---
 
 static Statement *parse_block(Parser *parser);
 
-// pcall = "pcall" "(" [NOM "."] NOM {"," expression} ")"
-// L'arbre contient l'appel protégé, comme s'il était écrit f(x).
+// pcall = "pcall" "(" [NAME "."] NAME {"," expression} ")"
+// The tree contains the protected call, as if it were written f(x).
 static Statement *parse_pcall(Parser *parser) {
     Statement *statement = ast_new_statement(STATEMENT_PCALL, parser->current);
     expect(parser, TOKEN_PCALL);
@@ -581,8 +581,8 @@ static Statement *parse_pcall(Parser *parser) {
     return statement;
 }
 
-// Suite de « local ok », quand le jeton courant est une virgule ou que pcall suit le signe =.
-// noms = {"," NOM} "=" pcall
+// Rest of "local ok", when the current token is a comma or when pcall follows the = sign.
+// names = {"," NAME} "=" pcall
 static Statement *parse_local_pcall(Parser *parser, Token first) {
     Token names[3] = {first};
     int count = 1;
@@ -601,8 +601,8 @@ static Statement *parse_local_pcall(Parser *parser, Token first) {
     return statement;
 }
 
-// local = "local" NOM [":" TYPE] "=" expression
-//       | "local" NOM noms
+// local = "local" NAME [":" TYPE] "=" expression
+//       | "local" NAME names
 static Statement *parse_local(Parser *parser) {
     expect(parser, TOKEN_LOCAL);
     Token name = expect_new_name(parser);
@@ -620,10 +620,10 @@ static Statement *parse_local(Parser *parser) {
     return statement;
 }
 
-// if = "if" expression "then" bloc {"elseif" expression "then" bloc}
-//      ["else" bloc] "end"
-// Appelée aussi sur chaque elseif. opener reste le if de départ, car un seul
-// end ferme toute la chaîne.
+// if = "if" expression "then" block {"elseif" expression "then" block}
+//      ["else" block] "end"
+// Also called on each elseif. opener stays the starting if, because a single
+// end closes the whole chain.
 static Statement *parse_if(Parser *parser, Token opener) {
     Statement *statement = ast_new_statement(STATEMENT_IF, parser->current);
     advance(parser);
@@ -644,7 +644,7 @@ static Statement *parse_if(Parser *parser, Token opener) {
     return statement;
 }
 
-// while = "while" expression "do" bloc "end"
+// while = "while" expression "do" block "end"
 static Statement *parse_while(Parser *parser) {
     Token opener = parser->current;
     Statement *statement = ast_new_statement(STATEMENT_WHILE, opener);
@@ -662,8 +662,8 @@ static bool is_iterator(Token name) {
             (name.length == strlen("ipairs") && memcmp(name.start, "ipairs", name.length) == 0));
 }
 
-// Suite de « for first ».
-// pour_chaque = "for" NOM ["," NOM] "in" ("pairs" | "ipairs") "(" expression ")" "do" bloc "end"
+// Rest of "for first".
+// for_each = "for" NAME ["," NAME] "in" ("pairs" | "ipairs") "(" expression ")" "do" block "end"
 static Statement *parse_for_each(Parser *parser, Token opener, Token first) {
     Token second = {0};
     if (match(parser, TOKEN_COMMA)) {
@@ -686,7 +686,7 @@ static Statement *parse_for_each(Parser *parser, Token opener, Token first) {
     return statement;
 }
 
-// for = "for" NOM "=" expression "," expression ["," expression] "do" bloc "end"
+// for = "for" NAME "=" expression "," expression ["," expression] "do" block "end"
 static Statement *parse_for(Parser *parser) {
     Token opener = parser->current;
     advance(parser);
@@ -711,8 +711,8 @@ static Statement *parse_for(Parser *parser) {
     return statement;
 }
 
-// function, type, extern et export ne sont jamais permis dans un bloc : si on en voit un, c'est que le
-// end de la fonction précédente a été oublié.
+// function, type, extern and export are never allowed in a block: if one is seen, the
+// end of the previous function was forgotten.
 static bool is_at_block_end(const Parser *parser) {
     return check(parser, TOKEN_END) || check(parser, TOKEN_ELSE) ||
            check(parser, TOKEN_ELSEIF) || check(parser, TOKEN_FUNCTION) ||
@@ -722,8 +722,8 @@ static bool is_at_block_end(const Parser *parser) {
 }
 
 // return = "return" [expression]
-// Toujours en dernier dans son bloc, comme en Lua. Sinon, on ne saurait pas si
-// ce qui suit un return seul est sa valeur ou une autre instruction.
+// Always last in its block, as in Lua. Otherwise, we would not know whether
+// what follows a lone return is its value or another statement.
 static Statement *parse_return(Parser *parser) {
     Statement *statement = ast_new_statement(STATEMENT_RETURN, parser->current);
     advance(parser);
@@ -738,8 +738,8 @@ static Statement *parse_return(Parser *parser) {
 }
 
 // break = "break"
-// Toujours en dernier dans son bloc, comme return : ce qui suivrait ne serait
-// jamais exécuté.
+// Always last in its block, like return: what would follow would
+// never be executed.
 static Statement *parse_break(Parser *parser) {
     Statement *statement = ast_new_statement(STATEMENT_BREAK, parser->current);
     advance(parser);
@@ -749,8 +749,8 @@ static Statement *parse_break(Parser *parser) {
     return statement;
 }
 
-// affectation = NOM {accès} "=" expression
-// Un appel peut aussi servir d'instruction.
+// assignment = NAME {access} "=" expression
+// A call can also serve as a statement.
 static Statement *parse_assign_or_call(Parser *parser) {
     Token name = parser->current;
     Expression *place = parse_name(parser);
@@ -771,7 +771,7 @@ static Statement *parse_assign_or_call(Parser *parser) {
     return assign;
 }
 
-// Renvoie NULL en cas d'erreur.
+// Returns NULL on error.
 static Statement *parse_statement(Parser *parser) {
     switch (parser->current.kind) {
     case TOKEN_LOCAL:
@@ -800,16 +800,16 @@ static Statement *parse_statement(Parser *parser) {
     }
 }
 
-// bloc = {instruction}
-// Ne consomme pas le mot-clé qui termine le bloc. Renvoie NULL s'il est vide.
+// block = {statement}
+// Does not consume the keyword that ends the block. Returns NULL if it is empty.
 static Statement *parse_block(Parser *parser) {
     Statement *first = NULL;
-    // Désigne la case où ranger la prochaine instruction : d'abord first,
-    // puis le next de la dernière instruction ajoutée.
+    // Designates the slot where to store the next statement: first at first,
+    // then the next of the last statement added.
     Statement **slot = &first;
 
     while (!is_at_block_end(parser)) {
-        // Tout bloc imbriqué passe par ici : un seul contrôle suffit.
+        // Every nested block goes through here: a single check is enough.
         enter_level(parser);
         Statement *statement = parse_statement(parser);
         leave_level(parser);
@@ -822,9 +822,9 @@ static Statement *parse_block(Parser *parser) {
     return first;
 }
 
-// --- Déclarations ---
+// --- Declarations ---
 
-// champ = ["weak"] NOM ":" type
+// field = ["weak"] NAME ":" type
 static Field *parse_field(Parser *parser) {
     bool is_weak = match(parser, TOKEN_WEAK);
     Token name = expect_name(parser);
@@ -834,11 +834,11 @@ static Field *parse_field(Parser *parser) {
     return field;
 }
 
-// déclaration de type = "type" NOM "=" "{" champ {"," champ} [","] "}"
+// type declaration = "type" NAME "=" "{" field {"," field} [","] "}"
 static Structure *parse_structure(Parser *parser) {
     expect(parser, TOKEN_TYPE);
     Structure *structure = ast_new_structure(expect_new_name(parser));
-    Field **slot = &structure->fields; // Même principe que dans parse_block.
+    Field **slot = &structure->fields; // Same principle as in parse_block.
     unsigned index = 0;
 
     expect(parser, TOKEN_ASSIGN);
@@ -852,10 +852,10 @@ static Structure *parse_structure(Parser *parser) {
     return structure;
 }
 
-// paramètres = "(" [NOM ":" TYPE {"," NOM ":" TYPE}] ")"
+// parameters = "(" [NAME ":" TYPE {"," NAME ":" TYPE}] ")"
 static Parameter *parse_parameters(Parser *parser) {
     Parameter *first = NULL;
-    Parameter **slot = &first; // Même principe que dans parse_block.
+    Parameter **slot = &first; // Same principle as in parse_block.
 
     expect(parser, TOKEN_LEFT_PAREN);
     if (match(parser, TOKEN_RIGHT_PAREN)) {
@@ -874,7 +874,7 @@ static Parameter *parse_parameters(Parser *parser) {
     return first;
 }
 
-// signature = paramètres [":" type]
+// signature = parameters [":" type]
 static void parse_signature(Parser *parser, Function *function) {
     function->parameters = parse_parameters(parser);
     if (match(parser, TOKEN_COLON)) {
@@ -882,7 +882,7 @@ static void parse_signature(Parser *parser, Function *function) {
     }
 }
 
-// fonction extern = "extern" TEXTE "function" NOM signature
+// extern function = "extern" STRING "function" NAME signature
 static Function *parse_extern(Parser *parser) {
     expect(parser, TOKEN_EXTERN);
     Token library = parser->current;
@@ -896,10 +896,10 @@ static Function *parse_extern(Parser *parser) {
     return function;
 }
 
-// contrats = {("requires" | "ensures") expression}
+// contracts = {("requires" | "ensures") expression}
 static Contract *parse_contracts(Parser *parser) {
     Contract *first = NULL;
-    Contract **slot = &first; // Même principe que dans parse_block.
+    Contract **slot = &first; // Same principle as in parse_block.
     while (check(parser, TOKEN_REQUIRES) || check(parser, TOKEN_ENSURES)) {
         Contract *contract = ast_new_contract(parser->current);
         *slot = contract;
@@ -914,7 +914,7 @@ static Contract *parse_contracts(Parser *parser) {
     return first;
 }
 
-// fonction = "function" [type "."] NOM signature contrats bloc "end"
+// function = "function" [type "."] NAME signature contracts block "end"
 static Function *parse_function(Parser *parser) {
     Token opener = parser->current;
     expect(parser, TOKEN_FUNCTION);
@@ -932,7 +932,7 @@ static Function *parse_function(Parser *parser) {
     return function;
 }
 
-// import = "import" TEXTE "as" NOM
+// import = "import" STRING "as" NAME
 static Import *parse_import(Parser *parser) {
     expect(parser, TOKEN_IMPORT);
     Token path = parser->current;
@@ -943,8 +943,8 @@ static Import *parse_import(Parser *parser) {
     return ast_new_import(path, expect_name(parser));
 }
 
-// module = {import} {["export"] fonction | ["export"] fonction extern
-//          | ["export"] déclaration de type | local}
+// module = {import} {["export"] function | ["export"] extern function
+//          | ["export"] type declaration | local}
 bool parser_parse(Diagnostics *diagnostics, Module *module, TypeList *types) {
     Parser parser = {.diagnostics = diagnostics,
                      .lexer = lexer_create(module->source, module->length),
@@ -952,7 +952,7 @@ bool parser_parse(Diagnostics *diagnostics, Module *module, TypeList *types) {
                      .module = module};
     parser.current = next_valid_token(&parser);
 
-    // Même principe que dans parse_block.
+    // Same principle as in parse_block.
     Function **function = &module->functions;
     Structure **structure = &module->structures;
     Statement **global = &module->globals;

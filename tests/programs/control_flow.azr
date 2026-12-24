@@ -38,7 +38,7 @@ function main()
   countdown(3)
   countdown(0)
 
-  -- Chaque bloc a sa propre variable x.
+  -- Each block has its own variable x.
   local x = 1
   if true then
     local x = 2
@@ -47,7 +47,7 @@ function main()
   end
   print(x)
 
-  -- Un local dans une longue boucle ne doit pas remplir la pile.
+  -- A local in a long loop must not fill the stack.
   local i = 0
   local total = 0
   while i < 3000000 do

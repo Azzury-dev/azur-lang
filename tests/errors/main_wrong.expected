@@ -1,1 +1,1 @@
-tests/errors/main_wrong.azr:1:10: erreur E0108 : cette fonction ne doit avoir ni paramètre ni type de retour : 'main'
+tests/errors/main_wrong.azr:1:10: error E0108: this function must have no parameter and no return type: 'main'

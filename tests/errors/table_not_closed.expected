@@ -1,1 +1,1 @@
-tests/errors/table_not_closed.azr:3:23: erreur E0010 : '}' attendu avant 'print'
+tests/errors/table_not_closed.azr:3:23: error E0010: expected '}' before 'print'

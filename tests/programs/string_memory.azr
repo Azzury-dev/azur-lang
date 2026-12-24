@@ -1,4 +1,4 @@
--- Chaque façon de sortir d'un bloc, avec des textes créés à l'exécution.
+-- Each way of leaving a block, with strings created at run time.
 function make(n: int): string
   return "n" .. string(n)
 end
@@ -33,7 +33,7 @@ function identity(text: string): string
   return text
 end
 
--- Un paramètre remplacé ne doit rien changer chez l'appelant.
+-- A replaced parameter must change nothing for the caller.
 function replace(text: string): string
   text = text .. "+"
   text = text .. text
@@ -42,7 +42,7 @@ end
 
 function replace_or_not(text: string, change: bool): int
   if change then
-    text = "remplacé"
+    text = "exchanged"
   end
   return #text
 end
@@ -61,7 +61,7 @@ function main()
   print(a .. b)
   print(replace_or_not(make(1), true) + replace_or_not(a, false))
 
-  -- Résultats ignorés et textes temporaires.
+  -- Ignored results and temporary strings.
   make(8)
   identity(make(9))
   print(#identity(make(10)))
@@ -78,7 +78,7 @@ function main()
   end
   print(a)
 
-  -- Même nom dans un bloc intérieur.
+  -- Same name in an inner block.
   if true then
     local a = a .. "x"
     a = a .. "y"

@@ -1,23 +1,23 @@
-// Arbres créés puis abandonnés, et billes qui rebondissent dans une boîte.
-class Arbre {
-  constructor(gauche, droite) {
-    this.gauche = gauche;
-    this.droite = droite;
+// Trees created then abandoned, and balls bouncing in a box.
+class Tree {
+  constructor(left, right) {
+    this.left = left;
+    this.right = right;
   }
 
-  compter() {
+  count() {
     let total = 1;
-    if (this.gauche !== null) {
-      total += this.gauche.compter();
+    if (this.left !== null) {
+      total += this.left.count();
     }
-    if (this.droite !== null) {
-      total += this.droite.compter();
+    if (this.right !== null) {
+      total += this.right.count();
     }
     return total;
   }
 }
 
-class Bille {
+class Ball {
   constructor(x, y, vx, vy) {
     this.x = x;
     this.y = y;
@@ -25,7 +25,7 @@ class Bille {
     this.vy = vy;
   }
 
-  avancer() {
+  advance() {
     this.x += this.vx;
     this.y += this.vy;
     if (this.x < 0 || this.x > 100) {
@@ -37,30 +37,30 @@ class Bille {
   }
 }
 
-function creer(profondeur) {
-  if (profondeur === 0) {
-    return new Arbre(null, null);
+function create(depth) {
+  if (depth === 0) {
+    return new Tree(null, null);
   }
-  return new Arbre(creer(profondeur - 1), creer(profondeur - 1));
+  return new Tree(create(depth - 1), create(depth - 1));
 }
 
-let noeuds = 0;
+let nodes = 0;
 for (let i = 0; i < 100; i++) {
-  noeuds += creer(14).compter();
+  nodes += create(14).count();
 }
-console.log(noeuds);
+console.log(nodes);
 
-const billes = [];
+const balls = [];
 for (let i = 1; i <= 1000; i++) {
-  billes.push(new Bille(i / 10, i / 20, i / 1000, 1 - i / 700));
+  balls.push(new Ball(i / 10, i / 20, i / 1000, 1 - i / 700));
 }
-for (let tour = 0; tour < 10000; tour++) {
-  for (const bille of billes) {
-    bille.avancer();
+for (let turn = 0; turn < 10000; turn++) {
+  for (const ball of balls) {
+    ball.advance();
   }
 }
-let somme = 0;
-for (const bille of billes) {
-  somme += bille.x * bille.y;
+let sum = 0;
+for (const ball of balls) {
+  sum += ball.x * ball.y;
 }
-console.log(Math.trunc(somme));
+console.log(Math.trunc(sum));

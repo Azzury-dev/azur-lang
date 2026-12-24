@@ -1,1 +1,1 @@
-tests/errors/import_path.azr:1:8: erreur E0034 : chemin entre guillemets attendu, comme import "joueur" as joueur, avant 'base'
+tests/errors/import_path.azr:1:8: error E0034: expected a path in quotes, like import "player" as player, before 'base'

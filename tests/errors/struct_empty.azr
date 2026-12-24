@@ -1,1 +1,1 @@
-type Vide = {}
+type Empty = {}

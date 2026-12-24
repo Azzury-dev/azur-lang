@@ -1,1 +1,1 @@
-tests/errors/import_same_method.azr:2:27: erreur E0162 : deux modules importés ajoutent la même méthode au même type : 'crie'
+tests/errors/import_same_method.azr:2:28: error E0162: two imported modules add the same method to the same type: 'shout'

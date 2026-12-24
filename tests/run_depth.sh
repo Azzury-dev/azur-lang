@@ -1,9 +1,9 @@
 #!/bin/sh
-# Rôle : vérifier qu'un programme trop profond donne une erreur, sans planter.
-# Reçoit : le compilateur à tester, par exemple build/azur.
-# Produit : les échecs, et le code de sortie 1 s'il y en a.
+# Role: check that a program that is too deep gives an error, without crashing.
+# Receives: the compiler to test, for example build/azur.
+# Produces: the failures, and exit code 1 if there are any.
 #
-# Les programmes sont fabriqués ici : ils seraient illisibles dans un fichier.
+# The programs are built here: they would be unreadable in a file.
 
 source=build/depth.azr
 compiler=$1
@@ -14,7 +14,7 @@ repeat() {
         'BEGIN { for (i = 0; i < count; i++) printf "%s", text }'
 }
 
-# Écrit dans $source un programme de forme $1 et de profondeur $2.
+# Writes into $source a program of shape $1 and depth $2.
 write_program() {
     {
         echo "function main()"
@@ -31,15 +31,15 @@ write_program() {
         optionals)   echo "local x: int$(repeat '?' "$2") = 1" ;;
         tables)      echo "local x = $(repeat '{ ' "$2")$(repeat ' }' "$2")" ;;
         elseif)      echo "if true then $(repeat 'elseif true then ' "$2")end" ;;
-        # Chaînes de 900 dans des parenthèses : chaque mesure prise seule
-        # est sous la limite, mais l'arbre total est trop haut.
+        # Chains of 900 inside parentheses: each measure taken alone
+        # is under the limit, but the whole tree is too tall.
         mixed)       echo "local x = $(repeat '(' "$2")1$(repeat "$(repeat ' + 1' 900))" "$2")" ;;
         esac
         echo "end"
     } >"$source"
 }
 
-# check FORME PROFONDEUR CODE_ATTENDU
+# check SHAPE DEPTH EXPECTED_CODE
 check() {
     shape=$1 depth=$2 expected=$3
     write_program "$shape" "$depth"
@@ -47,10 +47,10 @@ check() {
     status=$?
 
     if [ "$status" -ne "$expected" ]; then
-        echo "ÉCHEC $shape $depth : code de sortie $status au lieu de $expected"
+        echo "FAILED $shape $depth: exit code $status instead of $expected"
         failures=$((failures + 1))
-    elif [ "$expected" -eq 1 ] && ! echo "$actual" | grep -q "erreur E0019"; then
-        echo "ÉCHEC $shape $depth : E0019 attendu, obtenu $actual"
+    elif [ "$expected" -eq 1 ] && ! echo "$actual" | grep -q "error E0019"; then
+        echo "FAILED $shape $depth: expected E0019, got $actual"
         failures=$((failures + 1))
     fi
 }
@@ -60,28 +60,28 @@ for shape in parentheses unary chain calls blocks fields methods indexes types t
     check "$shape" 1001 1
     check "$shape" 100000 1
 done
-# Une suite de ? s'arrête au troisième, sans récursion.
+# A series of ? stops at the third one, without recursion.
 write_program optionals 100000
-"$compiler" --tree "$source" 2>&1 | grep -q "erreur E0010" || {
-    echo "ÉCHEC optionals : E0010 attendu"
+"$compiler" --tree "$source" 2>&1 | grep -q "error E0010" || {
+    echo "FAILED optionals: expected E0010"
     failures=$((failures + 1))
 }
 check mixed 1 0
 check mixed 50 1
 
-# Le générateur parcourt aussi l'arbre : il doit accepter ce que le parser accepte.
+# The code generator also walks the tree: it must accept what the parser accepts.
 for shape in parentheses unary chain elseif; do
     write_program "$shape" 900
     "$compiler" run "$source"
     status=$?
     if [ "$status" -ne 0 ]; then
-        echo "ÉCHEC run $shape 900 : code de sortie $status"
+        echo "FAILED run $shape 900: exit code $status"
         failures=$((failures + 1))
     fi
 done
 
 if [ "$failures" -gt 0 ]; then
-    echo "profondeur : $failures échec(s)"
+    echo "depth: $failures failure(s)"
     exit 1
 fi
-echo "profondeur : OK"
+echo "depth: OK"

@@ -1,7 +1,7 @@
 function main()
   local x = 1
   if x == 1 then
-    -- Bloc intérieur : même nom et autre type autorisés.
+    -- Inner block: same name and other type allowed.
     local x = x == 1
     if x then
       print(1)
@@ -20,7 +20,7 @@ function main()
   print(y)
 end
 
--- Deux fonctions peuvent utiliser les mêmes noms de variables.
+-- Two functions can use the same variable names.
 function other(x: bool): bool
   x = not x
   return x

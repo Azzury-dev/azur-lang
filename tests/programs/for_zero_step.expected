@@ -1,3 +1,3 @@
 1
-tests/programs/for_zero_step.azr:4:17: erreur E0204 : le pas d'un for ne peut pas être 0
+tests/programs/for_zero_step.azr:4:17: error E0204: the step of a for cannot be 0
 [code 1]

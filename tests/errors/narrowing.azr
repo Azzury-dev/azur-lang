@@ -1,20 +1,20 @@
--- Seules les lignes marquées sont des erreurs.
+-- Only the marked lines are errors.
 type P = { x: int? }
 
 function f(): int?
   return 1
 end
 
-function un(d: int?, e: int?, b: bool)
+function one(d: int?, e: int?, b: bool)
   if d ~= nil or b then
-    print(d + 1) -- erreur
+    print(d + 1) -- error
   end
   if d ~= nil and e ~= nil then
     print(d + e)
   end
-  print(d + 1) -- erreur
+  print(d + 1) -- error
   if d == nil or d > 3 then
-    print(d + 1) -- erreur
+    print(d + 1) -- error
   else
     print(d + 1)
   end
@@ -27,16 +27,16 @@ function un(d: int?, e: int?, b: bool)
   if b then
     d = nil
   end
-  print(d + 1) -- erreur
+  print(d + 1) -- error
 end
 
-function boucles(d: int?, e: int?)
+function loops(d: int?, e: int?)
   if d == nil or e == nil then
     return
   end
   print(d + e)
   for i = 1, 2 do
-    print(d + e) -- erreur pour d
+    print(d + e) -- error for d
     d = f()
   end
   while d == nil do
@@ -45,7 +45,7 @@ function boucles(d: int?, e: int?)
       break
     end
   end
-  print(d + e) -- erreur pour d
+  print(d + e) -- error for d
   while d == nil do
     d = f()
   end
@@ -57,11 +57,11 @@ function boucles(d: int?, e: int?)
   end
   local p: P = { x = 1 }
   if p.x ~= nil then
-    print(p.x + 1) -- erreur
+    print(p.x + 1) -- error
   end
   if true then
     local d = f()
-    print(d + 1) -- erreur
+    print(d + 1) -- error
   end
   print(d + 1)
 end

@@ -1,12 +1,12 @@
-// Rôle : le code C présent dans chaque programme Azur compilé.
-// Reçoit : les appels produits par codegen.c.
-// Produit : l'affichage de print, les objets en mémoire, les textes et l'arrêt sur
-//           erreur, avec le code de sortie 1.
+// Role: the C code present in every compiled Azur program.
+// Receives: the calls produced by codegen.c.
+// Produces: the output of print, the objects in memory, the strings, and the stop on an
+//           error, with exit code 1.
 //
-// codegen.c déclare une partie de ces fonctions (declare_runtime), et prelude.azr
-// l'autre : leurs paramètres doivent rester identiques des deux côtés.
+// codegen.c declares some of these functions (declare_runtime), and prelude.azr the
+// others: their parameters must stay identical on both sides.
 
-// Rend visibles les fonctions de Linux : memmem, getline, sigaltstack...
+// Makes the Linux functions visible: memmem, getline, sigaltstack...
 #define _GNU_SOURCE
 
 #include <errno.h>
@@ -21,74 +21,74 @@
 #include <sys/resource.h>
 #include <unistd.h>
 
-// Un objet compté. references est le nombre d'endroits qui le possèdent. Une
-// valeur négative désigne une constante du programme, jamais comptée ni libérée.
-// destroy rend les objets que celui-ci possède avec azur_rt_drop, ou vaut NULL s'il
-// n'en contient pas. Celles des structs sont créées par codegen.c.
+// A counted object. references is the number of places that own it. A negative value
+// marks a constant of the program, never counted nor freed. destroy releases the objects
+// owned by this one with azur_rt_drop, or is NULL if it holds none. Those of structs are
+// created by codegen.c.
 typedef struct Object Object;
 typedef void Destroy(Object *object, Object **dead);
 struct Object {
     union {
         int64_t references;
-        Object *next_dead; // Une fois mort : voir azur_rt_drop.
+        Object *next_dead; // Once dead: see azur_rt_drop.
     };
     Destroy *destroy;
 };
 
-// codegen.c crée des constantes de cette forme (generate_string). bytes finit par
-// un '\0', non compté dans length, pour servir aussi de texte en C.
+// codegen.c creates constants of this shape (generate_string). bytes ends with a '\0',
+// not counted in length, so that it also works as a C string.
 typedef struct {
     Object object;
     int64_t length;
     char bytes[];
 } String;
 
-// Une struct que des champs weak peuvent désigner a un troisième champ caché. Ces champs ne
-// contiennent pas son adresse mais celle de weak, un objet compté comme les autres, qui
-// oublie la struct quand elle est libérée.
+// A struct that weak fields may point to has a third hidden field. Those fields do not hold
+// its address but the address of weak, an object counted like the others, which forgets the
+// struct when it is freed.
 typedef struct Weak Weak;
 typedef struct {
     Object object;
-    Weak *weak; // NULL tant qu'aucun champ weak ne l'a désignée.
+    Weak *weak; // NULL as long as no weak field has pointed to it.
 } WeakTarget;
 
 struct Weak {
     Object object;
-    WeakTarget *target; // NULL une fois la struct libérée.
+    WeakTarget *target; // NULL once the struct is freed.
 };
 
-// Tableau. codegen.c lit ces champs directement (array_layout).
+// Array. codegen.c reads these fields directly (array_layout).
 typedef struct {
     Object object;
     int64_t length;
-    int64_t capacity; // Nombre de cases réservées dans data.
-    char *data;       // Les valeurs, l'une après l'autre.
+    int64_t capacity; // Number of elements reserved in data.
+    char *data;       // The values, one after the other.
 } Array;
 
-// Une clé de dictionnaire et sa valeur.
+// A dictionary key and its value.
 typedef struct {
-    int64_t key;   // L'int, ou l'adresse du String.
-    int64_t value; // Assez grand pour tous les types d'Azur. Écrit par codegen.c.
+    int64_t key;   // The int, or the address of the String.
+    int64_t value; // Large enough for every Azur type. Written by codegen.c.
     uint64_t hash;
     bool has_string_key;
     bool is_removed;
 } Entry;
 
-// Dictionnaire. entries garde l'ordre d'ajout. slots sert à trouver une clé : on commence à
-// la place que donne son hash, et on avance jusqu'à la trouver ou jusqu'à une place vide.
-// codegen.c lit directement length et additions (dictionary_layout).
+// Dictionary. entries keeps the insertion order. slots is used to find a key: start at the
+// place given by its hash, and move forward until the key or an empty place is found.
+// codegen.c reads length and additions directly (dictionary_layout).
 typedef struct {
     Object object;
-    int64_t length;      // Nombre de clés présentes.
-    int64_t additions;   // Nombre de clés ajoutées depuis sa création.
-    int64_t entry_count; // Cases utilisées dans entries, clés retirées comprises.
-    int64_t capacity;    // Cases réservées : 0 ou une puissance de 2.
+    int64_t length;      // Number of keys present.
+    int64_t additions;   // Number of keys added since its creation.
+    int64_t entry_count; // Used places in entries, removed keys included.
+    int64_t capacity;    // Reserved places: 0 or a power of 2.
     Entry *entries;
-    int64_t *slots; // 2 * capacity places : 0 si vide, sinon le rang dans entries plus 1.
-    bool has_objects; // Les valeurs sont des objets.
+    int64_t *slots; // 2 * capacity places: 0 if empty, otherwise the rank in entries plus 1.
+    bool has_objects; // The values are objects.
 } Dictionary;
 
-// Ce que contient un any. codegen.c ne lit pas ces champs lui-même. nil est l'adresse nulle.
+// What an any holds. codegen.c does not read these fields itself. nil is the null address.
 typedef enum { ANY_NIL, ANY_INT, ANY_FLOAT, ANY_BOOL, ANY_STRING, ANY_TABLE } AnyKind;
 
 typedef struct {
@@ -99,8 +99,8 @@ typedef struct {
         double float_value;
         bool bool_value;
         String *string;
-        Dictionary *table; // Ses valeurs sont des Any.
-        Object *content;   // string ou table, au choix.
+        Dictionary *table; // Its values are Any.
+        Object *content;   // string or table, either one.
     };
 } Any;
 
@@ -168,7 +168,7 @@ String *azur_rt_any_type(const Any *any);
 String *azur_rt_string_from_any(const Any *any);
 void azur_rt_print_any(const Any *any);
 
-// Appelées par prelude.azr.
+// Called by prelude.azr.
 String *azur_rt_sub(const String *text, int64_t first, int64_t last);
 int64_t azur_rt_find(const String *text, const String *searched, int64_t start);
 Array *azur_rt_split(const String *text, const String *separator);
@@ -181,42 +181,42 @@ double azur_rt_to_float(const String *text);
 String *azur_rt_read_line(void);
 Array *azur_rt_program_args(void);
 
-// Produite par codegen.c : lance le programme Azur.
+// Produced by codegen.c: starts the Azur program.
 void azur_start(void);
 
 // --- Messages ---
-// Tous les messages affichés par un programme compilé sont ici. Même format que
-// ceux du compilateur, avec les codes E02xx.
+// All the messages printed by a compiled program are here. Same format as those of the
+// compiler, with the E02xx codes.
 
-#define OVERFLOW_MESSAGE "dépassement, le résultat ne tient pas dans un int"
-#define DIVISION_MESSAGE "division par zéro"
-#define STEP_MESSAGE "le pas d'un for ne peut pas être 0"
-#define CONVERSION_MESSAGE "ce float ne tient pas dans un int"
-#define OUTSIDE_MESSAGE "indice %" PRId64 " hors limites (longueur %" PRId64 ")"
+#define OVERFLOW_MESSAGE "overflow, the result does not fit in an int"
+#define DIVISION_MESSAGE "division by zero"
+#define STEP_MESSAGE "the step of a for cannot be 0"
+#define CONVERSION_MESSAGE "this float does not fit in an int"
+#define OUTSIDE_MESSAGE "index %" PRId64 " out of bounds (length %" PRId64 ")"
 #define REMOVE_MESSAGE                                                              \
-    "seule la dernière case peut recevoir nil (indice %" PRId64 ", longueur %" PRId64 ")"
-#define C_INT_MESSAGE "cet int ne tient pas dans un c_int (32 bits)"
-#define CONTRACT_MESSAGE "contrat non respecté : "
-#define ADDED_KEY_MESSAGE "clé ajoutée au dictionnaire pendant son parcours par pairs"
-#define ANY_MESSAGE "mauvais type dans un any : %s attendu, %s reçu"
+    "only the last element can be set to nil (index %" PRId64 ", length %" PRId64 ")"
+#define C_INT_MESSAGE "this int does not fit in a c_int (32 bits)"
+#define CONTRACT_MESSAGE "contract broken: "
+#define ADDED_KEY_MESSAGE "key added to the dictionary while pairs was going through it"
+#define ANY_MESSAGE "wrong type in an any: expected %s, got %s"
 #define STACK_MESSAGE                                                               \
-    "azur: erreur E0210 : trop d'appels imbriqués, sans doute une récursion infinie\n"
-#define OUTPUT_MESSAGE "azur: erreur E0203 : écriture de la sortie impossible\n"
-#define MEMORY_MESSAGE "azur: erreur E0206 : mémoire insuffisante\n"
+    "azur: error E0210: too many nested calls, probably an infinite recursion\n"
+#define OUTPUT_MESSAGE "azur: error E0203: cannot write the output\n"
+#define MEMORY_MESSAGE "azur: error E0206: out of memory\n"
 
-// --- Erreurs ---
+// --- Errors ---
 
 static String *copy_bytes(const char *bytes, size_t length);
 static void *check_memory(void *memory);
 
-// Vrai entre une erreur rattrapable et la fin du pcall qui la rattrape. Le code produit
-// lit cette variable après chaque appel : si elle est vraie, la fonction en cours rend ses
-// objets et revient aussitôt à son appelante.
+// True between a catchable error and the end of the pcall that catches it. The generated
+// code reads this variable after each call: if it is true, the current function releases its
+// objects and returns to its caller at once.
 bool azur_rt_has_failed;
-static int64_t pcall_depth;   // Nombre de pcall en cours.
-static String *error_message; // Seulement quand azur_rt_has_failed est vrai.
+static int64_t pcall_depth;   // Number of pcall in progress.
+static String *error_message; // Only when azur_rt_has_failed is true.
 
-// Revient à l'appelant si un pcall est en cours, sinon arrête le programme.
+// Returns to the caller if a pcall is in progress, otherwise stops the program.
 static void raise_error(const char *file, int64_t line, int64_t column, const char *code,
                         const char *message, size_t length) {
     if (pcall_depth > 0) {
@@ -224,9 +224,9 @@ static void raise_error(const char *file, int64_t line, int64_t column, const ch
         azur_rt_has_failed = true;
         return;
     }
-    // Ce que print a déjà affiché doit apparaître avant l'erreur.
+    // What print has already written must appear before the error.
     fflush(stdout);
-    fprintf(stderr, "%s:%" PRId64 ":%" PRId64 ": erreur %s : ", file, line, column, code);
+    fprintf(stderr, "%s:%" PRId64 ":%" PRId64 ": error %s: ", file, line, column, code);
     fwrite(message, 1, length, stderr);
     fputc('\n', stderr);
     exit(EXIT_FAILURE);
@@ -261,12 +261,12 @@ void azur_rt_added_key(const char *file, int64_t line, int64_t column) {
     raise_text(file, line, column, "E0213", ADDED_KEY_MESSAGE);
 }
 
-// error("...") dans le programme.
+// error("...") in the program.
 void azur_rt_error(const char *file, int64_t line, int64_t column, const String *message) {
     raise_error(file, line, column, "E0211", message->bytes, (size_t)message->length);
 }
 
-// contract cite la condition, par exemple « requires n > 0 ».
+// contract quotes the condition, for example "requires n > 0".
 void azur_rt_contract(const char *file, int64_t line, int64_t column, const char *contract) {
     size_t length = strlen(CONTRACT_MESSAGE) + strlen(contract);
     char *message = check_memory(malloc(length + 1));
@@ -275,7 +275,7 @@ void azur_rt_contract(const char *file, int64_t line, int64_t column, const char
     free(message);
 }
 
-// format contient deux %d : l'indice, puis la longueur.
+// format contains two %d: the index, then the length.
 static void raise_index_error(const char *file, int64_t line, int64_t column,
                               const char *code, const char *format, int64_t index,
                               int64_t length) {
@@ -289,12 +289,12 @@ void azur_rt_outside(const char *file, int64_t line, int64_t column, int64_t ind
     raise_index_error(file, line, column, "E0207", OUTSIDE_MESSAGE, index, length);
 }
 
-// Le code produit appelle la fonction entre begin_pcall et end_pcall.
+// The generated code calls the function between begin_pcall and end_pcall.
 void azur_rt_begin_pcall(void) {
     pcall_depth++;
 }
 
-// Renvoie le message de l'erreur, ou NULL si tout s'est bien passé.
+// Returns the error message, or NULL if everything went well.
 String *azur_rt_end_pcall(void) {
     pcall_depth--;
     if (!azur_rt_has_failed) {
@@ -304,12 +304,12 @@ String *azur_rt_end_pcall(void) {
     return error_message;
 }
 
-// --- Objets ---
-// NULL représente nil : le compter ou le rendre est permis et ne fait rien. codegen.c écrit
-// lui-même les fonctions qui augmentent et diminuent le compteur : ce sont les plus
-// appelées de toutes, et LLVM peut alors les recopier là où elles servent.
+// --- Objects ---
+// NULL represents nil: counting or releasing it is allowed and does nothing. codegen.c
+// itself writes the functions that raise and lower the counter: they are the most called of
+// all, and LLVM can then copy them where they are used.
 
-// Renvoie memory, ou arrête le programme si la réservation a échoué.
+// Returns memory, or stops the program if the allocation failed.
 static void *check_memory(void *memory) {
     if (memory == NULL) {
         fflush(stdout);
@@ -319,7 +319,7 @@ static void *check_memory(void *memory) {
     return memory;
 }
 
-// Mémoire non initialisée après l'en-tête. L'objet appartient à l'appelant.
+// Memory is not initialized after the header. The object belongs to the caller.
 Object *azur_rt_new_object(int64_t size, Destroy *destroy) {
     Object *object = check_memory(malloc((size_t)size));
     object->references = 1;
@@ -327,9 +327,9 @@ Object *azur_rt_new_object(int64_t size, Destroy *destroy) {
     return object;
 }
 
-// Rend une référence. Si c'était la dernière, l'objet rejoint la liste dead au lieu
-// d'être libéré tout de suite. Sinon, libérer une liste chaînée d'un million
-// d'éléments ferait un million d'appels imbriqués, et la pile n'y suffirait pas.
+// Gives back a reference. If it was the last one, the object joins the dead list instead of
+// being freed right away. Otherwise, freeing a linked list of a million elements would make
+// a million nested calls, and the stack would not be enough.
 void azur_rt_drop(Object *object, Object **dead) {
     if (object == NULL || object->references < 0) {
         return;
@@ -341,11 +341,11 @@ void azur_rt_drop(Object *object, Object **dead) {
     }
 }
 
-// Libère un objet dont le compteur vient d'arriver à zéro, et ceux qu'il était seul à
-// posséder.
+// Frees an object whose counter has just reached zero, and those that it was the only one
+// to own.
 void azur_rt_destroy(Object *object) {
     if (object->destroy == NULL) {
-        free(object); // Le cas le plus courant : un texte, ou une struct sans objet.
+        free(object); // The most common case: a string, or a struct without objects.
         return;
     }
     Object *dead = object;
@@ -361,7 +361,7 @@ void azur_rt_destroy(Object *object) {
 }
 
 
-// Comme .release dans codegen.c, pour les endroits où la vitesse ne compte pas.
+// Like .release in codegen.c, for the places where speed does not matter.
 void azur_rt_release(Object *object) {
     Object *dead = NULL;
     azur_rt_drop(object, &dead);
@@ -370,16 +370,16 @@ void azur_rt_release(Object *object) {
     }
 }
 
-// Comme .retain dans codegen.c.
+// Like .retain in codegen.c.
 static void retain(Object *object) {
     if (object != NULL && object->references >= 0) {
         object->references++;
     }
 }
 
-// --- Références weak ---
+// --- weak references ---
 
-// Ce qu'il faut ranger dans un champ weak pour désigner target. L'appelant le possède.
+// What to store in a weak field to point to target. The caller owns it.
 Weak *azur_rt_weak_from(WeakTarget *target) {
     if (target == NULL) {
         return NULL;
@@ -392,12 +392,12 @@ Weak *azur_rt_weak_from(WeakTarget *target) {
     return target->weak;
 }
 
-// Ce que désigne un champ weak, ou NULL. La struct n'est que prêtée.
+// What a weak field points to, or NULL. The struct is only borrowed.
 WeakTarget *azur_rt_weak_target(const Weak *weak) {
     return weak != NULL ? weak->target : NULL;
 }
 
-// target va être libérée : ses champs weak vaudront nil. Même usage que azur_rt_drop.
+// target is about to be freed: its weak fields will be nil. Same usage as azur_rt_drop.
 void azur_rt_forget_target(WeakTarget *target, Object **dead) {
     if (target->weak != NULL) {
         target->weak->target = NULL;
@@ -405,7 +405,7 @@ void azur_rt_forget_target(WeakTarget *target, Object **dead) {
     }
 }
 
-// --- Tableaux ---
+// --- Arrays ---
 
 static void destroy_array(Object *object, Object **dead) {
     (void)dead;
@@ -421,7 +421,7 @@ static void destroy_array_of_objects(Object *object, Object **dead) {
     free(array->data);
 }
 
-// Les length premières cases sont à remplir par l'appelant.
+// The first length elements are to be filled by the caller.
 Array *azur_rt_new_array(int64_t length, int64_t element_size, bool has_objects) {
     Destroy *destroy = has_objects ? destroy_array_of_objects : destroy_array;
     Array *array = (Array *)azur_rt_new_object(sizeof(Array), destroy);
@@ -431,18 +431,18 @@ Array *azur_rt_new_array(int64_t length, int64_t element_size, bool has_objects)
     return array;
 }
 
-// Garantit la place d'une valeur de plus.
+// Guarantees room for one more value.
 static void grow_array(Array *array, int64_t element_size) {
     if (array->length == array->capacity) {
-        // Doubler évite de tout recopier à chaque ajout.
+        // Doubling avoids copying everything at each addition.
         array->capacity = array->capacity > 0 ? array->capacity * 2 : 4;
         size_t size = (size_t)(array->capacity * element_size);
         array->data = check_memory(realloc(array->data, size));
     }
 }
 
-// Ajoute une case remplie de zéros à la fin. index doit être celui de cette case :
-// un tableau n'a jamais de trou.
+// Adds an element filled with zeros at the end. index must be the index of that element: an
+// array never has a hole.
 void azur_rt_array_append(const char *file, int64_t line, int64_t column, Array *array,
                           int64_t index, int64_t element_size) {
     if (index != array->length + 1) {
@@ -468,7 +468,7 @@ void azur_rt_array_remove(const char *file, int64_t line, int64_t column, Array 
     }
 }
 
-// --- Dictionnaires ---
+// --- Dictionaries ---
 
 static void destroy_dictionary(Object *object, Object **dead) {
     Dictionary *dictionary = (Dictionary *)object;
@@ -491,15 +491,15 @@ static void destroy_dictionary(Object *object, Object **dead) {
 Dictionary *azur_rt_new_dictionary(bool has_objects) {
     Dictionary *dictionary =
         (Dictionary *)azur_rt_new_object(sizeof(Dictionary), destroy_dictionary);
-    // Tout le reste vaut zéro, sauf l'en-tête déjà rempli.
+    // Everything else is zero, except the header, already filled.
     Object header = dictionary->object;
     *dictionary = (Dictionary){.object = header, .has_objects = has_objects};
     return dictionary;
 }
 
-// Nombre qui dépend de toute la clé, pour répartir les clés dans slots.
+// Number that depends on the whole key, to spread the keys over slots.
 static uint64_t hash_key(int64_t key, bool is_string) {
-    uint64_t hash = 14695981039346656037u; // Méthode FNV-1a, avec ses deux constantes.
+    uint64_t hash = 14695981039346656037u; // FNV-1a method, with its two constants.
     if (is_string) {
         const String *text = (const String *)key;
         for (int64_t i = 0; i < text->length; i++) {
@@ -508,7 +508,7 @@ static uint64_t hash_key(int64_t key, bool is_string) {
     } else {
         hash = (hash ^ (uint64_t)key) * 1099511628211u;
     }
-    return hash ^ (hash >> 32); // slots n'utilise que les bits du bas.
+    return hash ^ (hash >> 32); // slots only uses the low bits.
 }
 
 static bool has_key(const Entry *entry, int64_t key, bool is_string) {
@@ -518,14 +518,14 @@ static bool has_key(const Entry *entry, int64_t key, bool is_string) {
                                                (const String *)key)));
 }
 
-// Renvoie NULL si la clé est absente.
+// Returns NULL if the key is missing.
 static Entry *find_entry(const Dictionary *dictionary, int64_t key, bool is_string,
                          uint64_t hash) {
     if (dictionary->length == 0) {
         return NULL;
     }
     uint64_t mask = (uint64_t)dictionary->capacity * 2 - 1;
-    // Il y a toujours une place vide, car slots est deux fois plus grand que entries.
+    // There is always an empty place, because slots is twice as large as entries.
     for (uint64_t slot = hash & mask; dictionary->slots[slot] != 0; slot = (slot + 1) & mask) {
         Entry *entry = &dictionary->entries[dictionary->slots[slot] - 1];
         if (entry->hash == hash && !entry->is_removed && has_key(entry, key, is_string)) {
@@ -535,7 +535,7 @@ static Entry *find_entry(const Dictionary *dictionary, int64_t key, bool is_stri
     return NULL;
 }
 
-// Range entry à la fin de entries, où il doit rester une case.
+// Stores entry at the end of entries, where one place must remain.
 static Entry *append_entry(Dictionary *dictionary, Entry entry) {
     uint64_t mask = (uint64_t)dictionary->capacity * 2 - 1;
     uint64_t slot = entry.hash & mask;
@@ -549,7 +549,7 @@ static Entry *append_entry(Dictionary *dictionary, Entry entry) {
     return place;
 }
 
-// Fait de la place : oublie les clés retirées, et réserve deux fois celle qui sert.
+// Makes room: forgets the removed keys, and reserves twice what is used.
 static void grow_dictionary(Dictionary *dictionary) {
     Entry *old = dictionary->entries;
     int64_t old_count = dictionary->entry_count;
@@ -570,14 +570,14 @@ static void grow_dictionary(Dictionary *dictionary) {
     free(old);
 }
 
-// Adresse de la valeur, ou NULL si la clé est absente.
+// Address of the value, or NULL if the key is missing.
 int64_t *azur_rt_dictionary_find(const Dictionary *dictionary, int64_t key, bool is_string) {
     Entry *entry = find_entry(dictionary, key, is_string, hash_key(key, is_string));
     return entry != NULL ? &entry->value : NULL;
 }
 
-// Adresse de la valeur, après avoir ajouté la clé si elle manque. Une nouvelle valeur
-// contient des zéros, donc nil. key reste à l'appelant : le dictionnaire la compte à part.
+// Address of the value, after adding the key if it is missing. A new value holds zeros,
+// so nil. key stays with the caller: the dictionary counts it separately.
 int64_t *azur_rt_dictionary_add(Dictionary *dictionary, int64_t key, bool is_string) {
     uint64_t hash = hash_key(key, is_string);
     Entry *entry = find_entry(dictionary, key, is_string, hash);
@@ -596,13 +596,13 @@ int64_t *azur_rt_dictionary_add(Dictionary *dictionary, int64_t key, bool is_str
     return &append_entry(dictionary, added)->value;
 }
 
-// Ne fait rien si la clé est absente, comme en Lua.
+// Does nothing if the key is missing, as in Lua.
 void azur_rt_dictionary_remove(Dictionary *dictionary, int64_t key, bool is_string) {
     Entry *entry = find_entry(dictionary, key, is_string, hash_key(key, is_string));
     if (entry == NULL) {
         return;
     }
-    // La case reste utilisée : un parcours en cours garde ainsi sa position.
+    // The place stays used: a loop in progress thus keeps its position.
     entry->is_removed = true;
     dictionary->length--;
     if (entry->has_string_key) {
@@ -613,7 +613,7 @@ void azur_rt_dictionary_remove(Dictionary *dictionary, int64_t key, bool is_stri
     }
 }
 
-// Pour pairs : donne la clé suivante à partir de position, qui avance, ou NULL à la fin.
+// For pairs: gives the next key from position, which moves forward, or NULL at the end.
 Entry *azur_rt_dictionary_next(const Dictionary *dictionary, int64_t *position) {
     while (*position < dictionary->entry_count) {
         Entry *entry = &dictionary->entries[*position];
@@ -625,7 +625,7 @@ Entry *azur_rt_dictionary_next(const Dictionary *dictionary, int64_t *position) 
     return NULL;
 }
 
-// Range un any, que l'on possède. nil retire la clé, comme en Lua.
+// Stores an any, owned by us. nil removes the key, as in Lua.
 void azur_rt_dictionary_set_any(Dictionary *dictionary, int64_t key, bool is_string,
                                 Any *value) {
     if (value == NULL) {
@@ -669,7 +669,7 @@ Any *azur_rt_any_from_bool(bool value) {
     return any;
 }
 
-// Prend value à l'appelant. Un string? peut valoir nil.
+// Takes value from the caller. A string? may be nil.
 Any *azur_rt_any_from_string(String *value) {
     if (value == NULL) {
         return NULL;
@@ -736,7 +736,7 @@ bool azur_rt_any_to_bool(const char *file, int64_t line, int64_t column, const A
     return any->bool_value;
 }
 
-// L'appelant possède le résultat.
+// The caller owns the result.
 String *azur_rt_any_to_string(const char *file, int64_t line, int64_t column, const Any *any) {
     if (any_kind(any) != ANY_STRING) {
         raise_wrong_any(file, line, column, "string", any);
@@ -759,17 +759,17 @@ Dictionary *azur_rt_any_to_table(const char *file, int64_t line, int64_t column,
 int64_t azur_rt_any_length(const char *file, int64_t line, int64_t column, const Any *any) {
     AnyKind kind = any_kind(any);
     if (kind != ANY_STRING && kind != ANY_TABLE) {
-        raise_wrong_any(file, line, column, "string ou table", any);
+        raise_wrong_any(file, line, column, "string or table", any);
         return 0;
     }
     return kind == ANY_STRING ? any->string->length : any->table->length;
 }
 
-// À appeler avant azur_rt_any_is_string et azur_rt_any_key.
+// To be called before azur_rt_any_is_string and azur_rt_any_key.
 void azur_rt_any_check_key(const char *file, int64_t line, int64_t column, const Any *key) {
     AnyKind kind = any_kind(key);
     if (kind != ANY_STRING && kind != ANY_INT) {
-        raise_wrong_any(file, line, column, "string ou int", key);
+        raise_wrong_any(file, line, column, "string or int", key);
     }
 }
 
@@ -777,19 +777,19 @@ bool azur_rt_any_is_string(const Any *any) {
     return any_kind(any) == ANY_STRING;
 }
 
-// La clé sous la forme qu'attendent les dictionnaires. Un texte n'est que prêté.
+// The key in the form that dictionaries expect. A string is only borrowed.
 int64_t azur_rt_any_key(const Any *key) {
     return key->kind == ANY_STRING ? (int64_t)key->string : key->int_value;
 }
 
-// Compare sans arrondir l'int : au-delà de 2^53, tous n'existent pas en float.
+// Compares without rounding the int: beyond 2^53, not all of them exist as a float.
 static bool is_int_equal(int64_t integer, double real) {
-    // Hors de ces bornes, le C ne sait pas convertir real en int64_t.
+    // Outside these bounds, C cannot convert real to int64_t.
     return real >= -0x1p63 && real < 0x1p63 && (int64_t)real == integer &&
            (double)(int64_t)real == real;
 }
 
-// Comme en Lua : 1 == 1.0, et deux tables sont égales si c'est la même.
+// As in Lua: 1 == 1.0, and two tables are equal if they are the same one.
 bool azur_rt_any_equal(const Any *left, const Any *right) {
     AnyKind kind = any_kind(left);
     if (kind == ANY_INT && any_kind(right) == ANY_FLOAT) {
@@ -822,7 +822,7 @@ String *azur_rt_any_type(const Any *any) {
     return copy_bytes(any_type_name(any), strlen(any_type_name(any)));
 }
 
-// Une table donne seulement « table ».
+// A table only gives "table".
 String *azur_rt_string_from_any(const Any *any) {
     switch (any_kind(any)) {
     case ANY_INT:
@@ -847,35 +847,35 @@ void azur_rt_print_any(const Any *any) {
     azur_rt_release(&text->object);
 }
 
-// --- Texte d'un float ---
+// --- Text of a float ---
 
 #define FLOAT_TEXT_SIZE 32
 
-// Écrit value avec 15 à 17 chiffres, sans perdre d'information : le texte relu
-// redonne exactement la même valeur.
+// Writes value with 15 to 17 digits, without losing information: reading the text back
+// gives exactly the same value.
 static void format_float(double value, char text[FLOAT_TEXT_SIZE]) {
     if (isnan(value)) {
-        // printf écrirait parfois « -nan », un signe qui n'a pas de sens ici.
+        // printf would sometimes write "-nan", a sign that has no meaning here.
         strcpy(text, "nan");
         return;
     }
 
-    // 15 chiffres suffisent souvent, 17 suffisent toujours.
+    // 15 digits are often enough, 17 always are.
     for (int digits = 15; digits <= 17; digits++) {
         snprintf(text, FLOAT_TEXT_SIZE, "%.*g", digits, value);
         if (strtod(text, NULL) == value) {
             break;
         }
     }
-    // « 3 » se lirait comme un int. « inf » et « 1e+20 » n'ont pas ce problème.
+    // "3" would read as an int. "inf" and "1e+20" do not have this problem.
     if (strspn(text, "-0123456789") == strlen(text)) {
         strcat(text, ".0");
     }
 }
 
-// --- Textes ---
+// --- Strings ---
 
-// bytes est à remplir par l'appelant, sauf le '\0' final.
+// bytes is to be filled by the caller, except the final '\0'.
 static String *new_string(size_t length) {
     String *string = (String *)azur_rt_new_object((int64_t)(sizeof(String) + length + 1), NULL);
     string->length = (int64_t)length;
@@ -893,17 +893,17 @@ static String *copy_text(const char *text) {
     return copy_bytes(text, strlen(text));
 }
 
-// Copie un texte venu du C, qui reste à lui : Azur ne le libère jamais.
+// Copies a string coming from C, which keeps it: Azur never frees it.
 String *azur_rt_string_from_c(const char *text) {
     return text != NULL ? copy_text(text) : NULL;
 }
 
-// Bien plus rapide que snprintf, qui doit d'abord lire son format.
+// Much faster than snprintf, which must first read its format.
 String *azur_rt_string_from_int(int64_t value) {
-    char text[20]; // Le plus petit int a 19 chiffres et un signe.
+    char text[20]; // The smallest int has 19 digits and a sign.
     char *end = text + sizeof(text);
     char *start = end;
-    // Sans signe, car l'opposé du plus petit int ne tient pas dans un int.
+    // Unsigned, because the opposite of the smallest int does not fit in an int.
     uint64_t rest = value < 0 ? 0 - (uint64_t)value : (uint64_t)value;
     do {
         start--;
@@ -949,9 +949,9 @@ String *azur_rt_concatenate(const String **parts, int64_t count) {
     return result;
 }
 
-// --- Méthodes des textes ---
+// --- String methods ---
 
-// Une position négative compte depuis la fin, comme en Lua : -1 est le dernier octet.
+// A negative position counts from the end, as in Lua: -1 is the last byte.
 static int64_t absolute_position(const String *text, int64_t position) {
     return position >= 0 ? position : text->length + position + 1;
 }
@@ -969,7 +969,7 @@ String *azur_rt_sub(const String *text, int64_t first, int64_t last) {
     return copy_bytes(length > 0 ? text->bytes + first - 1 : "", length);
 }
 
-// Renvoie 0 si searched est absent.
+// Returns 0 if searched is not found.
 int64_t azur_rt_find(const String *text, const String *searched, int64_t start) {
     start = absolute_position(text, start);
     if (start < 1) {
@@ -984,7 +984,7 @@ int64_t azur_rt_find(const String *text, const String *searched, int64_t start) 
     return found != NULL ? found - text->bytes + 1 : 0;
 }
 
-// Renvoie -1 si cette position n'existe pas.
+// Returns -1 if this position does not exist.
 int64_t azur_rt_byte(const String *text, int64_t index) {
     index = absolute_position(text, index);
     if (index < 1 || index > text->length) {
@@ -993,14 +993,14 @@ int64_t azur_rt_byte(const String *text, int64_t index) {
     return (unsigned char)text->bytes[index - 1];
 }
 
-// Ajoute un texte à la fin d'un tableau de string, qui le possède ensuite.
+// Adds a string at the end of an array of string, which then owns it.
 static void append_string(Array *array, String *string) {
     grow_array(array, sizeof(String *));
     ((String **)array->data)[array->length] = string;
     array->length++;
 }
 
-// Un séparateur vide coupe entre tous les octets, comme en Luau.
+// An empty separator cuts between all the bytes, as in Luau.
 Array *azur_rt_split(const String *text, const String *separator) {
     Array *parts = azur_rt_new_array(0, sizeof(String *), true);
     const char *start = text->bytes;
@@ -1040,13 +1040,13 @@ String *azur_rt_join(const Array *texts, const String *separator) {
     return result;
 }
 
-// --- Texte vers nombre ---
+// --- String to number ---
 
 #define SPACES " \t\r\n"
 
-// Lit un nombre écrit seulement avec les caractères de allowed, entouré ou non d'espaces.
-// strtoll et strtod acceptent aussi « 0x1F » ou « inf », qui n'existent pas en Azur : d'où
-// ce contrôle. Renvoie le début du nombre, ou NULL si un autre caractère est présent.
+// Reads a number written only with the characters of allowed, with or without spaces around
+// it. strtoll and strtod also accept "0x1F" or "inf", which do not exist in Azur: hence
+// this check. Returns the start of the number, or NULL if another character is present.
 static const char *number_start(const String *text, const char *allowed) {
     const char *start = text->bytes + strspn(text->bytes, SPACES);
     const char *end = start + strspn(start, allowed);
@@ -1054,7 +1054,7 @@ static const char *number_start(const String *text, const char *allowed) {
     return end == text->bytes + text->length ? start : NULL;
 }
 
-// end est l'endroit où la lecture du nombre s'est arrêtée.
+// end is where the reading of the number stopped.
 static bool is_whole_number(const char *start, const char *end) {
     return end != start && end[strspn(end, SPACES)] == '\0';
 }
@@ -1070,7 +1070,7 @@ bool azur_rt_is_int(const String *text) {
     return is_whole_number(start, end) && errno != ERANGE;
 }
 
-// text doit être accepté par azur_rt_is_int.
+// text must be accepted by azur_rt_is_int.
 int64_t azur_rt_to_int(const String *text) {
     return strtoll(text->bytes, NULL, 10);
 }
@@ -1085,12 +1085,12 @@ bool azur_rt_is_float(const String *text) {
     return is_whole_number(start, end) && isfinite(value);
 }
 
-// text doit être accepté par azur_rt_is_float.
+// text must be accepted by azur_rt_is_float.
 double azur_rt_to_float(const String *text) {
     return strtod(text->bytes, NULL);
 }
 
-// --- Entrées ---
+// --- Input ---
 
 String *azur_rt_read_line(void) {
     char *line = NULL;
@@ -1107,7 +1107,7 @@ String *azur_rt_read_line(void) {
     return result;
 }
 
-// Rangés par main, car seule elle les reçoit.
+// Stored by main, because only main receives them.
 static int argument_count;
 static char **argument_texts;
 
@@ -1119,7 +1119,7 @@ Array *azur_rt_program_args(void) {
     return arguments;
 }
 
-// --- Affichage ---
+// --- Output ---
 
 void azur_rt_print_string(const String *string) {
     fwrite(string->bytes, 1, (size_t)string->length, stdout);
@@ -1140,15 +1140,15 @@ void azur_rt_print_bool(bool value) {
     puts(value ? "true" : "false");
 }
 
-// --- Récursion infinie ---
-// Chaque appel en cours occupe un peu de la pile, dont la taille est limitée. Quand elle
-// est pleine, Linux envoie SIGSEGV. Un contrôle à chaque appel ralentirait fib(40) de
-// 22 % : on intercepte donc ce signal, ce qui ne coûte rien.
+// --- Infinite recursion ---
+// Each call in progress takes a bit of the stack, whose size is limited. When it is full,
+// Linux sends SIGSEGV. A check at each call would slow fib(40) down by 22 %: so we catch
+// this signal instead, which costs nothing.
 
-// Adresse proche du début de la pile, qui grandit vers les adresses plus petites.
+// Address close to the start of the stack, which grows towards smaller addresses.
 static char *stack_start;
 
-// La pile est pleine : la fonction qui reçoit le signal a besoin de la sienne.
+// The stack is full: the function that receives the signal needs its own.
 static char signal_stack[64 * 1024];
 
 static bool is_stack_overflow(const char *address) {
@@ -1156,8 +1156,8 @@ static bool is_stack_overflow(const char *address) {
     if (getrlimit(RLIMIT_STACK, &limit) != 0 || limit.rlim_cur == RLIM_INFINITY) {
         return false;
     }
-    // Marge des deux côtés : le système place aussi l'environnement dans la pile, et une
-    // fonction peut écrire un peu au-delà de la fin.
+    // Margin on both sides: the system also puts the environment in the stack, and a function
+    // may write slightly beyond the end.
     const int64_t margin = 8 * 1024 * 1024;
     int64_t distance = (stack_start - address) - (int64_t)limit.rlim_cur;
     return distance > -margin && distance < margin;
@@ -1166,12 +1166,12 @@ static bool is_stack_overflow(const char *address) {
 static void handle_segfault(int signal_number, siginfo_t *information, void *context) {
     (void)context;
     if (is_stack_overflow(information->si_addr)) {
-        fflush(stdout); // Ce que print a déjà affiché ne doit pas être perdu.
+        fflush(stdout); // What print has already written must not be lost.
         ssize_t written = write(STDERR_FILENO, STACK_MESSAGE, strlen(STACK_MESSAGE));
-        (void)written; // Plus rien à faire si même stderr est fermé.
+        (void)written; // Nothing more to do if even stderr is closed.
         _exit(EXIT_FAILURE);
     }
-    // Faute d'une bibliothèque C : le programme plante normalement en revenant.
+    // Fault of a C library: the program crashes normally on return.
     signal(signal_number, SIG_DFL);
 }
 
@@ -1184,7 +1184,7 @@ static void watch_stack(void) {
     sigaction(SIGSEGV, &action, NULL);
 }
 
-// --- Démarrage ---
+// --- Start ---
 
 int main(int argc, char **argv) {
     char here;
@@ -1194,7 +1194,7 @@ int main(int argc, char **argv) {
     watch_stack();
     azur_start();
 
-    // printf garde le texte en attente : un disque plein ne se voit qu'ici.
+    // printf keeps the text waiting: a full disk only shows up here.
     if (fflush(stdout) != 0 || ferror(stdout)) {
         fputs(OUTPUT_MESSAGE, stderr);
         return EXIT_FAILURE;

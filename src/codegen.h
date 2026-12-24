@@ -1,8 +1,8 @@
-// Rôle : quatrième étape, traduire l'arbre en code machine avec LLVM.
-// Reçoit : un programme accepté par le vérificateur.
-// Produit : un fichier objet, ou le code LLVM sous forme de texte.
+// Role: fourth step, translate the tree into machine code with LLVM.
+// Receives: a program accepted by the checker.
+// Produces: an object file, or the LLVM code as text.
 //
-// Rien ici ne montre LLVM : tous ses appels restent dans codegen.c.
+// Nothing here shows LLVM: all its calls stay in codegen.c.
 
 #ifndef AZUR_CODEGEN_H
 #define AZUR_CODEGEN_H
@@ -11,16 +11,16 @@
 
 #include <stdbool.h>
 
-// Ces fonctions renvoient false après avoir affiché un message. release demande un
-// programme plus rapide, sans les contrats, mais plus long à compiler.
+// These functions return false after printing a message. release asks for a faster
+// program, without the contracts, but slower to compile.
 bool codegen_write_object(Program *program, const char *object_path, bool release);
 
-// Affiche sur stdout le code LLVM avant optimisation, plus facile à relier au
-// code Azur.
+// Prints the LLVM code before optimization on stdout, easier to relate to the
+// Azur code.
 bool codegen_print_llvm(Program *program);
 
-// À appeler une seule fois, à la fin du compilateur. LLVM réserve de la mémoire
-// dès son chargement, même si on ne génère aucun code.
+// To call only once, at the end of the compiler. LLVM reserves memory as soon as it
+// is loaded, even if no code is generated.
 void codegen_shutdown(void);
 
 #endif

@@ -1,11 +1,11 @@
-// Rôle : charger tous les fichiers d'un programme.
-// Reçoit : le chemin du fichier principal et celui du prélude.
-// Produit : un Program dont chaque Module est lu, dans l'ordre où il faut les traiter.
+// Role: load all the files of a program.
+// Receives: the path of the main file and that of the prelude.
+// Produces: a Program where each Module is read, in the order they must be processed.
 //
-// Chaque import d'un fichier est chargé juste avant lui dans la liste, avec la même
-// fonction. Un fichier importé à plusieurs endroits n'est lu qu'une fois.
+// Each import of a file is loaded just before it in the list, with the same
+// function. A file imported in several places is read only once.
 
-// Rend visible stat.
+// Makes stat visible.
 #define _POSIX_C_SOURCE 200809L
 
 #include "modules.h"
@@ -18,16 +18,16 @@
 #include <string.h>
 #include <sys/stat.h>
 
-// --- Lecture du source ---
+// --- Reading the source ---
 
 typedef struct {
     char *text;
     size_t length;
 } Source;
 
-// Lit le flux jusqu'au bout en agrandissant le tampon au besoin : demander la
-// taille à l'avance ne marche pas avec tous les fichiers (dossier, tube).
-// Renvoie false si la lecture échoue.
+// Reads the stream to the end, growing the buffer as needed: asking for the
+// size in advance does not work with every file (directory, pipe).
+// Returns false if the reading fails.
 static bool read_stream(FILE *stream, Source *source) {
     size_t capacity = 4096;
     source->length = 0;
@@ -41,7 +41,7 @@ static bool read_stream(FILE *stream, Source *source) {
             return false;
         }
         if (source->length < capacity) {
-            source->text[source->length] = '\0'; // Exigé par le lexer.
+            source->text[source->length] = '\0'; // Required by the lexer.
             return true;
         }
 
@@ -56,7 +56,7 @@ static bool read_stream(FILE *stream, Source *source) {
     exit(EXIT_FAILURE);
 }
 
-// En cas de succès, l'appelant doit libérer source->text.
+// On success, the caller must free source->text.
 static bool read_file(const char *path, Source *source) {
     FILE *stream = fopen(path, "rb");
     if (stream == NULL) {
@@ -69,8 +69,8 @@ static bool read_file(const char *path, Source *source) {
 
 // --- Imports ---
 
-// Chemin du fichier importé : celui qui est écrit, à partir du dossier de importer, avec
-// .azr à la fin. L'appelant doit libérer le résultat.
+// Path of the imported file: the one that is written, starting from the directory of importer, with
+// .azr at the end. The caller must free the result.
 static char *import_path(const Module *importer, const Import *import) {
     const char *slash = strrchr(importer->file, '/');
     size_t directory = slash != NULL ? (size_t)(slash - importer->file) + 1 : 0;
@@ -78,7 +78,7 @@ static char *import_path(const Module *importer, const Import *import) {
 
     char *name = path + directory;
     size_t length = decode_string(import->path, name);
-    // Un chemin complet, comme "/home/bob/outils", ne part pas du dossier.
+    // A full path, like "/home/bob/tools", does not start from the directory.
     if (length > 0 && name[0] == '/') {
         memmove(path, name, length);
         name = path;
@@ -89,7 +89,7 @@ static char *import_path(const Module *importer, const Import *import) {
     return path;
 }
 
-// Le même fichier peut s'écrire de plusieurs façons : a, ./a, ../dossier/a.
+// The same file can be written in several ways: a, ./a, ../folder/a.
 static bool is_same_file(const char *first, const char *second) {
     struct stat first_status;
     struct stat second_status;
@@ -109,7 +109,7 @@ static Module *find_module(const Program *program, const char *path) {
 
 static bool load_imports(Diagnostics *diagnostics, Program *program, Module *module);
 
-// Lit module, qui contient son source, puis tout ce qu'il importe.
+// Reads module, which holds its source, then everything it imports.
 static bool parse_module(Diagnostics *diagnostics, Program *program, Module *module) {
     diagnostics->file = module->file;
     module->is_loading = true;
@@ -121,7 +121,7 @@ static bool parse_module(Diagnostics *diagnostics, Program *program, Module *mod
 
 static bool load_import(Diagnostics *diagnostics, Program *program, Module *importer,
                         Import *import) {
-    diagnostics->file = importer->file; // Un autre import a pu le changer.
+    diagnostics->file = importer->file; // Another import may have changed it.
     SourcePosition position = {diagnostics, import->path.line, import->path.column};
     char *path = import_path(importer, import);
     import->module = find_module(program, path);
@@ -154,8 +154,8 @@ static bool load_imports(Diagnostics *diagnostics, Program *program, Module *mod
     return true;
 }
 
-// Ajoute à la fin du programme un fichier que personne n'importe, sans analyser son
-// texte. Renvoie NULL s'il est illisible.
+// Adds at the end of the program a file that nobody imports, without analyzing its
+// text. Returns NULL if it is unreadable.
 static Module *add_file(Diagnostics *diagnostics, Program *program, const char *path) {
     diagnostics->file = path;
     Source source;
@@ -163,7 +163,7 @@ static Module *add_file(Diagnostics *diagnostics, Program *program, const char *
         diagnostic_report_unreadable_file(diagnostics);
         return NULL;
     }
-    char *copy = allocate(strlen(path) + 1); // Le module libérera la sienne.
+    char *copy = allocate(strlen(path) + 1); // The module will free its own.
     strcpy(copy, path);
     Module *module = ast_new_module(program, copy, source.text, NULL);
     module->length = source.length;

@@ -6,10 +6,10 @@ function f(n: int): int
   return n
 end
 
-function rien()
+function nothing()
 end
 
-function peut_etre(): int?
+function maybe(): int?
   return nil
 end
 
@@ -27,12 +27,12 @@ function main()
   if not ok then
     print(message)
   end
-  local ok2, r2, m2 = pcall(rien)
-  local ok3, m3 = pcall(rien)
+  local ok2, r2, m2 = pcall(nothing)
+  local ok3, m3 = pcall(nothing)
   if not ok3 then
     print(m3)
   end
-  local ok4, r4 = pcall(peut_etre)
+  local ok4, r4 = pcall(maybe)
   if ok4 then
     print(r4)
   end
@@ -40,7 +40,7 @@ function main()
   pcall(f, "a")
   pcall(print, 1)
   pcall(sqrt, 2.0)
-  pcall(inconnue, 1)
+  pcall(unknown, 1)
   local ok, x = pcall(f, 1)
   local f, y = pcall(f, 1)
   error(1)

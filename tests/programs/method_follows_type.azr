@@ -1,6 +1,6 @@
--- La méthode double vient de base, que ce fichier n'importe pas.
-import "modules/joueur" as joueur
+-- The method double comes from base, which this file does not import.
+import "modules/player" as player
 
 function main()
-  print(joueur.nouveau(5).ici:double())
+  print(player.new(5).here:double())
 end

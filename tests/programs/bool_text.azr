@@ -1,5 +1,5 @@
--- L'optimiseur réduit ces tests au dernier bit de i : les autres bits ne doivent
--- pas arriver jusqu'au runtime.
+-- The optimizer reduces these tests to the last bit of i: the other bits must
+-- not reach the runtime.
 function main()
   for i = 1, 4 do
     print(string(i % 2 ~= 0))

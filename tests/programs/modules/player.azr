@@ -1,0 +1,11 @@
+import "base" as base
+
+export type Player = { here: base.Point, friends: {base.Point} }
+
+export function new(x: int): Player
+  return { here = base.create(x), friends = { base.create(1) } }
+end
+
+export function string.shout(self: string): string
+  return self .. "!"
+end

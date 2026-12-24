@@ -1,5 +1,5 @@
-import "modules/crie1" as c1
-import "modules/crie2" as c2
+import "modules/shout1" as c1
+import "modules/shout2" as c2
 
 function main()
 end

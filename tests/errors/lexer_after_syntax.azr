@@ -1,4 +1,4 @@
--- L'erreur de syntaxe n'empêche pas de voir la suivante, trouvée par le lexer.
+-- The syntax error does not hide the next one, found by the lexer.
 function main()
   local x = 1 +
   local y = 2 @ 3

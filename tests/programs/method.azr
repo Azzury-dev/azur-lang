@@ -1,23 +1,23 @@
-type Joueur = { nom: string, pv: int, amis: {Joueur} }
+type Player = { name: string, hp: int, friends: {Player} }
 
-function creer(nom: string): Joueur
-  return { nom = nom, pv = 50, amis = {} }
+function create(name: string): Player
+  return { name = name, hp = 50, friends = {} }
 end
 
-function Joueur.soigner(self: Joueur, soin: int): Joueur
-  self.pv = self.pv + soin
+function Player.heal(self: Player, healing: int): Player
+  self.hp = self.hp + healing
   return self
 end
 
-function Joueur.decrire(self: Joueur): string
-  return self.nom:entre("<", ">") .. " " .. string(self.pv)
+function Player.describe(self: Player): string
+  return self.name:between("<", ">") .. " " .. string(self.hp)
 end
 
-function string.entre(self: string, avant: string, apres: string): string
-  return avant .. self .. apres
+function string.between(self: string, before: string, after: string): string
+  return before .. self .. after
 end
 
-function {int}.somme(self: {int}): int
+function {int}.sum(self: {int}): int
   local total = 0
   for i = 1, #self do
     total = total + self[i]
@@ -25,10 +25,10 @@ function {int}.somme(self: {int}): int
   return total
 end
 
-function {Joueur}.somme(self: {Joueur}): int
+function {Player}.sum(self: {Player}): int
   local total = 0
   for i = 1, #self do
-    total = total + self[i].pv
+    total = total + self[i].hp
   end
   return total
 end
@@ -42,35 +42,35 @@ function float.double(self: float): float
   return self + self
 end
 
--- Une fonction peut porter le nom d'une méthode.
-function somme(a: int, b: int): int
+-- A function can have the name of a method.
+function sum(a: int, b: int): int
   return a + b
 end
 
--- La méthode retire de son tableau l'objet sur lequel elle travaille.
-function Joueur.quitter(self: Joueur, equipe: {Joueur}): string
-  while #equipe > 0 do
-    equipe[#equipe] = nil
+-- The method removes from its array the object it works on.
+function Player.leave(self: Player, team: {Player}): string
+  while #team > 0 do
+    team[#team] = nil
   end
-  return self.nom .. " part"
+  return self.name .. " leaves"
 end
 
 function main()
-  local bob = creer("Bob" .. string(1))
-  bob:soigner(20):soigner(5)
-  print(bob:decrire())
-  print(creer("Zoé"):decrire():entre("[", "]"))
-  print(({ 1, 2, 3 }):somme())
-  bob.amis[1] = creer("A")
-  bob.amis[2] = creer("B"):soigner(1)
-  print(bob.amis:somme())
-  print(bob.amis[2]:decrire())
-  print(bob.amis[1]:quitter(bob.amis))
-  print(#bob.amis)
-  print((21):double() + somme(1, 2))
+  local bob = create("Bob" .. string(1))
+  bob:heal(20):heal(5)
+  print(bob:describe())
+  print(create("Zoë"):describe():between("[", "]"))
+  print(({ 1, 2, 3 }):sum())
+  bob.friends[1] = create("A")
+  bob.friends[2] = create("B"):heal(1)
+  print(bob.friends:sum())
+  print(bob.friends[2]:describe())
+  print(bob.friends[1]:leave(bob.friends))
+  print(#bob.friends)
+  print((21):double() + sum(1, 2))
   print((1.25):double())
-  print(("a"):entre("b", "c"))
+  print(("a"):between("b", "c"))
   for i = 1, 3 do
-    creer("x"):soigner(i)
+    create("x"):heal(i)
   end
 end

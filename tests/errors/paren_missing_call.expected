@@ -1,1 +1,1 @@
-tests/errors/paren_missing_call.azr:2:14: erreur E0010 : ')' attendu avant 'end'
+tests/errors/paren_missing_call.azr:2:14: error E0010: expected ')' before 'end'

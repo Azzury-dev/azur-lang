@@ -1,19 +1,19 @@
 extern "m" function sqrt(x: float): float
 extern "m" function pow(x: float, y: float): float
 extern "c" function abs(n: c_int): c_int
-extern "c" function strlen(texte: c_string): int
-extern "c" function atoi(texte: c_string): c_int
-extern "c" function puts(texte: c_string): c_int
-extern "c" function getenv(nom: c_string): c_string
+extern "c" function strlen(text: c_string): int
+extern "c" function atoi(text: c_string): c_int
+extern "c" function puts(text: c_string): c_int
+extern "c" function getenv(name: c_string): c_string
 extern "c" function strerror(code: c_int): c_string
-extern "c" function srand(graine: c_int)
+extern "c" function srand(seed: c_int)
 
--- Des noms utilisés par le code produit : ils ne doivent pas se gêner.
+-- Names used by the generated code: they must not disturb each other.
 function text(n: int): string
-  return "texte " .. string(n)
+  return "text: " .. string(n)
 end
 
-function string.nombre(self: string): int
+function string.number(self: string): int
   return atoi(self)
 end
 
@@ -21,14 +21,14 @@ function main()
   print(sqrt(2.0))
   print(pow(2.0, 10.0))
   print(abs(-5) + abs(2147483647))
-  print(strlen("été" .. text(1)))
-  print(("4" .. "2"):nombre() + atoi("-7"))
+  print(strlen("café" .. text(1)))
+  print(("4" .. "2"):number() + atoi("-7"))
   srand(1)
-  print("avant")
+  print("before")
   puts(text(2))
-  print("après")
-  if getenv("VARIABLE_SANS_DOUTE_ABSENTE") == nil then
-    print("absente")
+  print("after")
+  if getenv("VARIABLE_PROBABLY_UNSET") == nil then
+    print("missing")
   end
   local message = strerror(0)
   if message ~= nil then

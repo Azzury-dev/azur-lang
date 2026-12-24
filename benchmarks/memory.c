@@ -1,9 +1,9 @@
-// Rôle : mesurer la mémoire maximale d'un programme.
-// Reçoit : un fichier où écrire le résultat, puis la commande à lancer.
-// Produit : la mémoire en Ko dans ce fichier, et le code de sortie de la commande.
+// Role: measure the maximum memory of a program.
+// Receives: a file where to write the result, then the command to run.
+// Produces: the memory in KB in this file, and the exit code of the command.
 //
-// Ce lanceur doit rester minuscule : Linux compte dans la mesure la mémoire de celui
-// qui lance le programme. Avec Python, tout semblait donc utiliser au moins 16 Mo.
+// This launcher must stay tiny: Linux counts in the measure the memory of the one
+// that starts the program. With Python, everything seemed to use at least 16 MB.
 
 #define _DEFAULT_SOURCE
 

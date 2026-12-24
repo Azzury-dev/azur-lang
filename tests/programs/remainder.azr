@@ -1,5 +1,5 @@
 function main()
-  -- Le reste a le signe du diviseur.
+  -- The remainder has the sign of the divisor.
   print(7 % 2)
   print(-7 % 2)
   print(7 % -2)
@@ -8,14 +8,14 @@ function main()
   print(0 % -5)
   print(1 + 8 % 5 * 2)
 
-  -- Le quotient dépasserait, mais pas le reste.
+  -- The quotient would overflow, but not the remainder.
   local maximum = 9223372036854775807
   local minimum = -maximum - 1
   print(minimum % -1)
   print(minimum % maximum)
   print(maximum % minimum)
 
-  -- Division et reste vont toujours ensemble.
+  -- Division and remainder always go together.
   local a = -17
   local b = 5
   print(a // b * b + a % b)

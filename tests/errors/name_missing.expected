@@ -1,1 +1,1 @@
-tests/errors/name_missing.azr:2:9: erreur E0011 : nom attendu avant 'end'
+tests/errors/name_missing.azr:2:9: error E0011: expected a name before 'end'

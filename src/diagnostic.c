@@ -1,12 +1,12 @@
-// Rôle : regrouper tous les messages d'erreur du compilateur.
-// Reçoit : le genre d'erreur, sa position et le texte concerné.
-// Produit : un message en français sur stderr, ou du JSON sur stdout.
+// Role: hold all the error messages of the compiler.
+// Receives: the kind of error, its position and the text concerned.
+// Produces: a message on stderr, or JSON on stdout.
 //
-// Chaque message est d'abord écrit en mémoire, entre start_report et
-// finish_report. Les fonctions diagnostic_report_... n'ont donc pas à savoir s'il
-// sortira en texte ou en JSON.
+// Each message is first written in memory, between start_report and
+// finish_report. The diagnostic_report_... functions therefore do not need to know
+// whether it will come out as text or as JSON.
 
-// Rend visible open_memstream.
+// Makes open_memstream visible.
 #define _POSIX_C_SOURCE 200809L
 
 #include "diagnostic.h"
@@ -22,179 +22,179 @@ typedef struct {
     const char *message;
 } DiagnosticText;
 
-// Un code publié ne change plus de sens : des outils peuvent s'y fier.
-// E000x : lexer. E001x : parser. E01xx : vérificateur.
-// E02xx : erreurs à l'exécution, dans runtime.c. E09xx : commande et système.
+// A published code never changes meaning: tools may rely on it.
+// E000x: lexer. E001x: parser. E01xx: checker.
+// E02xx: runtime errors, in runtime.c. E09xx: command and system.
 static const DiagnosticText diagnostic_texts[] = {
-    [DIAG_UNEXPECTED_CHARACTER] = {"E0001", "caractère inattendu"},
-    [DIAG_INTEGER_TOO_LARGE] = {"E0002", "entier trop grand (maximum 9223372036854775807)"},
-    [DIAG_MALFORMED_NUMBER] = {"E0003", "nombre mal écrit"},
-    // E0004 a servi pendant la v0 : ne pas le réutiliser.
-    [DIAG_FLOAT_TOO_LARGE] = {"E0005", "nombre trop grand pour un float"},
-    [DIAG_UNTERMINATED_STRING] = {"E0006", "texte non fermé avant la fin de la ligne"},
-    [DIAG_UNKNOWN_ESCAPE] = {"E0007", "échappement inconnu (possibles : \\n \\t \\\" \\\\)"},
-    [DIAG_INVALID_CHARACTER] = {"E0008", "caractère invalide dans un texte (UTF-8 attendu)"},
-    // Ceux du parser sont suivis de « avant ... » : voir finish_syntax_report.
-    [DIAG_EXPECTED_SYMBOL] = {"E0010", ""}, // Le message commence par le symbole.
-    [DIAG_EXPECTED_NAME] = {"E0011", "nom attendu"},
-    [DIAG_EXPECTED_TYPE] = {"E0012", "type attendu"},
-    [DIAG_EXPECTED_EXPRESSION] = {"E0013", "expression attendue"},
-    [DIAG_EXPECTED_STATEMENT] = {"E0014", "instruction attendue"},
-    [DIAG_EXPECTED_ASSIGN_OR_CALL] = {"E0015", "'=' ou '(' attendu"},
-    [DIAG_RETURN_NOT_LAST] = {"E0016", "fin de bloc attendue après 'return'"},
-    [DIAG_MISSING_END] = {"E0017", "'end' attendu pour fermer"},
-    [DIAG_EXPECTED_DECLARATION] = {"E0018", "'export', 'function', 'type', 'local' ou 'extern' attendu"},
-    [DIAG_TOO_DEEP] = {"E0019", "code trop imbriqué ou expression trop longue, à découper"},
-    [DIAG_BREAK_NOT_LAST] = {"E0020", "fin de bloc attendue après 'break'"},
-    [DIAG_CALL_WITH_DOT] = {"E0021", "une méthode s'appelle avec ':', et ce nom n'est pas celui d'un module importé : ':' attendu"},
-    [DIAG_EXPECTED_LIBRARY] = {"E0022", "nom de bibliothèque entre guillemets attendu"},
-    [DIAG_LUA_FUNCTION] = {"E0023", "cette fonction de Lua n'existe pas en Azur"},
-    [DIAG_WRONG_ARRAY_TYPE] = {"E0024", "un tableau s'écrit {T}, un dictionnaire {[string]: T} : type mal écrit"},
-    [DIAG_PARAMETER_WITHOUT_TYPE] = {"E0025", "chaque paramètre a un type (nom: type) : ':' attendu"},
-    [DIAG_FOR_IN] = {"E0026", "écris for i = début, fin do, ou for clé, valeur in pairs(d) do, ou for i, valeur in ipairs(t) do : '=' ou 'in' attendu"},
-    [DIAG_ANONYMOUS_FUNCTION] = {"E0027", "une fonction n'est pas une valeur, déclare-la en haut du fichier : expression attendue"},
-    [DIAG_PCALL_IN_EXPRESSION] = {"E0028", "pcall s'écrit seulement local ok, résultat, message = pcall(f, x) : expression attendue"},
-    [DIAG_SEVERAL_VARIABLES] = {"E0029", "un local déclare une seule variable, sauf avec pcall (3 au plus) : 'pcall' attendu"},
-    [DIAG_PCALL_ARGUMENTS] = {"E0030", "pcall reçoit le nom d'une fonction puis ses arguments, pcall(f, x) et non pcall(f(x)) : ',' ou ')' attendu"},
-    [DIAG_MISPLACED_CONTRACT] = {"E0031", "requires et ensures se placent juste après la signature : instruction attendue"},
-    [DIAG_IMPORT_NOT_FIRST] = {"E0032", "les imports se placent en haut du fichier : déclaration attendue"},
-    [DIAG_WRONG_EXPORT] = {"E0033", "export s'applique à function, type ou extern : déclaration attendue"},
-    [DIAG_EXPECTED_PATH] = {"E0034", "chemin entre guillemets attendu, comme import \"joueur\" as joueur,"},
-    [DIAG_UNKNOWN_VARIABLE] = {"E0101", "variable inconnue"},
-    [DIAG_UNKNOWN_FUNCTION] = {"E0102", "fonction inconnue"},
-    [DIAG_UNKNOWN_TYPE] = {"E0103", "type inconnu"},
-    [DIAG_DUPLICATE_VARIABLE] = {"E0104", "variable déjà déclarée dans ce bloc"},
-    [DIAG_DUPLICATE_FUNCTION] = {"E0105", "fonction déjà définie"},
-    [DIAG_REDEFINED_BUILTIN] = {"E0106", "fonction fournie par Azur, impossible à redéfinir"},
-    [DIAG_MISSING_MAIN] = {"E0107", "fonction obligatoire absente"},
-    [DIAG_WRONG_MAIN] = {"E0108", "cette fonction ne doit avoir ni paramètre ni type de retour"},
-    // Suivis du sujet et des deux types : voir diagnostic_report_type.
-    [DIAG_WRONG_OPERAND] = {"E0109", "mauvais type pour l'opérateur"},
-    [DIAG_WRONG_CONDITION] = {"E0110", "mauvais type pour la condition de"},
-    [DIAG_WRONG_VALUE] = {"E0111", "mauvais type pour la variable"},
-    [DIAG_WRONG_ARGUMENT] = {"E0112", "mauvais type pour un argument de"},
-    [DIAG_WRONG_RETURN] = {"E0113", "mauvais type pour la valeur renvoyée par"},
-    [DIAG_ARGUMENT_COUNT] = {"E0114", "mauvais nombre d'arguments pour"},
-    [DIAG_NO_RESULT] = {"E0115", "cette fonction ne renvoie rien, son résultat est inutilisable"},
-    [DIAG_UNEXPECTED_RETURN_VALUE] = {"E0116", "valeur renvoyée par une fonction sans type de retour"},
-    [DIAG_MISSING_RETURN_VALUE] = {"E0117", "'return' sans valeur dans une fonction qui doit en renvoyer une"},
-    [DIAG_MISSING_RETURN] = {"E0118", "'return' manquant sur au moins un chemin de la fonction"},
-    [DIAG_MISPLACED_NOT] = {"E0119", "'not' s'applique seulement à"},
-    [DIAG_NAME_OF_FUNCTION] = {"E0120", "ce nom est déjà celui d'une fonction"},
-    [DIAG_BREAK_OUTSIDE_LOOP] = {"E0121", "'break' en dehors d'une boucle"},
-    [DIAG_COUNTER_ASSIGNED] = {"E0122", "la variable d'un for ne peut pas être modifiée"},
-    [DIAG_WRONG_BOUND] = {"E0123", "mauvais type pour une borne ou le pas de"},
-    [DIAG_DUPLICATE_TYPE] = {"E0124", "type déjà défini"},
-    [DIAG_REDEFINED_TYPE] = {"E0125", "type fourni par Azur, impossible à redéfinir"},
-    [DIAG_DUPLICATE_FIELD] = {"E0126", "champ déjà écrit dans cette table"},
-    [DIAG_UNKNOWN_FIELD] = {"E0127", "champ inconnu"},
-    [DIAG_MISSING_FIELD] = {"E0128", "valeur absente pour le champ"},
-    [DIAG_UNNAMED_FIELD] = {"E0129", "nom de champ attendu (champ = valeur) pour une table de type"},
-    [DIAG_TABLE_WITHOUT_TYPE] = {"E0130", "type à préciser pour cette table (local t: Nom = {...}, local t: {int} = {} ou local t: {[string]: int} = {})"},
-    [DIAG_UNEXPECTED_TABLE] = {"E0131", "table donnée à la place d'une valeur de type"},
-    [DIAG_WRONG_FIELD_VALUE] = {"E0132", "mauvais type pour le champ"},
-    [DIAG_WRONG_FIELD_OWNER] = {"E0133", "valeur sans champs, impossible d'y trouver"},
-    [DIAG_DOUBLE_OPTIONAL] = {"E0134", "un seul '?' est permis dans"},
-    [DIAG_NIL_WITHOUT_TYPE] = {"E0135", "type à préciser (local x: T? = nil) pour la variable"},
-    [DIAG_ARRAY_OF_OPTIONAL] = {"E0136", "un tableau ne peut pas contenir nil"},
-    [DIAG_NAMED_ELEMENT] = {"E0137", "un tableau n'a pas de champs, seulement des valeurs"},
-    [DIAG_WRONG_ELEMENT] = {"E0138", "mauvais type pour une valeur de"},
-    [DIAG_WRONG_INDEXED] = {"E0139", "cette valeur n'a pas de cases à lire avec"},
-    [DIAG_WRONG_INDEX] = {"E0140", "mauvais type pour l'indice après"},
-    [DIAG_WRONG_SELF] = {"E0141", "le premier paramètre d'une méthode doit être self, du type écrit avant le point"},
-    [DIAG_METHOD_IS_FIELD] = {"E0142", "ce type a déjà un champ de ce nom"},
-    [DIAG_UNKNOWN_METHOD] = {"E0143", "méthode inconnue pour ce type"},
-    [DIAG_WRONG_RECEIVER] = {"E0144", "mauvais type pour appeler la méthode"},
-    [DIAG_C_TYPE_OUTSIDE] = {"E0145", "type réservé aux fonctions extern"},
-    [DIAG_NOT_A_C_TYPE] = {"E0146", "type impossible dans une fonction extern (possibles : c_int c_string int float bool)"},
-    [DIAG_WRONG_LIBRARY] = {"E0147", "nom de bibliothèque impossible (lettres, chiffres, _ - . +)"},
-    [DIAG_OPTIONAL_RECEIVER] = {"E0148", "impossible d'ajouter une méthode à un type avec '?'"},
-    [DIAG_RESERVED_EXTERN] = {"E0149", "nom réservé à Azur, impossible pour une fonction extern"},
-    [DIAG_CALL_IN_GLOBAL] = {"E0150", "un local en haut d'un fichier ne peut pas appeler une fonction de ce fichier"},
-    [DIAG_PROVIDED_METHOD] = {"E0151", "ce type a déjà cette méthode, fournie par Azur ou par un module importé"},
-    [DIAG_GLOBAL_TOO_EARLY] = {"E0152", "ce local de fichier n'a pas encore de valeur ici, déclare-le plus haut"},
-    [DIAG_PCALL_FUNCTION] = {"E0153", "pcall demande une fonction écrite en Azur"},
-    [DIAG_PCALL_NO_RESULT] = {"E0154", "cette fonction ne renvoie rien, écris local ok, message = pcall(...)"},
-    [DIAG_PCALL_OUTSIDE] = {"E0155", "pcall est possible seulement dans une fonction"},
-    [DIAG_IMPORT_NOT_FOUND] = {"E0156", "module introuvable (chemin sans .azr, à partir du dossier de ce fichier)"},
-    [DIAG_IMPORT_CYCLE] = {"E0157", "deux modules ne peuvent pas s'importer l'un l'autre, même par un troisième"},
-    [DIAG_DUPLICATE_IMPORT] = {"E0158", "un autre module a déjà ce nom"},
-    [DIAG_NAME_OF_MODULE] = {"E0159", "ce nom est déjà celui d'un module importé"},
-    [DIAG_PRIVATE] = {"E0160", "privé dans son fichier, à déclarer avec export"},
-    [DIAG_UNKNOWN_IN_MODULE] = {"E0161", "absent de ce module"},
-    [DIAG_METHOD_CONFLICT] = {"E0162", "deux modules importés ajoutent la même méthode au même type"},
-    [DIAG_DIFFERENT_EXTERN] = {"E0163", "un autre fichier déclare cette fonction C avec d'autres types"},
-    [DIAG_WRONG_KEY_TYPE] = {"E0164", "une clé de dictionnaire est un string ou un int"},
-    [DIAG_DICTIONARY_OF_OPTIONAL] = {"E0165", "un dictionnaire ne peut pas contenir nil : une clé absente donne déjà nil"},
-    [DIAG_WRONG_KEY] = {"E0166", "mauvais type pour une clé de"},
-    [DIAG_ENTRY_WITHOUT_KEY] = {"E0167", "clé absente, écris [clé] = valeur ou nom = valeur dans"},
-    [DIAG_WRONG_PAIRS] = {"E0168", "mauvais type pour"},
-    [DIAG_WRONG_WEAK] = {"E0169", "weak demande une struct qui peut devenir nil, comme weak parent: Noeud?, pour le champ"},
-    [DIAG_UNKNOWN_ANY] = {"E0170", "de quel type est cet any ? Range-le d'abord dans une variable typée, comme local n: int = x"},
-    [DIAG_OPTIONAL_ANY] = {"E0171", "un any peut déjà valoir nil, écris any sans ?"},
-    [DIAG_DICTIONARY_FIELD] = {"E0172", "un dictionnaire se lit avec des crochets, écris d[\"nom\"] et non d.nom"},
-    [DIAG_USAGE] = {"E0901", "utilisation : azur COMMANDE fichier.azr\n"
-                   "  build   crée l'exécutable (--release à la fin : optimise, sans les contrats)\n"
-                   "  run     compile puis lance (la suite est donnée au programme)\n"
-                   "  check   vérifie sans compiler (--json à la fin : erreurs en JSON)\n"
-                   "  fmt     met le fichier en forme, sans changer le programme\n"
-                   "  --tree  affiche l'arbre\n"
-                   "  --llvm  affiche le code LLVM"},
-    [DIAG_CANNOT_READ_FILE] = {"E0902", "lecture du fichier impossible"},
-    [DIAG_OUT_OF_MEMORY] = {"E0903", "mémoire insuffisante"},
-    [DIAG_INTERNAL] = {"E0904", "erreur interne du compilateur"},
-    [DIAG_CANNOT_WRITE_FILE] = {"E0905", "écriture du fichier impossible"},
-    [DIAG_WRONG_EXTENSION] = {"E0906", "le nom du fichier doit finir par .azr"},
-    [DIAG_LINKER_FAILED] = {"E0907", "le linker (cc) est absent ou a échoué, exécutable non créé"},
-    [DIAG_CANNOT_RUN] = {"E0908", "lancement du programme impossible"},
+    [DIAG_UNEXPECTED_CHARACTER] = {"E0001", "unexpected character"},
+    [DIAG_INTEGER_TOO_LARGE] = {"E0002", "integer too large (maximum 9223372036854775807)"},
+    [DIAG_MALFORMED_NUMBER] = {"E0003", "malformed number"},
+    // E0004 was used during v0: do not reuse it.
+    [DIAG_FLOAT_TOO_LARGE] = {"E0005", "number too large for a float"},
+    [DIAG_UNTERMINATED_STRING] = {"E0006", "string not closed before the end of the line"},
+    [DIAG_UNKNOWN_ESCAPE] = {"E0007", "unknown escape (allowed: \\n \\t \\\" \\\\)"},
+    [DIAG_INVALID_CHARACTER] = {"E0008", "invalid character in a string (UTF-8 expected)"},
+    // Those of the parser are followed by "before ...": see finish_syntax_report.
+    [DIAG_EXPECTED_SYMBOL] = {"E0010", ""}, // See diagnostic_report_missing_symbol.
+    [DIAG_EXPECTED_NAME] = {"E0011", "expected a name"},
+    [DIAG_EXPECTED_TYPE] = {"E0012", "expected a type"},
+    [DIAG_EXPECTED_EXPRESSION] = {"E0013", "expected an expression"},
+    [DIAG_EXPECTED_STATEMENT] = {"E0014", "expected a statement"},
+    [DIAG_EXPECTED_ASSIGN_OR_CALL] = {"E0015", "expected '=' or '('"},
+    [DIAG_RETURN_NOT_LAST] = {"E0016", "expected the end of the block after 'return'"},
+    [DIAG_MISSING_END] = {"E0017", "expected 'end' to close"},
+    [DIAG_EXPECTED_DECLARATION] = {"E0018", "expected 'export', 'function', 'type', 'local' or 'extern'"},
+    [DIAG_TOO_DEEP] = {"E0019", "code nested too deeply or expression too long, split it"},
+    [DIAG_BREAK_NOT_LAST] = {"E0020", "expected the end of the block after 'break'"},
+    [DIAG_CALL_WITH_DOT] = {"E0021", "a method is called with ':', and this name is not an imported module: expected ':'"},
+    [DIAG_EXPECTED_LIBRARY] = {"E0022", "expected a library name in quotes"},
+    [DIAG_LUA_FUNCTION] = {"E0023", "this Lua function does not exist in Azur"},
+    [DIAG_WRONG_ARRAY_TYPE] = {"E0024", "an array is written {T}, a dictionary {[string]: T}: malformed type"},
+    [DIAG_PARAMETER_WITHOUT_TYPE] = {"E0025", "every parameter has a type (name: type): expected ':'"},
+    [DIAG_FOR_IN] = {"E0026", "write for i = first, last do, or for key, value in pairs(d) do, or for i, value in ipairs(t) do: expected '=' or 'in'"},
+    [DIAG_ANONYMOUS_FUNCTION] = {"E0027", "a function is not a value, declare it at the top of the file: expected an expression"},
+    [DIAG_PCALL_IN_EXPRESSION] = {"E0028", "pcall is only written local ok, result, message = pcall(f, x): expected an expression"},
+    [DIAG_SEVERAL_VARIABLES] = {"E0029", "a local declares a single variable, except with pcall (3 at most): expected 'pcall'"},
+    [DIAG_PCALL_ARGUMENTS] = {"E0030", "pcall takes the name of a function then its arguments, pcall(f, x) and not pcall(f(x)): expected ',' or ')'"},
+    [DIAG_MISPLACED_CONTRACT] = {"E0031", "requires and ensures go right after the signature: expected a statement"},
+    [DIAG_IMPORT_NOT_FIRST] = {"E0032", "imports go at the top of the file: expected a declaration"},
+    [DIAG_WRONG_EXPORT] = {"E0033", "export applies to function, type or extern: expected a declaration"},
+    [DIAG_EXPECTED_PATH] = {"E0034", "expected a path in quotes, like import \"player\" as player,"},
+    [DIAG_UNKNOWN_VARIABLE] = {"E0101", "unknown variable"},
+    [DIAG_UNKNOWN_FUNCTION] = {"E0102", "unknown function"},
+    [DIAG_UNKNOWN_TYPE] = {"E0103", "unknown type"},
+    [DIAG_DUPLICATE_VARIABLE] = {"E0104", "variable already declared in this block"},
+    [DIAG_DUPLICATE_FUNCTION] = {"E0105", "function already defined"},
+    [DIAG_REDEFINED_BUILTIN] = {"E0106", "function provided by Azur, cannot be redefined"},
+    [DIAG_MISSING_MAIN] = {"E0107", "missing required function"},
+    [DIAG_WRONG_MAIN] = {"E0108", "this function must have no parameter and no return type"},
+    // Followed by the subject and both types: see diagnostic_report_type.
+    [DIAG_WRONG_OPERAND] = {"E0109", "wrong type for operator"},
+    [DIAG_WRONG_CONDITION] = {"E0110", "wrong type for the condition of"},
+    [DIAG_WRONG_VALUE] = {"E0111", "wrong type for variable"},
+    [DIAG_WRONG_ARGUMENT] = {"E0112", "wrong type for an argument of"},
+    [DIAG_WRONG_RETURN] = {"E0113", "wrong type for the value returned by"},
+    [DIAG_ARGUMENT_COUNT] = {"E0114", "wrong number of arguments for"},
+    [DIAG_NO_RESULT] = {"E0115", "this function returns nothing, its result cannot be used"},
+    [DIAG_UNEXPECTED_RETURN_VALUE] = {"E0116", "value returned by a function without a return type"},
+    [DIAG_MISSING_RETURN_VALUE] = {"E0117", "'return' without a value in a function that must return one"},
+    [DIAG_MISSING_RETURN] = {"E0118", "missing 'return' on at least one path of the function"},
+    [DIAG_MISPLACED_NOT] = {"E0119", "'not' only applies to"},
+    [DIAG_NAME_OF_FUNCTION] = {"E0120", "this name is already a function"},
+    [DIAG_BREAK_OUTSIDE_LOOP] = {"E0121", "'break' outside of a loop"},
+    [DIAG_COUNTER_ASSIGNED] = {"E0122", "the variable of a for cannot be changed"},
+    [DIAG_WRONG_BOUND] = {"E0123", "wrong type for a bound or the step of"},
+    [DIAG_DUPLICATE_TYPE] = {"E0124", "type already defined"},
+    [DIAG_REDEFINED_TYPE] = {"E0125", "type provided by Azur, cannot be redefined"},
+    [DIAG_DUPLICATE_FIELD] = {"E0126", "field already written in this table"},
+    [DIAG_UNKNOWN_FIELD] = {"E0127", "unknown field"},
+    [DIAG_MISSING_FIELD] = {"E0128", "missing value for field"},
+    [DIAG_UNNAMED_FIELD] = {"E0129", "expected a field name (field = value) in a table of type"},
+    [DIAG_TABLE_WITHOUT_TYPE] = {"E0130", "this table needs a type (local t: Name = {...}, local t: {int} = {} or local t: {[string]: int} = {})"},
+    [DIAG_UNEXPECTED_TABLE] = {"E0131", "table given instead of a value of type"},
+    [DIAG_WRONG_FIELD_VALUE] = {"E0132", "wrong type for field"},
+    [DIAG_WRONG_FIELD_OWNER] = {"E0133", "value without fields, cannot look up"},
+    [DIAG_DOUBLE_OPTIONAL] = {"E0134", "only one '?' is allowed in"},
+    [DIAG_NIL_WITHOUT_TYPE] = {"E0135", "type needed (local x: T? = nil) for variable"},
+    [DIAG_ARRAY_OF_OPTIONAL] = {"E0136", "an array cannot contain nil"},
+    [DIAG_NAMED_ELEMENT] = {"E0137", "an array has no fields, only values"},
+    [DIAG_WRONG_ELEMENT] = {"E0138", "wrong type for a value of"},
+    [DIAG_WRONG_INDEXED] = {"E0139", "this value has no elements to read with"},
+    [DIAG_WRONG_INDEX] = {"E0140", "wrong type for the index after"},
+    [DIAG_WRONG_SELF] = {"E0141", "the first parameter of a method must be self, of the type written before the dot"},
+    [DIAG_METHOD_IS_FIELD] = {"E0142", "this type already has a field with this name"},
+    [DIAG_UNKNOWN_METHOD] = {"E0143", "unknown method for this type"},
+    [DIAG_WRONG_RECEIVER] = {"E0144", "wrong type to call method"},
+    [DIAG_C_TYPE_OUTSIDE] = {"E0145", "type reserved for extern functions"},
+    [DIAG_NOT_A_C_TYPE] = {"E0146", "type not allowed in an extern function (allowed: c_int c_string int float bool)"},
+    [DIAG_WRONG_LIBRARY] = {"E0147", "invalid library name (letters, digits, _ - . +)"},
+    [DIAG_OPTIONAL_RECEIVER] = {"E0148", "cannot add a method to a type with '?'"},
+    [DIAG_RESERVED_EXTERN] = {"E0149", "name reserved by Azur, not allowed for an extern function"},
+    [DIAG_CALL_IN_GLOBAL] = {"E0150", "a local at the top of a file cannot call a function of this file"},
+    [DIAG_PROVIDED_METHOD] = {"E0151", "this type already has this method, provided by Azur or by an imported module"},
+    [DIAG_GLOBAL_TOO_EARLY] = {"E0152", "this file local has no value yet here, declare it higher up"},
+    [DIAG_PCALL_FUNCTION] = {"E0153", "pcall needs a function written in Azur"},
+    [DIAG_PCALL_NO_RESULT] = {"E0154", "this function returns nothing, write local ok, message = pcall(...)"},
+    [DIAG_PCALL_OUTSIDE] = {"E0155", "pcall is only possible inside a function"},
+    [DIAG_IMPORT_NOT_FOUND] = {"E0156", "module not found (path without .azr, from the folder of this file)"},
+    [DIAG_IMPORT_CYCLE] = {"E0157", "two modules cannot import each other, even through a third one"},
+    [DIAG_DUPLICATE_IMPORT] = {"E0158", "another module already has this name"},
+    [DIAG_NAME_OF_MODULE] = {"E0159", "this name is already an imported module"},
+    [DIAG_PRIVATE] = {"E0160", "private to its file, declare it with export"},
+    [DIAG_UNKNOWN_IN_MODULE] = {"E0161", "not in this module"},
+    [DIAG_METHOD_CONFLICT] = {"E0162", "two imported modules add the same method to the same type"},
+    [DIAG_DIFFERENT_EXTERN] = {"E0163", "another file declares this C function with other types"},
+    [DIAG_WRONG_KEY_TYPE] = {"E0164", "a dictionary key is a string or an int"},
+    [DIAG_DICTIONARY_OF_OPTIONAL] = {"E0165", "a dictionary cannot contain nil: a missing key already gives nil"},
+    [DIAG_WRONG_KEY] = {"E0166", "wrong type for a key of"},
+    [DIAG_ENTRY_WITHOUT_KEY] = {"E0167", "missing key, write [key] = value or name = value in"},
+    [DIAG_WRONG_PAIRS] = {"E0168", "wrong type for"},
+    [DIAG_WRONG_WEAK] = {"E0169", "weak needs a struct that can become nil, like weak parent: Node?, for field"},
+    [DIAG_UNKNOWN_ANY] = {"E0170", "what type is this any? Store it first in a typed variable, like local n: int = x"},
+    [DIAG_OPTIONAL_ANY] = {"E0171", "an any can already be nil, write any without ?"},
+    [DIAG_DICTIONARY_FIELD] = {"E0172", "a dictionary is read with brackets, write d[\"name\"] and not d.name"},
+    [DIAG_USAGE] = {"E0901", "usage: azur COMMAND file.azr\n"
+                   "  build   creates the executable (--release at the end: optimized, no contracts)\n"
+                   "  run     compiles then runs (the rest is given to the program)\n"
+                   "  check   checks without compiling (--json at the end: errors as JSON)\n"
+                   "  fmt     formats the file, without changing the program\n"
+                   "  --tree  prints the tree\n"
+                   "  --llvm  prints the LLVM code"},
+    [DIAG_CANNOT_READ_FILE] = {"E0902", "cannot read the file"},
+    [DIAG_OUT_OF_MEMORY] = {"E0903", "out of memory"},
+    [DIAG_INTERNAL] = {"E0904", "internal compiler error"},
+    [DIAG_CANNOT_WRITE_FILE] = {"E0905", "cannot write the file"},
+    [DIAG_WRONG_EXTENSION] = {"E0906", "the file name must end with .azr"},
+    [DIAG_LINKER_FAILED] = {"E0907", "the linker (cc) is missing or failed, no executable created"},
+    [DIAG_CANNOT_RUN] = {"E0908", "cannot start the program"},
 };
 
-// --- Habitudes de Lua ---
+// --- Lua habits ---
 
 typedef struct {
     const char *name;
     const char *azur;
 } LuaHint;
 
-// Ce que quelqu'un qui connaît Lua ou Luau écrit par habitude, et son équivalent. Tirés
-// de vrais essais avec des IA : voir docs/test-ia.md.
+// What someone who knows Lua or Luau writes out of habit, and its equivalent. Taken
+// from real tests with AIs: see docs/ai-test.md.
 static const LuaHint lua_hints[] = {
     {"io.read", "read_line()"},
     {"io", "read_line()"},
     {"io.write", "print(x)"},
     {"input", "read_line()"},
     {"tostring", "string(x)"},
-    {"tonumber", "s:to_int() ou s:to_float()"},
-    {"number", "int ou float"},
+    {"tonumber", "s:to_int() or s:to_float()"},
+    {"number", "int or float"},
     {"boolean", "bool"},
-    {"table", "{T}, {[string]: T}, ou type Nom = { champ: T }"},
+    {"table", "{T}, {[string]: T}, or type Name = { field: T }"},
     {"dict", "{[string]: T}"},
     {"map", "{[string]: T}"},
-    {"pairs", "for cle, valeur in pairs(d) do"},
-    {"ipairs", "for i, valeur in ipairs(t) do"},
+    {"pairs", "for key, value in pairs(d) do"},
+    {"ipairs", "for i, value in ipairs(t) do"},
     {"list", "{T}"},
     {"array", "{T}"},
-    {"insert", "t[#t + 1] = valeur"},
-    {"table.insert", "t[#t + 1] = valeur"},
+    {"insert", "t[#t + 1] = value"},
+    {"table.insert", "t[#t + 1] = value"},
     {"remove", "t[#t] = nil"},
     {"table.remove", "t[#t] = nil"},
-    {"table.concat", "textes:join(séparateur)"},
-    {"concat", "textes:join(séparateur)"},
+    {"table.concat", "strings:join(separator)"},
+    {"concat", "strings:join(separator)"},
     {"len", "#s"},
     {"string.len", "#s"},
     {"string.sub", "s:sub(i, j)"},
-    {"string.find", "s:find(texte)"},
+    {"string.find", "s:find(text)"},
     {"string.byte", "s:byte(i)"},
-    {"string.split", "s:split(séparateur)"},
-    {"split", "s:split(séparateur)"},
-    {"math.floor", "int(x), qui coupe vers zéro, ou a // b"},
+    {"string.split", "s:split(separator)"},
+    {"split", "s:split(separator)"},
+    {"math.floor", "int(x), which cuts towards zero, or a // b"},
     {"math.sqrt", "extern \"m\" function sqrt(x: float): float"},
-    {"assert", "requires après la signature, ou if et error(message)"},
-    {"require", "import \"fichier\" as nom, en haut du fichier"},
-    {"os.exit", "return dans main, ou error(message)"},
+    {"assert", "requires after the signature, or if and error(message)"},
+    {"require", "import \"file\" as name, at the top of the file"},
+    {"os.exit", "return in main, or error(message)"},
 };
 
-// NULL si ce nom n'est pas connu.
+// NULL if this name is not known.
 static const char *find_lua_hint(SourceText name) {
     for (size_t i = 0; i < sizeof(lua_hints) / sizeof(lua_hints[0]); i++) {
         if (strlen(lua_hints[i].name) == name.length &&
@@ -214,7 +214,7 @@ static void print_json_text(SourceText text) {
         size_t length = utf8_length(text);
 
         if (length == 0) {
-            // JSON doit être en UTF-8 valide : caractère de remplacement.
+            // JSON must be valid UTF-8: replacement character.
             fputs("\\ufffd", stdout);
             length = 1;
         } else if (c == '"' || c == '\\') {
@@ -236,7 +236,7 @@ static SourceText text_of(const char *string) {
 
 static void print_json_error(SourcePosition position, const char *code,
                              SourceText message, SourceText suggestion) {
-    // Une virgule sépare cette erreur de la précédente.
+    // A comma separates this error from the previous one.
     fputs(position.diagnostics->count > 0 ? ",\n  {" : "\n  {", stdout);
     printf("\"code\": \"%s\", \"message\": ", code);
     print_json_text(message);
@@ -262,13 +262,13 @@ void diagnostics_end(const Diagnostics *diagnostics) {
     }
 }
 
-// --- Écriture d'un message ---
+// --- Writing a message ---
 
 typedef struct {
     SourcePosition position;
     const char *code;
-    FILE *stream; // Où écrire le message.
-    char *buffer; // Son texte, tenu à jour par stream.
+    FILE *stream; // Where to write the message.
+    char *buffer; // Its text, kept up to date by stream.
     size_t length;
 } Report;
 
@@ -283,8 +283,8 @@ static void start_report(Report *report, SourcePosition position, DiagnosticKind
     fputs(diagnostic_texts[kind].message, report->stream);
 }
 
-// Termine le texte du message. buffer peut changer d'adresse ici : ne garder
-// aucun pointeur dedans avant cet appel.
+// Ends the text of the message. buffer may move here: keep no pointer into it
+// before this call.
 static void close_message(Report *report) {
     if (report->stream != NULL) {
         fclose(report->stream);
@@ -292,9 +292,8 @@ static void close_message(Report *report) {
     }
 }
 
-// suggestion est le texte de remplacement donné en JSON, ou un texte vide.
-// Un message peut citer un texte du source, avec des caractères de contrôle qui
-// changeraient l'affichage du terminal.
+// A message may quote text from the source, with control characters that would
+// change how the terminal displays it.
 static void print_visible(const char *text, size_t length) {
     for (size_t i = 0; i < length; i++) {
         unsigned char c = (unsigned char)text[i];
@@ -302,6 +301,7 @@ static void print_visible(const char *text, size_t length) {
     }
 }
 
+// suggestion is the replacement text given in JSON, or an empty text.
 static void finish_report(Report *report, SourceText suggestion) {
     SourcePosition position = report->position;
     close_message(report);
@@ -310,7 +310,7 @@ static void finish_report(Report *report, SourceText suggestion) {
         SourceText message = {report->buffer, report->length};
         print_json_error(position, report->code, message, suggestion);
     } else {
-        fprintf(stderr, "%s:%d:%d: erreur %s : ", position.diagnostics->file,
+        fprintf(stderr, "%s:%d:%d: error %s: ", position.diagnostics->file,
                 position.line, position.column, report->code);
         print_visible(report->buffer, report->length);
         fputc('\n', stderr);
@@ -322,9 +322,9 @@ static void finish_report(Report *report, SourceText suggestion) {
 static void print_quoted(FILE *stream, SourceText text) {
     unsigned char first = (unsigned char)text.start[0];
 
-    // Un caractère de contrôle serait invisible ou abîmerait le terminal.
+    // A control character would be invisible or would garble the terminal.
     if (first < 0x20 || first == 0x7F) {
-        fprintf(stream, "octet 0x%02X", first);
+        fprintf(stream, "byte 0x%02X", first);
         return;
     }
     fputc('\'', stream);
@@ -332,24 +332,24 @@ static void print_quoted(FILE *stream, SourceText text) {
     fputc('\'', stream);
 }
 
-// Fin commune aux messages du parser.
+// Common ending of the parser messages.
 static void finish_syntax_report(Report *report, SourceText found) {
-    fputs(" avant ", report->stream);
+    fputs(" before ", report->stream);
     if (found.length == 0) {
-        fputs("la fin du fichier", report->stream);
+        fputs("the end of the file", report->stream);
     } else {
         print_quoted(report->stream, found);
     }
     finish_report(report, (SourceText){0});
 }
 
-// --- Erreurs ---
+// --- Errors ---
 
 void diagnostic_report_source(SourcePosition position, DiagnosticKind kind,
                               SourceText detail) {
     Report report;
     start_report(&report, position, kind);
-    fputs(" : ", report.stream);
+    fputs(": ", report.stream);
     print_quoted(report.stream, detail);
     finish_report(&report, (SourceText){0});
 }
@@ -365,7 +365,7 @@ void diagnostic_report_missing_symbol(SourcePosition position, const char *expec
                                       SourceText found) {
     Report report;
     start_report(&report, position, DIAG_EXPECTED_SYMBOL);
-    fprintf(report.stream, "'%s' attendu", expected);
+    fprintf(report.stream, "expected '%s'", expected);
     finish_syntax_report(&report, found);
 }
 
@@ -374,14 +374,14 @@ void diagnostic_report_missing_end(SourcePosition position,
                                    SourceText found) {
     Report report;
     start_report(&report, position, DIAG_MISSING_END);
-    fprintf(report.stream, " '%s' (ligne %d)", opener, opener_line);
+    fprintf(report.stream, " '%s' (line %d)", opener, opener_line);
     finish_syntax_report(&report, found);
 }
 
 void diagnostic_report_too_deep(SourcePosition position, int maximum) {
     Report report;
     start_report(&report, position, DIAG_TOO_DEEP);
-    fprintf(report.stream, " (maximum %d niveaux)", maximum);
+    fprintf(report.stream, " (maximum %d levels)", maximum);
     finish_report(&report, (SourceText){0});
 }
 
@@ -389,17 +389,18 @@ void diagnostic_report_unknown(SourcePosition position, DiagnosticKind kind,
                                SourceText name, SourceText suggestion) {
     Report report;
     start_report(&report, position, kind);
-    fputs(" : ", report.stream);
+    fputs(": ", report.stream);
     print_quoted(report.stream, name);
     const char *hint = find_lua_hint(name);
     if (hint != NULL) {
-        fprintf(report.stream, " (en Azur : %s)", hint);
-        suggestion = (SourceText){0}; // Un nom proche serait moins utile.
+        fprintf(report.stream, " (in Azur: %s)", hint);
+        suggestion = (SourceText){0}; // A close name would be less useful.
     }
-    // En JSON, la suggestion a son propre champ.
+    // In JSON, the suggestion has its own field.
     if (suggestion.length > 0 && !position.diagnostics->json) {
-        fputs(", essaie ", report.stream);
+        fputs(", did you mean ", report.stream);
         print_quoted(report.stream, suggestion);
+        fputc('?', report.stream);
     }
     finish_report(&report, suggestion);
 }
@@ -408,9 +409,9 @@ void diagnostic_report_duplicate(SourcePosition position, DiagnosticKind kind,
                                  SourceText name, int first_line) {
     Report report;
     start_report(&report, position, kind);
-    fputs(" : ", report.stream);
+    fputs(": ", report.stream);
     print_quoted(report.stream, name);
-    fprintf(report.stream, " (ligne %d)", first_line);
+    fprintf(report.stream, " (line %d)", first_line);
     finish_report(&report, (SourceText){0});
 }
 
@@ -421,22 +422,22 @@ void diagnostic_report_type(SourcePosition position, DiagnosticKind kind,
     start_report(&report, position, kind);
     fputc(' ', report.stream);
     print_quoted(report.stream, subject);
-    fprintf(report.stream, " : %s attendu, %s reçu", expected, actual);
+    fprintf(report.stream, ": expected %s, got %s", expected, actual);
     size_t length = strlen(expected);
     if (strcmp(actual, expected) == 0) {
-        fputs(" (deux types différents du même nom, déclarés dans deux fichiers)", report.stream);
+        fputs(" (two different types with the same name, declared in two files)", report.stream);
     } else if (strncmp(actual, expected, length) == 0 &&
                strcmp(actual + length, "?") == 0) {
-        fputs(" (à tester avant avec ~= nil, dans une variable)", report.stream);
+        fputs(" (test it first with ~= nil, in a variable)", report.stream);
     } else if (strcmp(expected, "any") == 0) {
-        fputs(" (un any contient int, float, bool, string, nil ou une table {...} écrite sur place)",
+        fputs(" (an any holds an int, float, bool, string, nil or a table {...} written in place)",
               report.stream);
     } else if (kind == DIAG_WRONG_OPERAND &&
                (subject.start[0] == 'o' || subject.start[0] == 'a')) { // or, and
-        fputs(" (pour une valeur par défaut, utilise if)", report.stream);
+        fputs(" (for a default value, use if)", report.stream);
     } else if (kind == DIAG_WRONG_ARGUMENT && strcmp(actual, "string") == 0 &&
                (strcmp(expected, "int") == 0 || strcmp(expected, "float") == 0)) {
-        fputs(" (pour convertir : s:to_int() ou s:to_float())", report.stream);
+        fputs(" (to convert: s:to_int() or s:to_float())", report.stream);
     }
     finish_report(&report, (SourceText){0});
 }
@@ -448,9 +449,9 @@ void diagnostic_report_argument_count(SourcePosition position, SourceText functi
     fputc(' ', report.stream);
     print_quoted(report.stream, function);
     if (minimum < maximum) {
-        fprintf(report.stream, " : %d à %d attendus, %d reçu(s)", minimum, maximum, actual);
+        fprintf(report.stream, ": expected %d to %d, got %d", minimum, maximum, actual);
     } else {
-        fprintf(report.stream, " : %d attendu(s), %d reçu(s)", maximum, actual);
+        fprintf(report.stream, ": expected %d, got %d", maximum, actual);
     }
     finish_report(&report, (SourceText){0});
 }
@@ -470,10 +471,10 @@ void diagnostic_report_misplaced_not(SourcePosition position,
     start_report(&report, position, DIAG_MISPLACED_NOT);
     fputs(" '", report.stream);
     ast_print_expression(left, report.stream);
-    fputs("' : écris plutôt ", report.stream);
+    fputs("': write instead ", report.stream);
 
-    // La première correction sert aussi de suggestion en JSON. fflush met à jour
-    // report.length, qui donne sa position dans le message.
+    // The first fix is also the JSON suggestion. fflush updates report.length, which
+    // gives its position in the message.
     fflush(report.stream);
     size_t start = report.length;
     fputs("not (", report.stream);
@@ -483,7 +484,7 @@ void diagnostic_report_misplaced_not(SourcePosition position,
     size_t end = report.length;
 
     if (opposite != NULL) {
-        fputs(" ou ", report.stream);
+        fputs(" or ", report.stream);
         print_comparison(report.stream, left, opposite, right);
     }
     close_message(&report);
@@ -496,7 +497,7 @@ void diagnostic_report_unreadable_file(Diagnostics *diagnostics) {
         diagnostics->count++;
         return;
     }
-    // Ligne et colonne 0 : l'erreur n'est à aucun endroit du fichier.
+    // Line and column 0: the error is nowhere in the file.
     Report report;
     start_report(&report, (SourcePosition){diagnostics, 0, 0}, DIAG_CANNOT_READ_FILE);
     finish_report(&report, (SourceText){0});
@@ -505,9 +506,9 @@ void diagnostic_report_unreadable_file(Diagnostics *diagnostics) {
 void diagnostic_report_tool(DiagnosticKind kind, const char *detail) {
     DiagnosticText text = diagnostic_texts[kind];
 
-    fprintf(stderr, "azur: erreur %s : %s", text.code, text.message);
+    fprintf(stderr, "azur: error %s: %s", text.code, text.message);
     if (detail != NULL) {
-        fprintf(stderr, " : %s", detail);
+        fprintf(stderr, ": %s", detail);
     }
     fputc('\n', stderr);
 }

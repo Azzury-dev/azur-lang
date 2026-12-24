@@ -1,1 +1,1 @@
-tests/errors/for_missing_comma.azr:2:13: erreur E0010 : ',' attendu avant 'do'
+tests/errors/for_missing_comma.azr:2:13: error E0010: expected ',' before 'do'

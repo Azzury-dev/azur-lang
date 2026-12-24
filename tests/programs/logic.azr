@@ -1,4 +1,4 @@
--- show affiche son nom, ce qui montre quelles parties sont évaluées.
+-- show prints its name, which shows which parts are evaluated.
 function show(name: int, value: bool): bool
   print(name)
   return value
@@ -22,7 +22,7 @@ function main()
   report(show(70, true) or show(71, true) and show(72, true))
   report((show(80, false) or show(81, true)) and not show(82, false))
 
-  -- La division n'a jamais lieu.
+  -- The division never happens.
   local zero = 0
   report(zero ~= 0 and 1 // zero == 1)
 end

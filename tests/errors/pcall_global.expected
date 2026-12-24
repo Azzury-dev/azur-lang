@@ -1,1 +1,1 @@
-tests/errors/pcall_global.azr:5:15: erreur E0155 : pcall est possible seulement dans une fonction : 'pcall'
+tests/errors/pcall_global.azr:5:15: error E0155: pcall is only possible inside a function: 'pcall'

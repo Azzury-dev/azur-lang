@@ -1,14 +1,14 @@
-// Rôle : réserver de la mémoire dans le compilateur.
-// Reçoit : une taille en octets.
-// Produit : de la mémoire remplie de zéros, à libérer avec free.
+// Role: allocate memory in the compiler.
+// Receives: a size in bytes.
+// Produces: memory filled with zeros, to free with free.
 
 #ifndef AZUR_MEMORY_H
 #define AZUR_MEMORY_H
 
 #include <stddef.h>
 
-// Ne renvoie jamais NULL : si la mémoire manque, le compilateur s'arrête avec un
-// message. Aucune étape n'a donc à tester ce cas.
+// Never returns NULL: if memory runs out, the compiler stops with a
+// message. So no step has to test for this case.
 void *allocate(size_t size);
 
 #endif

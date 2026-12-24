@@ -7,7 +7,7 @@ function main()
   end
 end
 
--- Tous les chemins renvoient une valeur.
+-- All paths return a value.
 function sign(n: int): int
   if n < 0 then
     return -1

@@ -1,1 +1,1 @@
-tests/errors/expression_incomplete.azr:2:16: erreur E0013 : expression attendue avant 'end'
+tests/errors/expression_incomplete.azr:2:16: error E0013: expected an expression before 'end'

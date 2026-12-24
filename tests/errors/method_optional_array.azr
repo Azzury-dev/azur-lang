@@ -1,4 +1,4 @@
-function {int}?.taille(self: {int}?): int
+function {int}?.size(self: {int}?): int
   return 0
 end
 

@@ -1,1 +1,1 @@
-tests/errors/break_not_last.azr:3:10: erreur E0020 : fin de bloc attendue après 'break' avant 'print'
+tests/errors/break_not_last.azr:3:10: error E0020: expected the end of the block after 'break' before 'print'

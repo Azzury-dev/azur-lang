@@ -1,2 +1,2 @@
-tests/programs/modules/base.azr:27:11: erreur E0207 : indice 5 hors limites (longueur 1)
+tests/programs/modules/base.azr:27:11: error E0207: index 5 out of bounds (length 1)
 [code 1]

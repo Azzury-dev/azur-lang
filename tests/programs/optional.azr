@@ -1,83 +1,83 @@
-type Noeud = { valeur: int, suivant: Noeud?, note: float?, nom: string? }
+type Node = { value: int, next: Node?, note: float?, name: string? }
 
-function chercher(n: int): string?
+function search(n: int): string?
   if n == 1 then
-    return "un" .. string(n)
+    return "one" .. string(n)
   elseif n == 2 then
-    return "deux"
+    return "two"
   end
   return nil
 end
 
-function moitie(n: int): int?
+function half(n: int): int?
   if n % 2 == 0 then
     return n // 2
   end
   return nil
 end
 
-function ou_zero(n: int?): int
+function or_zero(n: int?): int
   if n == nil then
     return 0
   end
   return n
 end
 
-function longueur(liste: Noeud?): int
+function length(list: Node?): int
   local total = 0
-  local courant = liste
-  while courant ~= nil do
+  local current = list
+  while current ~= nil do
     total = total + 1
-    courant = courant.suivant
+    current = current.next
   end
   return total
 end
 
-function afficher(texte: string?, drapeau: bool?)
-  if texte ~= nil and #texte > 2 then
-    print(texte)
-  elseif texte == nil or drapeau == nil then
-    print("rien")
+function display(text: string?, flag: bool?)
+  if text ~= nil and #text > 2 then
+    print(text)
+  elseif text == nil or flag == nil then
+    print("nothing")
   else
-    print(texte .. string(drapeau))
+    print(text .. string(flag))
   end
 end
 
 function main()
-  print(ou_zero(moitie(10)) + ou_zero(moitie(3)) + ou_zero(7) + ou_zero(nil))
-  afficher(chercher(1), nil)
-  afficher(chercher(2), true)
-  afficher("ab", false)
-  afficher(chercher(3), true)
+  print(or_zero(half(10)) + or_zero(half(3)) + or_zero(7) + or_zero(nil))
+  display(search(1), nil)
+  display(search(2), true)
+  display("ab", false)
+  display(search(3), true)
 
-  local n: Noeud = { valeur = 1 }
-  print(n.suivant == nil)
-  print(n.note == nil and n.nom == nil)
+  local n: Node = { value = 1 }
+  print(n.next == nil)
+  print(n.note == nil and n.name == nil)
   n.note = 2.5
   local note = n.note
   if not (note == nil) then
     print(note * 2.0)
   end
-  n.suivant = { valeur = 2, nom = "x" .. string(2) }
-  local suivant = n.suivant
-  if suivant ~= nil then
-    print(suivant.valeur)
-    local nom = suivant.nom
-    if nom ~= nil then
-      print(nom)
+  n.next = { value = 2, name = "x" .. string(2) }
+  local next = n.next
+  if next ~= nil then
+    print(next.value)
+    local name = next.name
+    if name ~= nil then
+      print(name)
     end
   end
-  n.suivant = nil
-  print(longueur(n))
+  n.next = nil
+  print(length(n))
 
-  -- Une affectation change ce qu'on sait.
+  -- An assignment changes what we know.
   local x: int? = nil
   x = 5
   print(x + 1)
-  x = moitie(8)
+  x = half(8)
   while x ~= nil do
     print(x)
-    x = moitie(x + 1)
+    x = half(x + 1)
   end
   print(x == nil)
   while x == nil do
@@ -85,10 +85,10 @@ function main()
   end
   print(x)
 
-  -- Une très longue liste se libère sans vider la pile.
-  local liste: Noeud? = nil
+  -- A very long list is released without emptying the stack.
+  local list: Node? = nil
   for i = 1, 200000 do
-    liste = { valeur = i, suivant = liste }
+    list = { value = i, next = list }
   end
-  print(longueur(liste))
+  print(length(list))
 end

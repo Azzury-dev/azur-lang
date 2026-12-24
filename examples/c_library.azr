@@ -1,0 +1,23 @@
+-- Call the system C library directly.
+extern "m" function cos(x: float): float
+extern "c" function getenv(name: c_string): c_string
+extern "c" function getpid(): c_int
+
+function bar(length: int): string
+  local text = ""
+  for i = 1, length do
+    text = text .. "#"
+  end
+  return text
+end
+
+function main()
+  local folder = getenv("HOME")
+  if folder ~= nil then
+    print("home folder: " .. folder)
+  end
+  print("program number " .. string(getpid()))
+  for i = 0, 12 do
+    print(bar(int(20.5 + 20.0 * cos(float(i) / 2.0))))
+  end
+end

@@ -1,5 +1,5 @@
 function main()
-  local json: any = { nom = "Bob" }
-  print(json.nom)
-  print(json.adresse.rue)
+  local json: any = { name = "Bob" }
+  print(json.name)
+  print(json.address.street)
 end

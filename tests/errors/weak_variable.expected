@@ -1,1 +1,1 @@
-tests/errors/weak_variable.azr:4:3: erreur E0014 : instruction attendue avant 'weak'
+tests/errors/weak_variable.azr:4:3: error E0014: expected a statement before 'weak'

@@ -1,5 +1,5 @@
 function priorities(a: bool, b: bool, c: bool, x: int)
-  -- Entre opérateurs différents
+  -- Between different operators
   p(1 + 2 * 3)
   p(1 * 2 + 3)
   p(-x * 2)
@@ -18,7 +18,7 @@ function priorities(a: bool, b: bool, c: bool, x: int)
   p(not a and b)
   p(x < 1 or x > 2 and x ~= 3)
 
-  -- À priorité égale : de gauche à droite
+  -- With equal priority: from left to right
   p(1 - 2 - 3)
   p(8 // 4 * 2)
   p(8 % 5 * 2)
@@ -27,14 +27,14 @@ function priorities(a: bool, b: bool, c: bool, x: int)
   p(8 * 5 % 2)
   p(a == b ~= c)
 
-  -- Les parenthèses l'emportent
+  -- Parentheses win
   p((1 + 2) * 3)
   p(1 - (2 - 3))
   p(-(x * 2))
   p(not (a == b))
   p((a or b) and c)
 
-  -- Opérateurs unaires répétés
+  -- Repeated unary operators
   p(not not a)
   p(- -x)
   p(1 - -x)

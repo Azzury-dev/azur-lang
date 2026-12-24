@@ -1,1 +1,1 @@
-tests/errors/modules/cycle.azr:1:8: erreur E0157 : deux modules ne peuvent pas s'importer l'un l'autre, même par un troisième : '"../import_cycle"'
+tests/errors/modules/cycle.azr:1:8: error E0157: two modules cannot import each other, even through a third one: '"../import_cycle"'

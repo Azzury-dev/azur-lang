@@ -1,4 +1,4 @@
 function main()
-  for i, mot in ipairs(mots) do
+  for i, word in ipairs(words) do
   end
 end

@@ -1,2 +1,2 @@
-tests/errors/any_nil.azr:4:11: erreur E0109 : mauvais type pour l'opérateur '#' : string, tableau ou dictionnaire attendu, string? reçu
-tests/errors/any_nil.azr:10:10: erreur E0109 : mauvais type pour l'opérateur '+' : int attendu, int? reçu (à tester avant avec ~= nil, dans une variable)
+tests/errors/any_nil.azr:4:11: error E0109: wrong type for operator '#': expected string, array or dictionary, got string?
+tests/errors/any_nil.azr:10:10: error E0109: wrong type for operator '+': expected int, got int? (test it first with ~= nil, in a variable)

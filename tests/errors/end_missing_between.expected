@@ -1,1 +1,1 @@
-tests/errors/end_missing_between.azr:2:11: erreur E0017 : 'end' attendu pour fermer 'function' (ligne 1) avant 'function'
+tests/errors/end_missing_between.azr:2:11: error E0017: expected 'end' to close 'function' (line 1) before 'function'

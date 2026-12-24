@@ -1,28 +1,28 @@
 #!/bin/sh
-# Rôle : tester le compilateur entier sur des fichiers .azr.
-# Reçoit : le compilateur à tester, par exemple build/azur.
-# Produit : les différences trouvées, et le code de sortie 1 s'il y en a.
+# Role: test the whole compiler on .azr files.
+# Receives: the compiler to test, for example build/azur.
+# Produces: the differences found, and exit code 1 if there are any.
 #
-# tests/errors/NOM.azr doit échouer avec le message de NOM.expected.
-# tests/trees/NOM.azr doit réussir et afficher l'arbre de NOM.expected.
-# tests/valid/NOM.azr doit réussir sans rien afficher.
-# tests/programs/NOM.azr est lancé avec azur run : NOM.expected contient tout ce
-# qu'il affiche, puis une ligne [code N] avec son code de sortie.
-# tests/json/NOM.azr est vérifié avec --json : même principe que programs.
-# À lancer depuis la racine du projet : les messages contiennent le chemin.
+# tests/errors/NAME.azr must fail with the message of NAME.expected.
+# tests/trees/NAME.azr must succeed and print the tree of NAME.expected.
+# tests/valid/NAME.azr must succeed without printing anything.
+# tests/programs/NAME.azr is run with azur run: NAME.expected contains everything it
+# prints, then a line [code N] with its exit code.
+# tests/json/NAME.azr is checked with --json: same principle as programs.
+# Run from the root of the project: the messages contain the path.
 
 compiler=$1
 failures=0
 
-# check FICHIER_AZR FICHIER_ATTENDU CODE_ATTENDU CODE_OBTENU TEXTE_OBTENU
+# check AZR_FILE EXPECTED_FILE EXPECTED_CODE ACTUAL_CODE ACTUAL_TEXT
 check() {
-    # Un plantage donne un code de sortie supérieur à 128.
+    # A crash gives an exit code above 128.
     if [ "$4" -ne "$3" ]; then
-        echo "ÉCHEC $1 : code de sortie $4 au lieu de $3"
+        echo "FAILED $1: exit code $4 instead of $3"
         echo "$5"
         failures=$((failures + 1))
     elif [ "$5" != "$(cat "$2")" ]; then
-        echo "ÉCHEC $1 : texte différent (< attendu, > obtenu)"
+        echo "FAILED $1: different text (< expected, > actual)"
         echo "$5" | diff "$2" -
         failures=$((failures + 1))
     fi
@@ -44,7 +44,7 @@ for source in tests/valid/*.azr; do
 done
 
 for source in tests/programs/*.azr; do
-    # Le programme reçoit son propre texte comme entrée.
+    # The program receives its own text as input.
     actual=$("$compiler" run "$source" <"$source" 2>&1; echo "[code $?]")
     check "$source" "${source%.azr}.expected" 0 0 "$actual"
 done
@@ -55,7 +55,7 @@ for source in tests/json/*.azr; do
 done
 
 if [ "$failures" -gt 0 ]; then
-    echo "programmes : $failures échec(s)"
+    echo "programs: $failures failure(s)"
     exit 1
 fi
-echo "programmes : OK"
+echo "programs: OK"

@@ -1,27 +1,27 @@
-// Beaucoup de petits textes, puis un long texte construit ligne par ligne.
-function etiquette(n) {
+// Many small strings, then a long string built line by line.
+function label(n) {
   return "article-" + String(n % 1000) + "/" + String(n);
 }
 
-let octets = 0;
-let egaux = 0;
-let precedent = "";
+let bytes = 0;
+let equal = 0;
+let previous = "";
 for (let i = 1; i <= 2000000; i++) {
-  const texte = etiquette(i);
-  octets += texte.length;
-  if (texte === etiquette(i - (i % 7))) {
-    egaux++;
+  const text = label(i);
+  bytes += text.length;
+  if (text === label(i - (i % 7))) {
+    equal++;
   }
-  if (texte.length > precedent.length) {
-    precedent = texte;
+  if (text.length > previous.length) {
+    previous = text;
   }
 }
-console.log(octets);
-console.log(egaux);
-console.log(precedent);
+console.log(bytes);
+console.log(equal);
+console.log(previous);
 
-let rapport = "";
+let report = "";
 for (let i = 1; i <= 20000; i++) {
-  rapport = rapport + String(i) + "\n";
+  report = report + String(i) + "\n";
 }
-console.log(rapport.length);
+console.log(report.length);

@@ -1,26 +1,26 @@
-type A = { x: int, nom: string, x: float }
+type A = { x: int, name: string, x: float }
 type A = { y: int }
 type int = { y: int }
-type B = { a: A, c: Inconnu }
+type B = { a: A, c: Unknown }
 
-function prendre(a: A): A
+function take(a: A): A
   return { x = 1 }
 end
 
 function main()
   local t = { x = 1 }
   local n: int = { x = 1 }
-  local a: A = { x = 1.5, nom = "a", nmo = "b", x = 2 }
+  local a: A = { x = 1.5, name = "a", nmae = "b", x = 2 }
   local b: A = { 1, 2 }
-  print(a.nim)
+  print(a.nama)
   print(n.x)
   print(a)
   a.x = true
   a.z = 1
   a = n
-  prendre({ x = 1, nom = 2 })
-  print(prendre(a).x + a.nom)
-  inconnu.x = 1
+  take({ x = 1, name = 2 })
+  print(take(a).x + a.name)
+  unknown.x = 1
   if a == n then
   end
 end

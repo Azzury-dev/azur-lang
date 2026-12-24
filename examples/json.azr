@@ -1,162 +1,162 @@
--- Lit du JSON dans un any, le modifie et le réécrit. Sans les échappements comme \n.
--- Montre any, type(x), les dictionnaires, error et pcall.
+-- Reads JSON into an any, changes it and writes it again. Without escapes like \n.
+-- Shows any, type(x), dictionaries, error and pcall.
 
-type Lecteur = { texte: string, position: int }
+type Reader = { text: string, position: int }
 
-function Lecteur.lettre(self: Lecteur): string
-  return self.texte:sub(self.position, self.position)
+function Reader.letter(self: Reader): string
+  return self.text:sub(self.position, self.position)
 end
 
-function Lecteur.passer_espaces(self: Lecteur)
-  while self:lettre() == " " do
+function Reader.skip_spaces(self: Reader)
+  while self:letter() == " " do
     self.position = self.position + 1
   end
 end
 
-function Lecteur.attendre(self: Lecteur, lettre: string)
-  self:passer_espaces()
-  if self:lettre() ~= lettre then
-    error("'" .. lettre .. "' attendu à la position " .. string(self.position))
+function Reader.expect(self: Reader, letter: string)
+  self:skip_spaces()
+  if self:letter() ~= letter then
+    error("'" .. letter .. "' expected at position " .. string(self.position))
   end
   self.position = self.position + 1
 end
 
--- Avance si la lettre suivante est celle-ci.
-function Lecteur.trouve(self: Lecteur, lettre: string): bool
-  self:passer_espaces()
-  if self:lettre() ~= lettre then
+-- Moves forward if the next letter is this one.
+function Reader.accept(self: Reader, letter: string): bool
+  self:skip_spaces()
+  if self:letter() ~= letter then
     return false
   end
   self.position = self.position + 1
   return true
 end
 
-function Lecteur.lire_texte(self: Lecteur): string
-  self:attendre("\"")
-  local debut = self.position
-  while self:lettre() ~= "\"" do
-    if self:lettre() == "" then
-      error("texte jamais fermé")
+function Reader.read_string(self: Reader): string
+  self:expect("\"")
+  local start = self.position
+  while self:letter() ~= "\"" do
+    if self:letter() == "" then
+      error("string never closed")
     end
     self.position = self.position + 1
   end
   self.position = self.position + 1
-  return self.texte:sub(debut, self.position - 2)
+  return self.text:sub(start, self.position - 2)
 end
 
--- Un nombre, true, false ou null.
-function Lecteur.lire_mot(self: Lecteur): any
-  local debut = self.position
-  while self:lettre() ~= "" and self:lettre() ~= " " and self:lettre() ~= ","
-      and self:lettre() ~= "]" and self:lettre() ~= "}" do
+-- A number, true, false or null.
+function Reader.read_word(self: Reader): any
+  local start = self.position
+  while self:letter() ~= "" and self:letter() ~= " " and self:letter() ~= ","
+      and self:letter() ~= "]" and self:letter() ~= "}" do
     self.position = self.position + 1
   end
-  local mot = self.texte:sub(debut, self.position - 1)
-  if mot == "true" then
+  local word = self.text:sub(start, self.position - 1)
+  if word == "true" then
     return true
-  elseif mot == "false" then
+  elseif word == "false" then
     return false
-  elseif mot == "null" then
+  elseif word == "null" then
     return nil
   end
-  local entier = mot:to_int()
-  if entier ~= nil then
-    return entier
+  local integer = word:to_int()
+  if integer ~= nil then
+    return integer
   end
-  local reel = mot:to_float()
-  if reel == nil then
-    error("mot inconnu : '" .. mot .. "'")
+  local real = word:to_float()
+  if real == nil then
+    error("unknown word: '" .. word .. "'")
   end
-  return reel
+  return real
 end
 
-function Lecteur.lire_liste(self: Lecteur): any
-  local liste: any = {}
-  local rang = 1
-  self:attendre("[")
-  if self:trouve("]") then
-    return liste
+function Reader.read_list(self: Reader): any
+  local list: any = {}
+  local rank = 1
+  self:expect("[")
+  if self:accept("]") then
+    return list
   end
   while true do
-    liste[rang] = self:lire()
-    rang = rang + 1
-    if not self:trouve(",") then
-      self:attendre("]")
-      return liste
+    list[rank] = self:read()
+    rank = rank + 1
+    if not self:accept(",") then
+      self:expect("]")
+      return list
     end
   end
-  return liste
+  return list
 end
 
-function Lecteur.lire_objet(self: Lecteur): any
-  local objet: any = {}
-  self:attendre("{")
-  if self:trouve("}") then
-    return objet
+function Reader.read_object(self: Reader): any
+  local item: any = {}
+  self:expect("{")
+  if self:accept("}") then
+    return item
   end
   while true do
-    local cle = self:lire_texte()
-    self:attendre(":")
-    objet[cle] = self:lire()
-    if not self:trouve(",") then
-      self:attendre("}")
-      return objet
+    local key = self:read_string()
+    self:expect(":")
+    item[key] = self:read()
+    if not self:accept(",") then
+      self:expect("}")
+      return item
     end
   end
-  return objet
+  return item
 end
 
-function Lecteur.lire(self: Lecteur): any
-  self:passer_espaces()
-  local lettre = self:lettre()
-  if lettre == "{" then
-    return self:lire_objet()
-  elseif lettre == "[" then
-    return self:lire_liste()
-  elseif lettre == "\"" then
-    return self:lire_texte()
+function Reader.read(self: Reader): any
+  self:skip_spaces()
+  local letter = self:letter()
+  if letter == "{" then
+    return self:read_object()
+  elseif letter == "[" then
+    return self:read_list()
+  elseif letter == "\"" then
+    return self:read_string()
   end
-  return self:lire_mot()
+  return self:read_word()
 end
 
-function lire_json(texte: string): any
-  local lecteur: Lecteur = { texte = texte, position = 1 }
-  return lecteur:lire()
+function read_json(text: string): any
+  local reader: Reader = { text = text, position = 1 }
+  return reader:read()
 end
 
-function ecrire_json(valeur: any): string
-  if type(valeur) == "nil" then
+function write_json(value: any): string
+  if type(value) == "nil" then
     return "null"
-  elseif type(valeur) == "string" then
-    return "\"" .. valeur .. "\""
-  elseif type(valeur) ~= "table" then
-    return string(valeur)
+  elseif type(value) == "string" then
+    return "\"" .. value .. "\""
+  elseif type(value) ~= "table" then
+    return string(value)
   end
 
-  local morceaux: {string} = {}
-  if valeur[1] ~= nil then
-    for _, element in ipairs(valeur) do
-      morceaux[#morceaux + 1] = ecrire_json(element)
+  local pieces: {string} = {}
+  if value[1] ~= nil then
+    for _, element in ipairs(value) do
+      pieces[#pieces + 1] = write_json(element)
     end
-    return "[" .. morceaux:join(", ") .. "]"
+    return "[" .. pieces:join(", ") .. "]"
   end
-  for cle, element in pairs(valeur) do
-    morceaux[#morceaux + 1] = "\"" .. string(cle) .. "\": " .. ecrire_json(element)
+  for key, element in pairs(value) do
+    pieces[#pieces + 1] = "\"" .. string(key) .. "\": " .. write_json(element)
   end
-  return "{" .. morceaux:join(", ") .. "}"
+  return "{" .. pieces:join(", ") .. "}"
 end
 
 function main()
-  local joueur = lire_json("{\"nom\": \"Bob\", \"pv\": 80, \"sac\": [\"corde\", \"torche\"], \"or\": 2.5}")
-  print("Nom : " .. joueur.nom)
-  joueur.pv = joueur.pv + 20
-  joueur.sac[#joueur.sac + 1] = "clé"
-  print(ecrire_json(joueur))
+  local player = read_json("{\"name\": \"Bob\", \"hp\": 80, \"bag\": [\"rope\", \"torch\"], \"gold\": 2.5}")
+  print("Name: " .. player.name)
+  player.hp = player.hp + 20
+  player.bag[#player.bag + 1] = "key"
+  print(write_json(player))
 
-  for _, texte in ipairs({ "[1, 2", "{\"a\" 1}", "[bonjour]" }) do
-    local ok, valeur, message = pcall(lire_json, texte)
+  for _, text in ipairs({ "[1, 2", "{\"a\" 1}", "[hello]" }) do
+    local ok, value, message = pcall(read_json, text)
     if not ok then
-      print("JSON refusé : " .. message)
+      print("JSON rejected: " .. message)
     end
   end
 end

@@ -1,37 +1,37 @@
--- Locaux de fichier, y compris remplacés pendant le calcul d'une expression.
-type Boite = { nom: string, suivante: Boite? }
+-- File locals, including ones replaced during the computation of an expression.
+type Box = { name: string, next: Box? }
 
-local compteur = 0
-local azur_start = 1 -- Un nom du runtime ne doit gêner personne.
+local counter = 0
+local azur_start = 1 -- A runtime name must not disturb anyone.
 local malloc = "m" .. string(azur_start)
-local noms: {string} = { "a" .. string(1), "b" }
-local peut_etre: string? = nil
-local total = #noms + 10
-local titre = "total " .. string(total)
-local boite: Boite = { nom = titre }
-local reel = 1.5
-local vrai = not false
-local nombre: int? = 3
+local names: {string} = { "a" .. string(1), "b" }
+local maybe: string? = nil
+local total = #names + 10
+local title = "total " .. string(total)
+local box: Box = { name = title }
+local real = 1.5
+local truth = not false
+local number: int? = 3
 
-function remplacer(nom: string): string
-  noms = { nom .. "!" }
-  boite = { nom = nom, suivante = boite }
-  compteur = compteur + 1
-  return nom .. noms[1]
+function replace(name: string): string
+  names = { name .. "!" }
+  box = { name = name, next = box }
+  counter = counter + 1
+  return name .. names[1]
 end
 
-function prendre(textes: {string}, texte: string): int
-  noms = {}
-  titre = ""
-  return #textes * 100 + #texte
+function take(strings: {string}, text: string): int
+  names = {}
+  title = ""
+  return #strings * 100 + #text
 end
 
-function compter_boites(): int
-  local total = 0 -- Cache le total du fichier.
-  local ici: Boite? = boite
-  while ici ~= nil do
+function count_boxes(): int
+  local total = 0 -- Hides the total of the file.
+  local here: Box? = box
+  while here ~= nil do
     total = total + 1
-    ici = ici.suivante
+    here = here.next
   end
   return total
 end
@@ -39,30 +39,30 @@ end
 function main()
   print(total)
   print(malloc)
-  print(noms[1] .. remplacer("c") .. noms[1])
-  print(remplacer(noms[1]) .. noms[1])
-  print(remplacer(boite.nom) .. boite.nom)
-  noms = noms
-  print(noms[1])
-  print(prendre(noms, titre))
-  print(#noms + #titre)
-  peut_etre = "oui" .. string(compteur)
-  local copie = peut_etre
-  if copie ~= nil then
-    peut_etre = nil
-    print(copie)
+  print(names[1] .. replace("c") .. names[1])
+  print(replace(names[1]) .. names[1])
+  print(replace(box.name) .. box.name)
+  names = names
+  print(names[1])
+  print(take(names, title))
+  print(#names + #title)
+  maybe = "yes" .. string(counter)
+  local copy = maybe
+  if copy ~= nil then
+    maybe = nil
+    print(copy)
   end
-  print(peut_etre == nil)
-  print(compter_boites())
-  reel = reel * 2.0
-  print(reel)
-  print(vrai)
-  nombre = nil
-  print(nombre == nil)
+  print(maybe == nil)
+  print(count_boxes())
+  real = real * 2.0
+  print(real)
+  print(truth)
+  number = nil
+  print(number == nil)
   for i = 1, 3 do
-    compteur = compteur + i
-    if compteur > 6 then
-      print(compteur)
+    counter = counter + i
+    if counter > 6 then
+      print(counter)
       return
     end
   end

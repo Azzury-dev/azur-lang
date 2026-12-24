@@ -1,1 +1,1 @@
-tests/errors/lua_for_in.azr:2:24: erreur E0101 : variable inconnue : 'mots'
+tests/errors/lua_for_in.azr:2:25: error E0101: unknown variable: 'words'

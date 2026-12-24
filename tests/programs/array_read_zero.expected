@@ -1,3 +1,3 @@
 3
-tests/programs/array_read_zero.azr:4:10: erreur E0207 : indice 0 hors limites (longueur 3)
+tests/programs/array_read_zero.azr:4:10: error E0207: index 0 out of bounds (length 3)
 [code 1]

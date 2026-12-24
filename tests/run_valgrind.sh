@@ -1,23 +1,23 @@
 #!/bin/sh
-# Rôle : chercher les fuites et accès invalides du compilateur avec Valgrind.
-# Reçoit : rien, teste build/azur et build/test_lexer.
-# Produit : les problèmes trouvés, et le code de sortie 1 s'il y en a.
+# Role: look for leaks and invalid accesses in the compiler with Valgrind.
+# Receives: nothing, tests build/azur and build/test_lexer.
+# Produces: the problems found, and exit code 1 if there are any.
 #
-# Seule la mémoire compte ici : make test vérifie déjà les résultats. Chaque
-# lancement prend plusieurs secondes, car Valgrind doit lire tout LLVM. Ils sont
-# donc faits en parallèle.
+# Only memory matters here: make test already checks the results. Each run takes
+# several seconds, because Valgrind has to read all of LLVM. So they are done
+# in parallel.
 #
-# azur run n'est pas testé : Valgrind ne sait pas lancer un programme dont le
-# fichier est déjà supprimé. azur build passe par les mêmes fonctions.
+# azur run is not tested: Valgrind cannot run a program whose file is already
+# deleted. azur build goes through the same functions.
 
 directory=build/valgrind
 rm -rf "$directory"
 mkdir -p "$directory/logs"
-# Copies, pour ne pas créer d'exécutables dans tests/.
+# Copies, so as not to create executables in tests/.
 cp -r tests/programs/*.azr tests/programs/modules "$directory"
 cp -r tests/errors tests/format "$directory"
 
-# Avec --quiet, un journal reste vide si tout va bien.
+# With --quiet, a log stays empty if all goes well.
 {
     echo "build/test_lexer"
     for source in tests/errors/*.azr tests/valid/*.azr; do
@@ -43,12 +43,12 @@ cp -r tests/errors tests/format "$directory"
     --log-file="$directory/logs/%p" >/dev/null 2>&1
 
 if [ -z "$(ls "$directory/logs")" ]; then
-    echo "valgrind : ÉCHEC, il n'a pas démarré"
+    echo "valgrind: FAILED, it did not start"
     exit 1
 fi
 if [ -n "$(cat "$directory"/logs/*)" ]; then
     cat "$directory"/logs/*
-    echo "valgrind : ÉCHEC"
+    echo "valgrind: FAILED"
     exit 1
 fi
-echo "valgrind : OK ($(ls "$directory/logs" | wc -l) lancements)"
+echo "valgrind: OK ($(ls "$directory/logs" | wc -l) runs)"

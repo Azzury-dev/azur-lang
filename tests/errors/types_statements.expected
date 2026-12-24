@@ -1,9 +1,9 @@
-tests/errors/types_statements.azr:2:18: erreur E0111 : mauvais type pour la variable 'n' : int attendu, bool reçu
-tests/errors/types_statements.azr:3:19: erreur E0111 : mauvais type pour la variable 'b' : bool attendu, int reçu
-tests/errors/types_statements.azr:4:7: erreur E0111 : mauvais type pour la variable 'n' : int attendu, bool reçu
-tests/errors/types_statements.azr:5:7: erreur E0111 : mauvais type pour la variable 'b' : bool attendu, int reçu
-tests/errors/types_statements.azr:6:6: erreur E0110 : mauvais type pour la condition de 'if' : bool attendu, int reçu
-tests/errors/types_statements.azr:7:10: erreur E0110 : mauvais type pour la condition de 'elseif' : bool attendu, int reçu
-tests/errors/types_statements.azr:9:11: erreur E0110 : mauvais type pour la condition de 'while' : bool attendu, int reçu
-tests/errors/types_statements.azr:11:10: erreur E0112 : mauvais type pour un argument de 'number' : int attendu, bool reçu
-tests/errors/types_statements.azr:15:10: erreur E0113 : mauvais type pour la valeur renvoyée par 'truth' : bool attendu, int reçu
+tests/errors/types_statements.azr:2:18: error E0111: wrong type for variable 'n': expected int, got bool
+tests/errors/types_statements.azr:3:19: error E0111: wrong type for variable 'b': expected bool, got int
+tests/errors/types_statements.azr:4:7: error E0111: wrong type for variable 'n': expected int, got bool
+tests/errors/types_statements.azr:5:7: error E0111: wrong type for variable 'b': expected bool, got int
+tests/errors/types_statements.azr:6:6: error E0110: wrong type for the condition of 'if': expected bool, got int
+tests/errors/types_statements.azr:7:10: error E0110: wrong type for the condition of 'elseif': expected bool, got int
+tests/errors/types_statements.azr:9:11: error E0110: wrong type for the condition of 'while': expected bool, got int
+tests/errors/types_statements.azr:11:10: error E0112: wrong type for an argument of 'number': expected int, got bool
+tests/errors/types_statements.azr:15:10: error E0113: wrong type for the value returned by 'truth': expected bool, got int

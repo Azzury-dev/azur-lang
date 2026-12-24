@@ -1,9 +1,9 @@
 extern "c" function abs(x: c_int): c_int
-export type Point = { x: int, nom: string }
-local compteur = 0
-export function creer(x: int): Point
-  compteur = compteur + 1
-  return { x = abs(x), nom = "p" .. string(compteur) }
+export type Point = { x: int, name: string }
+local counter = 0
+export function create(x: int): Point
+  counter = counter + 1
+  return { x = abs(x), name = "p" .. string(counter) }
 end
 export function Point.double(self: Point): int
   return secret(self.x)
@@ -12,17 +12,17 @@ function secret(n: int): int
   return n * 2
 end
 function main()
-  print("main privé")
+  print("private main")
 end
-export function echoue(n: int): string
+export function fails(n: int): string
   if n > 1 then error("base " .. string(n)) end
   return "ok"
 end
 
-function Point.cache(self: Point): int
+function Point.hidden(self: Point): int
   return 1
 end
-export function plante(t: {int}): int
+export function crashes(t: {int}): int
   requires #t > 0
   return t[5]
 end

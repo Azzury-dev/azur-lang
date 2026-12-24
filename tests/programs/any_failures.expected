@@ -1,38 +1,38 @@
-1mauvais type dans un any : string attendu, table reçu
-2mauvais type dans un any : string attendu, table reçu
-3mauvais type dans un any : int attendu, table reçu
+1wrong type in an any: expected string, got table
+2wrong type in an any: expected string, got table
+3wrong type in an any: expected int, got table
 4s1
 5s1
-6mauvais type dans un any : string attendu, table reçu
-7mauvais type dans un any : string attendu, table reçu
-8mauvais type dans un any : string attendu, table reçu
-9mauvais type dans un any : int attendu, table reçu
-10mauvais type dans un any : int attendu, table reçu
-11mauvais type dans un any : string attendu, table reçu
-12mauvais type dans un any : string ou int attendu, table reçu
+6wrong type in an any: expected string, got table
+7wrong type in an any: expected string, got table
+8wrong type in an any: expected string, got table
+9wrong type in an any: expected int, got table
+10wrong type in an any: expected int, got table
+11wrong type in an any: expected string, got table
+12wrong type in an any: expected string or int, got table
 13s1
-14mauvais type dans un any : string ou int attendu, table reçu
-15mauvais type dans un any : string attendu, table reçu
-16mauvais type dans un any : int attendu, table reçu
-17mauvais type dans un any : string attendu, table reçu
+14wrong type in an any: expected string or int, got table
+15wrong type in an any: expected string, got table
+16wrong type in an any: expected int, got table
+17wrong type in an any: expected string, got table
 18s1
-19mauvais type dans un any : int attendu, table reçu
-20mauvais type dans un any : bool attendu, table reçu
+19wrong type in an any: expected int, got table
+20wrong type in an any: expected bool, got table
 21s1
-22mauvais type dans un any : int attendu, table reçu
-23mauvais type dans un any : int attendu, table reçu
+22wrong type in an any: expected int, got table
+23wrong type in an any: expected int, got table
 24s1
-25mauvais type dans un any : int attendu, table reçu
+25wrong type in an any: expected int, got table
 26s1
-27mauvais type dans un any : int attendu, table reçu
+27wrong type in an any: expected int, got table
 28s1
-29mauvais type dans un any : int attendu, table reçu
-30mauvais type dans un any : bool attendu, table reçu
+29wrong type in an any: expected int, got table
+30wrong type in an any: expected bool, got table
 31s1
-32mauvais type dans un any : float attendu, table reçu
-33mauvais type dans un any : string attendu, table reçu
-34mauvais type dans un any : string attendu, table reçu
-35mauvais type dans un any : string attendu, table reçu
+32wrong type in an any: expected float, got table
+33wrong type in an any: expected string, got table
+34wrong type in an any: expected string, got table
+35wrong type in an any: expected string, got table
 36s1
 37s1
 38s1

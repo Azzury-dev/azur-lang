@@ -1,1 +1,1 @@
-tests/errors/index_not_closed.azr:3:12: erreur E0010 : ']' attendu avant ')'
+tests/errors/index_not_closed.azr:3:12: error E0010: expected ']' before ')'

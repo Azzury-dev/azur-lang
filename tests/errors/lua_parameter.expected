@@ -1,1 +1,1 @@
-tests/errors/lua_parameter.azr:1:13: erreur E0025 : chaque paramètre a un type (nom: type) : ':' attendu avant ','
+tests/errors/lua_parameter.azr:1:13: error E0025: every parameter has a type (name: type): expected ':' before ','

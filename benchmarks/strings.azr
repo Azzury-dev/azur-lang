@@ -1,29 +1,29 @@
--- Beaucoup de petits textes, puis un long texte construit ligne par ligne.
-function etiquette(n: int): string
+-- Many small strings, then a long string built line by line.
+function label(n: int): string
   return "article-" .. string(n % 1000) .. "/" .. string(n)
 end
 
 function main()
-  local octets = 0
-  local egaux = 0
-  local precedent = ""
+  local bytes = 0
+  local equal = 0
+  local previous = ""
   for i = 1, 2000000 do
-    local texte = etiquette(i)
-    octets = octets + #texte
-    if texte == etiquette(i - i % 7) then
-      egaux = egaux + 1
+    local text = label(i)
+    bytes = bytes + #text
+    if text == label(i - i % 7) then
+      equal = equal + 1
     end
-    if #texte > #precedent then
-      precedent = texte
+    if #text > #previous then
+      previous = text
     end
   end
-  print(octets)
-  print(egaux)
-  print(precedent)
+  print(bytes)
+  print(equal)
+  print(previous)
 
-  local rapport = ""
+  local report = ""
   for i = 1, 20000 do
-    rapport = rapport .. string(i) .. "\n"
+    report = report .. string(i) .. "\n"
   end
-  print(#rapport)
+  print(#report)
 end

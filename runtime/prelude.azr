@@ -1,15 +1,15 @@
--- Rôle : les fonctions et méthodes fournies par Azur, écrites en Azur.
--- Reçoit : rien, ce fichier est compilé avec chaque programme.
--- Produit : tout ce qui n'est pas extern est utilisable partout. Une fonction dont
---           personne ne se sert n'est pas mise dans l'exécutable.
+-- Role: the functions and methods provided by Azur, written in Azur.
+-- Receives: nothing, this file is compiled with every program.
+-- Produces: everything that is not extern can be used anywhere. A function that nobody
+--           uses is not put in the executable.
 --
--- Les fonctions extern sont dans runtime.c. Elles n'ont droit qu'à des types simples :
--- int, float, bool, string et tableaux. C'est donc ici que l'on crée les T?.
+-- The extern functions are in runtime.c. They may only use simple types: int, float,
+-- bool, string and arrays. So the T? are created here.
 
 extern "azur" function azur_rt_sub(text: string, first: int, last: int): string
 extern "azur" function azur_rt_find(text: string, searched: string, start: int): int
 extern "azur" function azur_rt_split(text: string, separator: string): {string}
-extern "azur" function azur_rt_join(texts: {string}, separator: string): string
+extern "azur" function azur_rt_join(strings: {string}, separator: string): string
 extern "azur" function azur_rt_byte(text: string, index: int): int
 extern "azur" function azur_rt_is_int(text: string): bool
 extern "azur" function azur_rt_to_int(text: string): int
@@ -18,7 +18,7 @@ extern "azur" function azur_rt_to_float(text: string): float
 extern "azur" function azur_rt_read_line(): string?
 extern "azur" function azur_rt_program_args(): {string}
 
--- Octets first à last. Un nombre négatif compte depuis la fin : -1 est le dernier.
+-- Bytes first to last. A negative number counts from the end: -1 is the last one.
 function string.sub(self: string, first: int, last: int?): string
   if last == nil then
     return azur_rt_sub(self, first, -1)
@@ -26,7 +26,7 @@ function string.sub(self: string, first: int, last: int?): string
   return azur_rt_sub(self, first, last)
 end
 
--- Position de searched, cherché à partir de start (1 par défaut).
+-- Position of searched, looked for from start (1 by default).
 function string.find(self: string, searched: string, start: int?): int?
   local position = 0
   if start == nil then
@@ -48,7 +48,7 @@ function {string}.join(self: {string}, separator: string): string
   return azur_rt_join(self, separator)
 end
 
--- Valeur de l'octet, de 0 à 255. nil si cette position n'existe pas.
+-- Value of the byte, from 0 to 255. nil if this position does not exist.
 function string.byte(self: string, index: int): int?
   local value = azur_rt_byte(self, index)
   if value < 0 then
@@ -71,12 +71,12 @@ function string.to_float(self: string): float?
   return nil
 end
 
--- Ligne suivante de l'entrée, sans son retour à la ligne. nil à la fin.
+-- Next line of the input, without its line break. nil at the end.
 function read_line(): string?
   return azur_rt_read_line()
 end
 
--- Ce qui suit le nom du programme sur la ligne de commande.
+-- What follows the name of the program on the command line.
 function program_args(): {string}
   return azur_rt_program_args()
 end

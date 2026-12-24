@@ -1,17 +1,17 @@
-# Plus longue suite de Collatz, puis surface de l'ensemble de Mandelbrot.
-def longueur(depart):
-    n = depart
-    etapes = 1
+# Longest Collatz sequence, then area of the Mandelbrot set.
+def sequence_length(start):
+    n = start
+    steps = 1
     while n != 1:
         if n % 2 == 0:
             n = n // 2
         else:
             n = 3 * n + 1
-        etapes += 1
-    return etapes
+        steps += 1
+    return steps
 
 
-def reste_dedans(cx, cy):
+def stays_inside(cx, cy):
     x = 0.0
     y = 0.0
     for _ in range(200):
@@ -23,21 +23,21 @@ def reste_dedans(cx, cy):
 
 def main():
     record = 0
-    meilleur = 0
+    best = 0
     for n in range(1, 1000001):
-        l = longueur(n)
+        l = sequence_length(n)
         if l > record:
             record = l
-            meilleur = n
-    print(meilleur)
+            best = n
+    print(best)
     print(record)
 
-    dedans = 0
+    inside = 0
     for i in range(600):
         for j in range(600):
-            if reste_dedans(i / 200.0 - 2.0, j / 200.0 - 1.5):
-                dedans += 1
-    print(dedans)
+            if stays_inside(i / 200.0 - 2.0, j / 200.0 - 1.5):
+                inside += 1
+    print(inside)
 
 
 main()

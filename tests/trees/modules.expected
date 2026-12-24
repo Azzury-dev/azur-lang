@@ -2,6 +2,6 @@ import "../programs/modules/base" as b
 export type P = {x: b.Point}
 export extern "c" function abs(x: c_int): c_int
 export function f(p: b.Point): int
-  return b.creer(1):double()
+  return b.create(1):double()
 function main()
-  local ok = pcall b.creer(1)
+  local ok = pcall b.create(1)

@@ -1,10 +1,10 @@
-tests/errors/import_use.azr:3:21: erreur E0163 : un autre fichier déclare cette fonction C avec d'autres types : 'abs'
-tests/errors/import_use.azr:7:18: erreur E0151 : ce type a déjà cette méthode, fournie par Azur ou par un module importé : 'double'
-tests/errors/import_use.azr:12:5: erreur E0160 : privé dans son fichier, à déclarer avec export : 'secret'
-tests/errors/import_use.azr:13:5: erreur E0161 : absent de ce module : 'rien'
-tests/errors/import_use.azr:14:14: erreur E0161 : absent de ce module : 'Rien'
-tests/errors/import_use.azr:15:22: erreur E0111 : mauvais type pour la variable 'p' : Point attendu, Point reçu (deux types différents du même nom, déclarés dans deux fichiers)
-tests/errors/import_use.azr:16:20: erreur E0160 : privé dans son fichier, à déclarer avec export : 'cache'
-tests/errors/import_use.azr:17:9: erreur E0101 : variable inconnue : 'b'
-tests/errors/import_use.azr:18:11: erreur E0160 : privé dans son fichier, à déclarer avec export : 'secret'
-tests/errors/import_use.azr:19:5: erreur E0114 : mauvais nombre d'arguments pour 'creer' : 1 attendu(s), 0 reçu(s)
+tests/errors/import_use.azr:3:21: error E0163: another file declares this C function with other types: 'abs'
+tests/errors/import_use.azr:7:18: error E0151: this type already has this method, provided by Azur or by an imported module: 'double'
+tests/errors/import_use.azr:12:5: error E0160: private to its file, declare it with export: 'secret'
+tests/errors/import_use.azr:13:5: error E0161: not in this module: 'nothing'
+tests/errors/import_use.azr:14:14: error E0161: not in this module: 'Nothing'
+tests/errors/import_use.azr:15:22: error E0111: wrong type for variable 'p': expected Point, got Point (two different types with the same name, declared in two files)
+tests/errors/import_use.azr:16:21: error E0160: private to its file, declare it with export: 'hidden'
+tests/errors/import_use.azr:17:9: error E0101: unknown variable: 'b'
+tests/errors/import_use.azr:18:11: error E0160: private to its file, declare it with export: 'secret'
+tests/errors/import_use.azr:19:5: error E0114: wrong number of arguments for 'create': expected 1, got 0

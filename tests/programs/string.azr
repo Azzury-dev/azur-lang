@@ -1,5 +1,5 @@
 function greet(name: string): string
-  return "Bonjour " .. name .. " !"
+  return "Welcome " .. name .. "!!"
 end
 
 function repeat_text(text: string, count: int): string
@@ -16,11 +16,11 @@ function same(a: string, b: string)
 end
 
 function main()
-  print("salut")
+  print("hello")
   print("")
   print("a\tb\n\"c\" \\")
-  print(greet("Zoé"))
-  print(#"été")
+  print(greet("Zoë"))
+  print(#"café")
   print(#"")
   print(#(greet("x") .. "y"))
   same("ab", "a" .. "b")

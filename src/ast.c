@@ -1,6 +1,6 @@
-// Rôle : créer, afficher et libérer les nœuds de l'arbre.
-// Reçoit : les jetons choisis par le parser.
-// Produit : des nœuds décrits dans ast.h.
+// Role: create, print and free the tree's nodes.
+// Receives: the tokens chosen by the parser.
+// Produces: nodes described in ast.h.
 
 #include "ast.h"
 
@@ -9,7 +9,7 @@
 #include <inttypes.h>
 #include <stdlib.h>
 
-// --- Création ---
+// --- Creation ---
 
 Expression *ast_new_expression(ExpressionKind kind, Token token) {
     Expression *expression = allocate(sizeof(Expression));
@@ -93,8 +93,8 @@ const Type *ast_value_type(const Expression *expression) {
     return expression->converted != NULL ? expression->converted : expression->type;
 }
 
-// --- Libération ---
-// Dans chaque boucle, next est lu avant free : après, le nœud n'existe plus.
+// --- Freeing ---
+// In each loop, next is read before free: afterwards, the node no longer exists.
 
 static void free_expressions(Expression *expression) {
     while (expression != NULL) {
@@ -191,13 +191,13 @@ void ast_free_program(Program *program) {
     types_free(&program->types);
 }
 
-// --- Affichage ---
+// --- Printing ---
 
 static void print_token(Token token, FILE *output) {
     fwrite(token.start, 1, token.length, output);
 }
 
-// Arguments d'un appel, ou valeurs d'une table.
+// Arguments of a call, or values of a table.
 static void print_list(const Expression *expression, FILE *output) {
     for (; expression != NULL; expression = expression->next) {
         if (expression->entry_name.length > 0) {
@@ -218,7 +218,7 @@ static void print_list(const Expression *expression, FILE *output) {
 void ast_print_expression(const Expression *expression, FILE *output) {
     switch (expression->kind) {
     case EXPRESSION_INTEGER:
-        // La valeur comprise, et non le texte : 007 s'affiche 7.
+        // The value understood, and not the text: 007 prints as 7.
         fprintf(output, "%" PRId64, expression->token.int_value);
         break;
     case EXPRESSION_FLOAT:
@@ -329,7 +329,7 @@ static void print_pcall_line(const Statement *statement, FILE *output) {
     fputc('\n', output);
 }
 
-// Première ligne d'une instruction, sans ses blocs.
+// First line of a statement, without its blocks.
 static void print_statement_line(const Statement *statement, FILE *output) {
     switch (statement->kind) {
     case STATEMENT_LOCAL:

@@ -1,6 +1,6 @@
-// Rôle : charger tous les fichiers d'un programme.
-// Reçoit : le chemin du fichier principal et celui du prélude.
-// Produit : un Program dont chaque Module est lu, dans l'ordre où il faut les traiter.
+// Role: load all the files of a program.
+// Receives: the path of the main file and that of the prelude.
+// Produces: a Program where each Module is read, in the order they must be processed.
 
 #ifndef AZUR_MODULES_H
 #define AZUR_MODULES_H
@@ -9,13 +9,13 @@
 
 #include <stdbool.h>
 
-// Remplit program, qui doit être vide. Un module vient toujours après ceux qu'il importe : le
-// prélude est le premier, le fichier principal le dernier. Renvoie false après avoir
-// signalé une erreur. L'appelant doit libérer program dans tous les cas.
+// Fills program, which must be empty. A module always comes after those it imports: the
+// prelude is first, the main file last. Returns false after having
+// reported an error. The caller must free program in every case.
 bool modules_load(Diagnostics *diagnostics, Program *program, const char *prelude_path,
                   const char *main_path);
 
-// Lit un seul fichier, sans le prélude ni ses imports : assez pour azur fmt, pas pour
+// Reads a single file, without the prelude or its imports: enough for azur fmt, not for
 // checker_check.
 bool modules_load_alone(Diagnostics *diagnostics, Program *program, const char *path);
 

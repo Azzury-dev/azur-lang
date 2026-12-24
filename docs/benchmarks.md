@@ -1,91 +1,91 @@
-# Mesures de vitesse
+# Speed measurements
 
-## fib(40) récursif
+## Recursive fib(40)
 
-Mesuré par Robin sur sa machine, noté le 24 décembre 2026, avec la v0 d'Azur.
+Measured by Robin on his machine, noted on 24 December 2026, with Azur v0.
 
-| Programme | Temps | Par rapport à Azur |
+| Program | Time | Compared to Azur |
 | --- | --- | --- |
-| C, `clang -O2` | 0,33 s | 1,7 fois plus rapide |
-| C, `clang -O2 -ftrapv` | 0,56 s | identique |
-| **Azur** | **0,56 s** | |
-| Node | 0,90 s | 1,6 fois plus lent |
-| Python | 9,59 s | 17 fois plus lent |
+| C, `clang -O2` | 0.33 s | 1.7 times faster |
+| C, `clang -O2 -ftrapv` | 0.56 s | same |
+| **Azur** | **0.56 s** | |
+| Node | 0.90 s | 1.6 times slower |
+| Python | 9.59 s | 17 times slower |
 
-`-ftrapv` demande à clang d'arrêter le programme quand un entier signé dépasse,
-comme le fait Azur.
+`-ftrapv` tells clang to stop the program when a signed integer overflows,
+as Azur does.
 
-**Conclusion** : l'écart avec le C vient de la vérification des dépassements. Avec
-la même vérification, le C met le même temps qu'Azur.
+**Conclusion**: the gap with C comes from the overflow check. With
+the same check, C takes the same time as Azur.
 
-Cette mesure ne porte que sur des appels de fonction, des additions, des
-soustractions et des comparaisons d'`int`.
+This measurement only covers function calls, additions, subtractions and
+comparisons of `int`s.
 
-## Test comparatif, v0.2 puis v0.2.1
+## Comparative test, v0.2 then v0.2.1
 
-Cinq programmes de `benchmarks/`, écrits de la même façon dans chaque langage et qui
-affichent exactement les mêmes résultats. Mesuré le 24 décembre 2026 sur un AMD Ryzen 7
-7735HS, avec Python 3.14.10 et Node 26.15.1. Rust n'est pas installé, donc pas mesuré.
+Five programs from `benchmarks/`, written the same way in each language and printing
+exactly the same results. Measured on 24 December 2026 on an AMD Ryzen 7
+7735HS, with Python 3.14.10 and Node 26.15.1. Rust is not installed, so not measured.
 
-Temps : le meilleur de 5 lancements, démarrage compris mais pas la compilation d'Azur.
-Mémoire : le maximum atteint. Lignes : sans les lignes vides ni les commentaires.
+Time: the best of 5 runs, startup included but not Azur's compilation.
+Memory: the peak reached. Lines: without empty lines or comments.
 
-| Programme | Langage | Temps | Mémoire | Lignes |
+| Program | Language | Time | Memory | Lines |
 | --- | --- | --- | --- | --- |
-| calcul | Azur | 0.32 s | 1.7 Mo | 48 |
-| calcul | Python | 8.24 s | 11.9 Mo | 35 |
-| calcul | JavaScript | 1.55 s | 60.5 Mo | 46 |
-| strings | Azur | 0.55 s, puis **0.22 s** | 2.2 Mo | 26 |
-| strings | Python | 0.98 s | 12.1 Mo | 21 |
-| strings | JavaScript | 0.37 s | 91.3 Mo | 24 |
-| structs | Azur | 0.13 s, puis **0.10 s** | 3.2 Mo | 52 |
-| structs | Python | 1.65 s | 13.3 Mo | 46 |
-| structs | JavaScript | 0.09 s | 75.6 Mo | 59 |
-| tableaux | Azur | 0.14 s | 14.5 Mo | 81 |
-| tableaux | Python | 3.52 s | 55.1 Mo | 54 |
-| tableaux | JavaScript | 0.32 s | 204.0 Mo | 79 |
-| melange | Azur | 0.35 s, puis **0.26 s** | 2.9 Mo | 77 |
-| melange | Python | 2.82 s | 13.8 Mo | 70 |
-| melange | JavaScript | 0.38 s | 71.4 Mo | 88 |
+| compute | Azur | 0.32 s | 1.7 MB | 48 |
+| compute | Python | 8.24 s | 11.9 MB | 35 |
+| compute | JavaScript | 1.55 s | 60.5 MB | 46 |
+| strings | Azur | 0.55 s, then **0.22 s** | 2.2 MB | 26 |
+| strings | Python | 0.98 s | 12.1 MB | 21 |
+| strings | JavaScript | 0.37 s | 91.3 MB | 24 |
+| structs | Azur | 0.13 s, then **0.10 s** | 3.2 MB | 52 |
+| structs | Python | 1.65 s | 13.3 MB | 46 |
+| structs | JavaScript | 0.09 s | 75.6 MB | 59 |
+| arrays | Azur | 0.14 s | 14.5 MB | 81 |
+| arrays | Python | 3.52 s | 55.1 MB | 54 |
+| arrays | JavaScript | 0.32 s | 204.0 MB | 79 |
+| mixed | Azur | 0.35 s, then **0.26 s** | 2.9 MB | 77 |
+| mixed | Python | 2.82 s | 13.8 MB | 70 |
+| mixed | JavaScript | 0.38 s | 71.4 MB | 88 |
 
-- `calcul` : suites de Collatz et ensemble de Mandelbrot.
-- `strings` : deux millions de petits textes, puis un long texte construit par ajouts.
-- `structs` : trois millions de nœuds d'arbres créés et libérés, puis 1000 billes.
-- `tableaux` : nombres premiers, produit de matrices, tri rapide.
-- `melange` : un jeu avec joueurs, objets, noms et recherches.
+- `compute`: Collatz sequences and the Mandelbrot set.
+- `strings`: two million small strings, then a long string built by appending.
+- `structs`: three million tree nodes created and freed, then 1000 balls.
+- `arrays`: prime numbers, matrix product, quicksort.
+- `mixed`: a game with players, objects, names and searches.
 
-« Puis » donne la mesure de la v0.2.1. `calcul` et `tableaux` n'ont pas changé.
+"Then" gives the v0.2.1 measurement. `compute` and `arrays` did not change.
 
-**Vitesse** : Azur est de 4 à 26 fois plus rapide que Python. Face à JavaScript, il gagne
-sur `calcul` (4,8 fois), `tableaux` (2,3 fois), `strings` (1,7 fois) et `melange` (1,5
-fois), et fait jeu égal sur `structs`.
+**Speed**: Azur is 4 to 26 times faster than Python. Against JavaScript, it wins
+on `compute` (4.8 times), `arrays` (2.3 times), `strings` (1.7 times) and `mixed` (1.5
+times), and ties on `structs`.
 
-**Pourquoi la v0.2 perdait sur `strings` et `structs`**, mesuré avec Callgrind :
+**Why v0.2 lost on `strings` and `structs`**, measured with Callgrind:
 
-| Cause | Correction en v0.2.1 |
+| Cause | Fix in v0.2.1 |
 | --- | --- |
-| `string(n)` passait par `snprintf` : 45 % des instructions de `strings` | Conversion écrite à la main, 15 lignes |
-| `a .. b .. c` créait un texte pour rien à chaque étape | Tous les morceaux sont collés d'un coup |
-| Un appel de fonction pour chaque changement de compteur | Ce code est écrit en LLVM, qui le recopie sur place |
+| `string(n)` went through `snprintf`: 45% of the instructions of `strings` | Conversion written by hand, 15 lines |
+| `a .. b .. c` created a string for nothing at each step | All the pieces are joined at once |
+| A function call for each counter change | This code is written in LLVM, which copies it in place |
 
-**Ce qui reste, sans le corriger** : `malloc` et `free` occupent la plus grande partie de
-`structs`. Garder les petits objets libérés pour les réutiliser a été essayé : 23 % de moins
-sur `structs`, mais 5 % de plus sur `strings` et `melange`. Surtout, Valgrind ne verrait plus
-l'utilisation d'un objet déjà libéré, alors que c'est notre meilleur filet. De même,
-`texte = texte .. x` recopie tout le texte à chaque tour : l'éviter demande de savoir que
-personne d'autre ne tient ce texte. Pour un long texte, remplir un tableau puis appeler
-`join` est bien plus rapide.
+**What remains, not fixed**: `malloc` and `free` take most of
+`structs`. Keeping freed small objects to reuse them was tried: 23% less
+on `structs`, but 5% more on `strings` and `mixed`. Above all, Valgrind would no longer see
+the use of an already freed object, and that is our best safety net. Likewise,
+`text = text .. x` copies the whole string at each turn: avoiding it requires knowing that
+nobody else holds this string. For a long string, filling an array then calling
+`join` is much faster.
 
-**Mémoire** : Azur utilise de 1,7 à 14,5 Mo. C'est de 4 à 7 fois moins que Python, et de
-14 à 41 fois moins que JavaScript, dont le moteur pèse déjà lourd à vide.
+**Memory**: Azur uses from 1.7 to 14.5 MB. That is 4 to 7 times less than Python, and
+14 to 41 times less than JavaScript, whose engine is already heavy when idle.
 
-**Longueur** : Python est le plus court partout. Au total, Azur fait 284 lignes, Python
-226 et JavaScript 296. Les `end` et les types écrits expliquent l'essentiel de l'écart.
+**Length**: Python is the shortest everywhere. In total, Azur is 284 lines, Python
+226 and JavaScript 296. The `end`s and the written types explain most of the gap.
 
-**Nombre d'essais de l'IA** : voir `docs/test-ia.md`.
+**Number of attempts by the AI**: see `docs/ai-test.md`.
 
-**Depuis la v0.2.1** : la v0.3 ne change aucun de ces temps de plus de 1 %, la v0.4 aucun de
-plus de 3 % (`tableaux`). Dès qu'un `pcall` est écrit quelque part, chaque appel est suivi
-d'un test : `fib(40)`, qui ne fait que des appels, passe de 0,33 à 0,40 s (18 % de plus).
+**Since v0.2.1**: v0.3 changes none of these times by more than 1%, v0.4 none by
+more than 3% (`arrays`). As soon as a `pcall` is written somewhere, each call is followed
+by a test: `fib(40)`, which only makes calls, goes from 0.33 to 0.40 s (18% more).
 
-Pour refaire les mesures : `python3 benchmarks/mesurer.py`.
+To redo the measurements: `python3 benchmarks/measure.py`.

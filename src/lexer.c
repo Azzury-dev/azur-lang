@@ -1,9 +1,9 @@
-// Rôle : première étape, découper le texte en jetons.
-// Reçoit : le contenu d'un fichier .azr.
-// Produit : un jeton à chaque appel de lexer_next, jusqu'à TOKEN_END_OF_FILE.
+// Role: first step, split the text into tokens.
+// Receives: the content of an .azr file.
+// Produces: one token per call to lexer_next, up to TOKEN_END_OF_FILE.
 //
-// Le lexer n'affiche rien : une erreur devient un TOKEN_ERROR, que
-// l'appelant signale avec diagnostic.c.
+// The lexer prints nothing: an error becomes a TOKEN_ERROR, which
+// the caller reports with diagnostic.c.
 
 #include "lexer.h"
 
@@ -106,8 +106,8 @@ SourceText token_text(Token token) {
     return (SourceText){token.start, token.length};
 }
 
-// --- Caractères ---
-// On n'utilise pas ctype.h : son résultat dépend de la langue du système.
+// --- Characters ---
+// We do not use ctype.h: its result depends on the system's locale.
 
 static bool is_digit(char c) {
     return c >= '0' && c <= '9';
@@ -121,8 +121,8 @@ static bool is_name_part(char c) {
     return is_name_start(c) || is_digit(c);
 }
 
-// En UTF-8, un caractère accentué occupe plusieurs octets. Tous sauf le
-// premier ont la forme binaire 10xxxxxx.
+// In UTF-8, an accented character takes several bytes. All but the
+// first have the binary form 10xxxxxx.
 static bool is_utf8_continuation(char c) {
     return ((unsigned char)c & 0xC0) == 0x80;
 }
@@ -134,7 +134,7 @@ size_t utf8_length(SourceText text) {
         return 1;
     }
 
-    // 0x80 à 0xC1 et plus de 0xF4 ne commencent jamais un caractère valide.
+    // 0x80 to 0xC1 and above 0xF4 never start a valid character.
     size_t length = first >= 0xF0 ? 4 : first >= 0xE0 ? 3 : 2;
     if (first < 0xC2 || first > 0xF4 || length > text.length) {
         return 0;
@@ -144,7 +144,7 @@ size_t utf8_length(SourceText text) {
             return 0;
         }
     }
-    // Écritures trop longues, demi-codes réservés à UTF-16, et codes trop grands.
+    // Overlong encodings, half-codes reserved for UTF-16, and codes that are too large.
     bool forbidden = (first == 0xE0 && bytes[1] < 0xA0) ||
                      (first == 0xED && bytes[1] > 0x9F) ||
                      (first == 0xF0 && bytes[1] < 0x90) ||
@@ -152,13 +152,13 @@ size_t utf8_length(SourceText text) {
     return forbidden ? 0 : length;
 }
 
-// --- Lecture ---
+// --- Reading ---
 
 static bool is_at_end(const Lexer *lexer) {
     return lexer->current == lexer->end;
 }
 
-// Caractère situé à offset du caractère courant, ou '\0' après la fin.
+// Character located at offset from the current character, or '\0' after the end.
 static char peek(const Lexer *lexer, size_t offset) {
     size_t remaining = (size_t)(lexer->end - lexer->current);
     return offset < remaining ? lexer->current[offset] : '\0';
@@ -176,7 +176,7 @@ static void advance(Lexer *lexer) {
     }
 }
 
-// Avance seulement si le caractère courant est celui attendu.
+// Advances only if the current character is the expected one.
 static bool match(Lexer *lexer, char expected) {
     if (is_at_end(lexer) || *lexer->current != expected) {
         return false;
@@ -205,9 +205,9 @@ static void skip_spaces_and_comments(Lexer *lexer) {
     }
 }
 
-// --- Jetons ---
-// Un jeton commence avec begin_token (position), puis se termine avec
-// finish_token ou finish_error (genre et longueur).
+// --- Tokens ---
+// A token starts with begin_token (position), then ends with
+// finish_token or finish_error (kind and length).
 
 static Token begin_token(const Lexer *lexer) {
     Token token = {0};
@@ -260,8 +260,8 @@ static Token finish_integer(const Lexer *lexer, Token token) {
 
     for (const char *c = token.start; c < lexer->current; c++) {
         int digit = *c - '0';
-        // On teste avant de calculer : en C, dépasser un entier signé
-        // est un comportement indéfini.
+        // We test before computing: in C, overflowing a signed integer
+        // is undefined behavior.
         if (value > (INT64_MAX - digit) / 10) {
             return finish_error(lexer, token, DIAG_INTEGER_TOO_LARGE);
         }
@@ -272,7 +272,7 @@ static Token finish_integer(const Lexer *lexer, Token token) {
 }
 
 static Token finish_float(const Lexer *lexer, Token token) {
-    // strtod s'arrête seul après le nombre, dont la forme est déjà vérifiée.
+    // strtod stops by itself after the number, whose form is already checked.
     token.float_value = strtod(token.start, NULL);
     if (isinf(token.float_value)) {
         return finish_error(lexer, token, DIAG_FLOAT_TOO_LARGE);
@@ -280,7 +280,7 @@ static Token finish_float(const Lexer *lexer, Token token) {
     return finish_token(lexer, token, TOKEN_FLOAT);
 }
 
-// entier : 42 ; float : 3.14, 1e9, 1.5e-3
+// integer: 42; float: 3.14, 1e9, 1.5e-3
 static Token scan_number(Lexer *lexer, Token token) {
     bool is_float = false;
     skip_digits(lexer);
@@ -294,14 +294,14 @@ static Token scan_number(Lexer *lexer, Token token) {
         size_t sign = peek(lexer, 1) == '+' || peek(lexer, 1) == '-' ? 1 : 0;
         if (is_digit(peek(lexer, 1 + sign))) {
             is_float = true;
-            advance(lexer); // Le e, puis le signe ou le premier chiffre.
+            advance(lexer); // The e, then the sign or the first digit.
             advance(lexer);
             skip_digits(lexer);
         }
     }
 
-    // « 12abc », « 1e » ou « 1. » : une faute de frappe, pas un nombre suivi
-    // d'autre chose. « 1..2 » est accepté : .. est un opérateur.
+    // "12abc", "1e" or "1.": a typo, not a number followed
+    // by something else. "1..2" is accepted: .. is an operator.
     bool lonely_point = peek(lexer, 0) == '.' && peek(lexer, 1) != '.';
     if (is_name_start(peek(lexer, 0)) || lonely_point) {
         while (is_name_part(peek(lexer, 0)) || peek(lexer, 0) == '.') {
@@ -312,7 +312,7 @@ static Token scan_number(Lexer *lexer, Token token) {
     return is_float ? finish_float(lexer, token) : finish_integer(lexer, token);
 }
 
-// Caractère désigné par un échappement comme \n, ou '\0' s'il n'existe pas.
+// Character designated by an escape like \n, or '\0' if it does not exist.
 static char escaped_character(char letter) {
     switch (letter) {
     case 'n':
@@ -327,14 +327,14 @@ static char escaped_character(char letter) {
     }
 }
 
-// Lit un caractère d'un texte, échappement compris. Renvoie false s'il est
-// invalide.
+// Reads a character of a string, escape included. Returns false if it is
+// invalid.
 static bool scan_string_character(Lexer *lexer, DiagnosticKind *error) {
     if (*lexer->current == '\\') {
         advance(lexer);
         *error = DIAG_UNKNOWN_ESCAPE;
         if (is_at_end(lexer) || *lexer->current == '\n') {
-            return false; // Le texte n'est pas fermé : scan_string le signalera.
+            return false; // The string is not closed: scan_string will report it.
         }
     } else {
         *error = DIAG_INVALID_CHARACTER;
@@ -347,12 +347,12 @@ static bool scan_string_character(Lexer *lexer, DiagnosticKind *error) {
     for (size_t i = 0; i < (length > 0 ? length : 1); i++) {
         advance(lexer);
     }
-    // L'octet nul est refusé, car il marque la fin d'un texte en C.
+    // The null byte is refused, because it marks the end of a string in C.
     return is_escape ? escaped_character(c) != '\0' : length > 0 && c != '\0';
 }
 
-// Un caractère invalide ne coupe pas la lecture : reprendre au milieu du texte
-// donnerait d'autres erreurs sans rapport.
+// An invalid character does not cut the reading: resuming in the middle of the string
+// would give other unrelated errors.
 static Token scan_string(Lexer *lexer, Token token) {
     Token first_error = {0};
     advance(lexer);
@@ -373,7 +373,7 @@ static Token scan_string(Lexer *lexer, Token token) {
 }
 
 size_t decode_string(Token token, char *output) {
-    const char *end = token.start + token.length - 1; // Le guillemet fermant.
+    const char *end = token.start + token.length - 1; // The closing quote.
     size_t length = 0;
 
     for (const char *c = token.start + 1; c < end; c++) {
@@ -389,7 +389,7 @@ size_t decode_string(Token token, char *output) {
 }
 
 static Token scan_unexpected(Lexer *lexer, Token token) {
-    // On prend le caractère UTF-8 entier, pour l'afficher correctement.
+    // We take the whole UTF-8 character, to display it correctly.
     while (is_utf8_continuation(peek(lexer, 0))) {
         advance(lexer);
     }

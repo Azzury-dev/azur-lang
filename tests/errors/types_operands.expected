@@ -1,10 +1,10 @@
-tests/errors/types_operands.azr:4:18: erreur E0109 : mauvais type pour l'opérateur '+' : int attendu, bool reçu
-tests/errors/types_operands.azr:5:14: erreur E0109 : mauvais type pour l'opérateur '*' : int attendu, bool reçu
-tests/errors/types_operands.azr:5:18: erreur E0109 : mauvais type pour l'opérateur '*' : int attendu, bool reçu
-tests/errors/types_operands.azr:6:15: erreur E0109 : mauvais type pour l'opérateur '-' : int attendu, bool reçu
-tests/errors/types_operands.azr:7:18: erreur E0109 : mauvais type pour l'opérateur 'not' : bool attendu, int reçu
-tests/errors/types_operands.azr:8:14: erreur E0109 : mauvais type pour l'opérateur 'and' : bool attendu, int reçu (pour une valeur par défaut, utilise if)
-tests/errors/types_operands.azr:9:14: erreur E0109 : mauvais type pour l'opérateur '<' : int attendu, bool reçu
-tests/errors/types_operands.azr:10:19: erreur E0109 : mauvais type pour l'opérateur '==' : int attendu, bool reçu
-tests/errors/types_operands.azr:11:19: erreur E0109 : mauvais type pour l'opérateur '~=' : bool attendu, int reçu
-tests/errors/types_operands.azr:12:18: erreur E0109 : mauvais type pour l'opérateur '%' : int attendu, bool reçu
+tests/errors/types_operands.azr:4:18: error E0109: wrong type for operator '+': expected int, got bool
+tests/errors/types_operands.azr:5:14: error E0109: wrong type for operator '*': expected int, got bool
+tests/errors/types_operands.azr:5:18: error E0109: wrong type for operator '*': expected int, got bool
+tests/errors/types_operands.azr:6:15: error E0109: wrong type for operator '-': expected int, got bool
+tests/errors/types_operands.azr:7:18: error E0109: wrong type for operator 'not': expected bool, got int
+tests/errors/types_operands.azr:8:14: error E0109: wrong type for operator 'and': expected bool, got int (for a default value, use if)
+tests/errors/types_operands.azr:9:14: error E0109: wrong type for operator '<': expected int, got bool
+tests/errors/types_operands.azr:10:19: error E0109: wrong type for operator '==': expected int, got bool
+tests/errors/types_operands.azr:11:19: error E0109: wrong type for operator '~=': expected bool, got int
+tests/errors/types_operands.azr:12:18: error E0109: wrong type for operator '%': expected int, got bool

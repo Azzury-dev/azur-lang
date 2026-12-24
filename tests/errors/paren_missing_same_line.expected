@@ -1,1 +1,1 @@
-tests/errors/paren_missing_same_line.azr:2:13: erreur E0010 : ')' attendu avant 'then'
+tests/errors/paren_missing_same_line.azr:2:13: error E0010: expected ')' before 'then'

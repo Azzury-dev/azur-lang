@@ -1,45 +1,45 @@
--- Un petit magasin : structs, tableaux, méthodes et recherche qui peut échouer.
-type Article = { nom: string, prix: float, quantite: int }
+-- A small shop: structs, arrays, methods and a search that can fail.
+type Article = { name: string, price: float, quantity: int }
 type Stock = { articles: {Article} }
 
-function Stock.ajouter(self: Stock, nom: string, prix: float, quantite: int)
-  local existant = self:chercher(nom)
-  if existant ~= nil then
-    existant.quantite = existant.quantite + quantite
+function Stock.add(self: Stock, name: string, price: float, quantity: int)
+  local existing = self:search(name)
+  if existing ~= nil then
+    existing.quantity = existing.quantity + quantity
     return
   end
-  self.articles[#self.articles + 1] = { nom = nom, prix = prix, quantite = quantite }
+  self.articles[#self.articles + 1] = { name = name, price = price, quantity = quantity }
 end
 
-function Stock.chercher(self: Stock, nom: string): Article?
+function Stock.search(self: Stock, name: string): Article?
   for i = 1, #self.articles do
-    if self.articles[i].nom == nom then
+    if self.articles[i].name == name then
       return self.articles[i]
     end
   end
   return nil
 end
 
-function Stock.valeur(self: Stock): float
+function Stock.value(self: Stock): float
   local total = 0.0
   for i = 1, #self.articles do
-    total = total + self.articles[i].prix * float(self.articles[i].quantite)
+    total = total + self.articles[i].price * float(self.articles[i].quantity)
   end
   return total
 end
 
 function main()
   local stock: Stock = { articles = {} }
-  stock:ajouter("pomme", 0.5, 40)
-  stock:ajouter("pain", 1.25, 10)
-  stock:ajouter("pomme", 0.5, 10)
+  stock:add("apple", 0.5, 40)
+  stock:add("bread", 1.25, 10)
+  stock:add("apple", 0.5, 10)
 
-  local pomme = stock:chercher("pomme")
-  if pomme ~= nil then
-    print(pomme.nom .. " : " .. string(pomme.quantite))
+  local apple = stock:search("apple")
+  if apple ~= nil then
+    print(apple.name .. " : " .. string(apple.quantity))
   end
-  if stock:chercher("poire") == nil then
-    print("pas de poire")
+  if stock:search("pear") == nil then
+    print("no pear")
   end
-  print("valeur totale : " .. string(stock:valeur()))
+  print("total value: " .. string(stock:value()))
 end

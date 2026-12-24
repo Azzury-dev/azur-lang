@@ -1,8 +1,8 @@
 5
 true
 2
-Léa 5
-Zoé 7
+Noël 5
+Zoë 7
 Bob 9
 2.5
 500
@@ -15,26 +15,26 @@ Bob 9
 n2J2
 true
 y
-le 3
-chat 1
-et 2
-chien 1
+the 3
+cat 1
+and 2
+dog 1
 rat 1
 1a
 2b
 3c
-et
+and
 0
-calcul de k1
-calcul de v1
-calcul de k1
-calcul de v2
+computing k1
+computing v1
+computing k1
+computing v2
 v21
-raté 1
-raté 2
-raté 3
-raté 4
-clé ajoutée au dictionnaire pendant son parcours par pairs
+failed 1
+failed 2
+failed 3
+failed 4
+key added to the dictionary while pairs was going through it
 2
 8
 [code 0]

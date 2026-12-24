@@ -1,21 +1,21 @@
--- La valeur numéro i a le mauvais type : chaque conversion échoue à son tour, au milieu
--- de calculs qui possèdent des objets.
-local compte = 0
-local cible = 0
+-- The value number i has the wrong type: each conversion fails in turn, in the middle
+-- of computations that own objects.
+local count = 0
+local target = 0
 function v(x: any): any
-  compte = compte + 1
-  if compte == cible then
-    return { mauvais = "type" .. string(1) }
+  count = count + 1
+  if count == target then
+    return { wrong = "type" .. string(1) }
   end
   return x
 end
 function s(n: int): string
   return "s" .. string(n)
 end
-function trois(a: string, b: any, c: int): any
+function three(a: string, b: any, c: int): any
   return { a, b, c }
 end
-function essai()
+function attempt()
   local a: string = s(1) .. v(s(2)) .. s(3) .. v(s(4))
   local n: int = v(1) + 2
   local t: any = { s(1), [s(2)] = v(s(3)), k = { v(1), s(5) } }
@@ -27,7 +27,7 @@ function essai()
   t[v(s(2))] = nil
   local o: string? = v(s(1))
   local p: int? = v(3)
-  local r = trois(v(s(1)), v(s(2)), v(3))
+  local r = three(v(s(1)), v(s(2)), v(3))
   if v(true) and s(1) == v(s(1)) then
     n = n + 1
   end
@@ -46,9 +46,9 @@ function essai()
 end
 function main()
   for i = 1, 60 do
-    compte = 0
-    cible = i
-    local ok, m = pcall(essai)
+    count = 0
+    target = i
+    local ok, m = pcall(attempt)
     if not ok then print(string(i) .. m) end
   end
 end

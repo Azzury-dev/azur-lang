@@ -1,5 +1,5 @@
-tests/errors/any_not.azr:2:6: erreur E0119 : 'not' s'applique seulement à 'x' : écris plutôt not (x == nil) ou x ~= nil
-tests/errors/any_not.azr:5:6: erreur E0119 : 'not' s'applique seulement à 'x' : écris plutôt not (x == 3) ou x ~= 3
-tests/errors/any_not.azr:8:6: erreur E0119 : 'not' s'applique seulement à 'x' : écris plutôt not (x == y) ou x ~= y
-tests/errors/any_not.azr:11:11: erreur E0172 : un dictionnaire se lit avec des crochets, écris d["nom"] et non d.nom : 'bob'
-tests/errors/any_not.azr:12:5: erreur E0172 : un dictionnaire se lit avec des crochets, écris d["nom"] et non d.nom : 'bob'
+tests/errors/any_not.azr:2:6: error E0119: 'not' only applies to 'x': write instead not (x == nil) or x ~= nil
+tests/errors/any_not.azr:5:6: error E0119: 'not' only applies to 'x': write instead not (x == 3) or x ~= 3
+tests/errors/any_not.azr:8:6: error E0119: 'not' only applies to 'x': write instead not (x == y) or x ~= y
+tests/errors/any_not.azr:11:11: error E0172: a dictionary is read with brackets, write d["name"] and not d.name: 'bob'
+tests/errors/any_not.azr:12:5: error E0172: a dictionary is read with brackets, write d["name"] and not d.name: 'bob'

@@ -1,108 +1,108 @@
-# Décisions prises en autonomie
+# Decisions taken autonomously
 
-Chaque ligne est un point que la spec laissait flou. Critères : le plus simple,
-proche de Lua, compatible avec un futur transpileur Luau.
+Each line is a point the spec left unclear. Criteria: the simplest,
+close to Lua, compatible with a future Luau transpiler.
 
-Robin a validé les choix de la v0.1 et de la v0.2 le 24 décembre 2026.
+Robin validated the choices of v0.1 and v0.2 on 24 December 2026.
 
 ## v0.1
 
-| Sujet | Décision | Raison |
+| Subject | Decision | Reason |
 | --- | --- | --- |
-| JSON : fichier illisible | Erreur E0902 dans le tableau, ligne 0 et colonne 0 | Un outil qui lit le JSON ne doit pas avoir à lire aussi stderr. |
-| `break` | Toujours en dernier dans son bloc | Comme en Luau, et comme `return` dans Azur. |
-| Compteur de `for` | `local i = ...` est permis dans le corps | Le corps est un bloc intérieur, comme en Lua. |
-| `1 / 0` | Donne `inf`, sans erreur | Comme en Lua et Luau : `/` est une opération sur des `float`. |
-| `int(n)` avec un `int`, `float(x)` avec un `float` | Erreur de compilation | Une conversion inutile cache souvent une faute. |
-| `1.` et `.5` | Refusés | Une seule façon d'écrire un nombre, et `1..2` reste lisible. |
-| `a .. b .. c` | Se lit de gauche à droite (de droite à gauche en Lua) | Le résultat est le même, et le parser reste uniforme. |
-| `<` sur des `string` | Refusé | Non demandé, et l'ordre des lettres accentuées mérite une vraie décision. |
-| `string("a")` | Erreur de compilation | Conversion inutile, comme `int(n)`. |
-| Texte sur plusieurs lignes | Refusé | Un guillemet oublié est alors signalé sur la bonne ligne. |
-| Octet nul dans un texte | Refusé | Les textes peuvent ainsi être donnés tels quels aux bibliothèques C. |
-| `1e-400` | Devient `0.0`, sans erreur | Comme en Lua : un nombre trop petit est arrondi, comme tout `float`. |
+| JSON: unreadable file | Error E0902 in the array, line 0 and column 0 | A tool that reads the JSON must not have to read stderr too. |
+| `break` | Always last in its block | As in Luau, and as `return` in Azur. |
+| `for` counter | `local i = ...` is allowed in the body | The body is an inner block, as in Lua. |
+| `1 / 0` | Gives `inf`, no error | As in Lua and Luau: `/` is an operation on `float`s. |
+| `int(n)` with an `int`, `float(x)` with a `float` | Compile error | A useless conversion often hides a mistake. |
+| `1.` and `.5` | Refused | A single way to write a number, and `1..2` stays readable. |
+| `a .. b .. c` | Read from left to right (right to left in Lua) | The result is the same, and the parser stays uniform. |
+| `<` on `string`s | Refused | Not requested, and the order of accented letters deserves a real decision. |
+| `string("a")` | Compile error | Useless conversion, like `int(n)`. |
+| String on several lines | Refused | A forgotten quote is then reported on the right line. |
+| Null byte in a string | Refused | Strings can thus be given as they are to C libraries. |
+| `1e-400` | Becomes `0.0`, no error | As in Lua: a number that is too small is rounded, like any `float`. |
 
 ## v0.2
 
-| Sujet | Décision | Raison |
+| Subject | Decision | Reason |
 | --- | --- | --- |
-| Mot `type` | Mot-clé, jamais un nom | Une seule règle simple. Un champ ne peut donc pas s'appeler `type`. |
-| `local p = { x = 1 }` | Erreur : type à préciser | Deviner la struct d'après ses champs serait ambigu et fragile. |
-| `==` entre tables | Compare la référence | Comme en Lua et Luau. |
-| `print` d'une table | Refusé | Lua affiche une adresse, ce qui n'aide personne. |
-| Test de `nil` sur un champ | Ne compte pas, il faut une variable | Un appel pourrait modifier le champ entre le test et l'utilisation. |
-| `x == 5` avec `x: int?` | Erreur, tester `nil` d'abord | Une seule façon d'utiliser un `T?`. |
-| Champ `T?` absent d'une table | Vaut `nil` | Comme en Lua, sans risque puisque le type le dit. |
-| Cycles entre tables | Fuite connue jusqu'à `weak` (v0.4) | Prévu par la spec. |
-| `t[#t + 1] = v` et `t[#t] = nil` | Seules façons d'ajouter et de retirer | Écriture habituelle en Lua et Luau, sans fonction à ajouter. |
-| `{T?}` | Refusé | `t[#t] = nil` voudrait dire deux choses, et `#t` serait ambigu comme en Lua. |
-| Type de `{ 1, 2 }` | Celui de la première valeur | Simple à prévoir : les autres doivent suivre. |
-| `Joueur.soigner(bob, 20)` | Refusé, seul `bob:soigner(20)` existe | Une seule façon d'écrire chaque chose. |
-| Fonction rangée dans un type sans `self` (constructeur) | Refusée | Une fonction ordinaire suffit : `creerJoueur("Bob")`. |
-| Méthode du nom d'un champ | Refusée | En Luau, le champ cacherait la méthode. |
-| `c_string` renvoyé par le C | Devient `string?`, copié | Le C renvoie souvent `NULL`, et on ne sait pas à qui appartient l'original. |
-| `int`, `float`, `bool` dans `extern` | Permis en plus de `c_int` et `c_string` | `int64_t`, `double` et `bool` du C ont exactement la même forme. |
-| Dossier d'une bibliothèque | Variable `LIBRARY_PATH`, déjà comprise par GCC | Aucune option à ajouter à `azur`. |
-| Variable `T?` modifiée dans une boucle | Redevient un `T?` dès le début de la boucle | Règle prudente et simple : une seule lecture de la boucle suffit. |
+| Word `type` | Keyword, never a name | A single simple rule. A field therefore cannot be named `type`. |
+| `local p = { x = 1 }` | Error: type to specify | Guessing the struct from its fields would be ambiguous and fragile. |
+| `==` between tables | Compares the reference | As in Lua and Luau. |
+| `print` of a table | Refused | Lua prints an address, which helps nobody. |
+| `nil` test on a field | Does not count, a variable is needed | A call could modify the field between the test and the use. |
+| `x == 5` with `x: int?` | Error, test `nil` first | A single way to use a `T?`. |
+| `T?` field missing from a table | Is `nil` | As in Lua, without risk since the type says so. |
+| Cycles between tables | Known leak until `weak` (v0.4) | Planned by the spec. |
+| `t[#t + 1] = v` and `t[#t] = nil` | Only ways to add and remove | Usual writing in Lua and Luau, no function to add. |
+| `{T?}` | Refused | `t[#t] = nil` would mean two things, and `#t` would be ambiguous as in Lua. |
+| Type of `{ 1, 2 }` | That of the first value | Simple to predict: the others must follow. |
+| `Player.heal(bob, 20)` | Refused, only `bob:heal(20)` exists | A single way to write each thing. |
+| Function stored in a type without `self` (constructor) | Refused | An ordinary function is enough: `createPlayer("Bob")`. |
+| Method with the name of a field | Refused | In Luau, the field would hide the method. |
+| `c_string` returned by C | Becomes `string?`, copied | C often returns `NULL`, and we do not know who owns the original. |
+| `int`, `float`, `bool` in `extern` | Allowed in addition to `c_int` and `c_string` | C's `int64_t`, `double` and `bool` have exactly the same shape. |
+| Folder of a library | Variable `LIBRARY_PATH`, already understood by GCC | No option to add to `azur`. |
+| `T?` variable modified in a loop | Becomes a `T?` again from the start of the loop | Cautious and simple rule: a single read in the loop is enough. |
 
 ## v0.2.1
 
-| Sujet | Décision | Raison |
+| Subject | Decision | Reason |
 | --- | --- | --- |
-| Bibliothèque standard | `runtime/prelude.azr`, compilé avec chaque programme | La spec la veut en Azur autant que possible, et une fonction s'y ajoute en quelques lignes. |
-| Derniers paramètres `T?` | Peuvent manquer dans un appel | Comme en Luau, et comme les champs `T?` d'une table. Nécessaire pour `s:sub(i)`. |
-| `s:find` | Texte exact, renvoie seulement le début (`int?`) | Les motifs de Lua sont un petit langage à part. La fin se calcule avec `#`. |
-| Conversion d'un texte | `s:to_int()` et `s:to_float()` | `int(x)` renverrait tantôt `int`, tantôt `int?`. |
-| `join` et `byte` | Ajoutés avec `split` et `sub` | Coller beaucoup de textes avec `..` est lent, et comparer des lettres demande leur valeur. |
-| Arguments | `program_args()`, sans le nom du programme | `arg` de Lua serait une variable globale. |
-| `local` de fichier | Son calcul ne peut pas appeler une fonction du même fichier | Cette fonction pourrait lire un `local` qui n'a pas encore de valeur. |
-| Récursion infinie | Signal intercepté, message sans ligne | Un contrôle à chaque appel ralentissait `fib(40)` de 22 %. |
-| `return f(n)` | Ne devient jamais une boucle, contrairement à Lua | Sinon une récursion infinie, erreur fréquente, tournerait sans rien dire. |
-| Compteurs écrits en LLVM | `retain` et `release` sont dans `codegen.c`, pas dans `runtime.c` | 21 % de moins sur `structs`, pour une quarantaine de lignes. |
-| Réserve de petits objets | Pas ajoutée | Gain sur un seul benchmark, et Valgrind ne verrait plus les objets utilisés après leur libération. |
+| Standard library | `runtime/prelude.azr`, compiled with each program | The spec wants it in Azur as much as possible, and a function is added in a few lines. |
+| Last `T?` parameters | May be missing from a call | As in Luau, and as the `T?` fields of a table. Needed for `s:sub(i)`. |
+| `s:find` | Exact string, returns only the start (`int?`) | Lua patterns are a small language of their own. The end is computed with `#`. |
+| Converting a string | `s:to_int()` and `s:to_float()` | `int(x)` would return sometimes `int`, sometimes `int?`. |
+| `join` and `byte` | Added with `split` and `sub` | Joining many strings with `..` is slow, and comparing letters needs their value. |
+| Arguments | `program_args()`, without the program name | Lua's `arg` would be a global variable. |
+| File `local` | Its computation cannot call a function of the same file | That function could read a `local` that has no value yet. |
+| Infinite recursion | Signal caught, message without a line | A check at each call slowed `fib(40)` by 22%. |
+| `return f(n)` | Never becomes a loop, unlike Lua | Otherwise an infinite recursion, a frequent error, would run silently. |
+| Counters written in LLVM | `retain` and `release` are in `codegen.c`, not in `runtime.c` | 21% less on `structs`, for about forty lines. |
+| Pool of small objects | Not added | Gain on a single benchmark, and Valgrind would no longer see objects used after being freed. |
 
-### Proposé après la v0.2.1, à valider
+### Proposed after v0.2.1, to be validated
 
-Tirés du test avec des IA (`docs/test-ia.md`). Rien n'est fait, car la spec ne les prévoit pas
-ou dit le contraire.
+Taken from the test with AIs (`docs/ai-test.md`). Nothing is done, because the spec does not plan them
+or says the opposite.
 
-- `<` et les autres comparaisons entre textes, octet par octet. La spec les refuse.
-- Un tri fourni pour les tableaux. Sans fonction en paramètre, seulement pour `{int}`,
-  `{float}` et `{string}`.
-- Un format à N décimales, une fonction qui retire les espaces autour d'un texte, l'inverse de
-  `s:byte(i)`, et l'échappement `\r`.
+- `<` and the other comparisons between strings, byte by byte. The spec refuses them.
+- A provided sort for arrays. Without a function as parameter, only for `{int}`,
+  `{float}` and `{string}`.
+- A format with N decimals, a function that strips the spaces around a string, the inverse of
+  `s:byte(i)`, and the `\r` escape.
 
 ## v0.3
 
-| Sujet | Décision | Raison |
+| Subject | Decision | Reason |
 | --- | --- | --- |
-| Méthode de `pcall` | Après chaque appel, un test : la fonction appelée a-t-elle échoué ? Si oui, on rend ses objets et on revient | Du code ordinaire, sans `longjmp` ni table d'exceptions, qui marchera aussi sous Windows. |
-| Coût de `pcall` | Ces tests n'existent que si le programme contient un `pcall` | `fib(40)` : aucun ralentissement sans `pcall`, 18 % avec. Au plus 4 % sur les benchmarks. |
-| Forme de `pcall` | Seulement `local ok, résultat, message = pcall(f, x)` | Azur n'a ni fonction en valeur, ni plusieurs valeurs ailleurs. `pcall` est donc un mot-clé. |
-| Message rattrapé | Sans code ni position | C'est le texte donné à `error`, à montrer tel quel. Lua y ajoute la position. |
-| `ok` vrai ou faux | Dit si le résultat et le message valent `nil` | L'exemple de la spec, `if not ok then print(message) end`, doit compiler. |
-| Texte d'un contrat | La condition telle qu'elle est écrite dans le fichier | L'auteur la retrouve d'une simple recherche. |
-| `requires x ~= nil` | N'apprend rien au compilateur | Sinon `--release`, qui retire ce contrôle, rendrait le programme faux. |
-| `--release` | Garde tous les contrôles sauf les contrats | Prudent en attendant ta décision sur `--unchecked`. Gain mesuré : 3 % au plus. |
-| Chemin d'un import | À partir du fichier qui l'écrit, sans `.azr` | Le programme marche depuis n'importe quel dossier. |
-| `export` | Pas sur un `local` | Un module garde la maîtrise de ses variables. On peut l'ajouter plus tard sans rien casser. |
-| Méthode exportée | Suit son type partout | Sinon `joueur.arme:frapper()` obligerait à importer `arme` sans le citer. |
-| Type privé dans une fonction exportée | Permis | Sert à cacher des détails. Le refuser obligerait à tout exporter. |
+| Method of `pcall` | After each call, a test: did the called function fail? If so, its objects are released and we return | Ordinary code, without `longjmp` or an exception table, which will also work under Windows. |
+| Cost of `pcall` | These tests exist only if the program contains a `pcall` | `fib(40)`: no slowdown without `pcall`, 18% with. At most 4% on the benchmarks. |
+| Form of `pcall` | Only `local ok, result, message = pcall(f, x)` | Azur has neither functions as values nor several values elsewhere. `pcall` is therefore a keyword. |
+| Caught message | Without code or position | It is the text given to `error`, to show as is. Lua adds the position to it. |
+| `ok` true or false | Says whether the result and the message are `nil` | The spec's example, `if not ok then print(message) end`, must compile. |
+| Text of a contract | The condition as written in the file | The author finds it with a simple search. |
+| `requires x ~= nil` | Teaches the compiler nothing | Otherwise `--release`, which removes this check, would make the program wrong. |
+| `--release` | Keeps all the checks except contracts | Cautious while waiting for your decision on `--unchecked`. Measured gain: 3% at most. |
+| Path of an import | From the file that writes it, without `.azr` | The program works from any folder. |
+| `export` | Not on a `local` | A module keeps control of its variables. It can be added later without breaking anything. |
+| Exported method | Follows its type everywhere | Otherwise `player.weapon:hit()` would force importing `weapon` without naming it. |
+| Private type in an exported function | Allowed | Used to hide details. Refusing it would force exporting everything. |
 
 ## v0.4
 
-| Sujet | Décision | Raison |
+| Subject | Decision | Reason |
 | --- | --- | --- |
-| Ordre de `pairs` | L'ordre d'ajout | Le même programme affiche toujours la même chose. Lua ne promet aucun ordre, donc rien n'est cassé. |
-| Clé ajoutée pendant `pairs` | Erreur E0213, à l'exécution | En Lua, le parcours devient imprévisible. Une erreur claire vaut mieux. |
-| `#d` | Nombre de clés | Utile, et gratuit : ce nombre est déjà connu. Un transpileur Luau devra le compter avec une fonction. |
-| Clés permises | `string` et `int` | Une table comme clé se comparerait par adresse, et un `float` pose le problème de `nan`. |
-| Méthode de `weak` | Le champ contient l'adresse d'un petit objet compté, qui connaît la struct et l'oublie à sa mort | Le comptage ordinaire ne change pas. Seules les structs visées par un champ `weak` ont 8 octets de plus. |
-| Où écrire `weak` | Seulement devant un champ `T?`, avec `T` une struct | C'est le cas de la spec, un parent et ses enfants. |
-| `x + y` entre deux `any` | Refusé à la compilation | Le résultat serait lui-même inconnu. Un `local n: int = x` avant suffit, et rend l'erreur plus précise. |
-| Contenu d'un `any` | Types simples et tables écrites sur place, pas de struct | Une struct n'a pas le nom de ses champs à l'exécution. L'ajouter coûterait de la mémoire à toutes. |
-| `type(x)` | Une fonction, bien que `type` soit un mot-clé | Même écriture qu'en Lua. Elle distingue `int` et `float`, que Lua appelle `number`. |
-| `#x` pour une table `any` | Nombre de clés | Même règle que pour un dictionnaire. Pour une liste sans trou, c'est aussi la réponse de Lua. |
-| Retours à la ligne et `azur fmt` | Il garde ceux de l'auteur | Couper les lignes demande beaucoup de règles, et change la présentation choisie pour une table. |
-| `azur fmt` travaille sur | Les jetons, pas l'arbre | L'arbre n'a ni les commentaires ni les parenthèses. |
-| Sûreté de `azur fmt` | Il relit son résultat, et s'arrête si un jeton ou un commentaire a changé | Un bug de présentation ne doit jamais abîmer un source. |
+| Order of `pairs` | Insertion order | The same program always prints the same thing. Lua promises no order, so nothing is broken. |
+| Key added during `pairs` | Error E0213, at run time | In Lua, the iteration becomes unpredictable. A clear error is better. |
+| `#d` | Number of keys | Useful, and free: this number is already known. A Luau transpiler will have to count it with a function. |
+| Allowed keys | `string` and `int` | A table as key would be compared by address, and a `float` raises the `nan` problem. |
+| Method of `weak` | The field holds the address of a small counted object, which knows the struct and forgets it when it dies | Ordinary counting does not change. Only structs targeted by a `weak` field have 8 more bytes. |
+| Where to write `weak` | Only before a `T?` field, with `T` a struct | It is the spec's case, a parent and its children. |
+| `x + y` between two `any`s | Refused at compile time | The result would itself be unknown. A `local n: int = x` beforehand is enough, and makes the error more precise. |
+| Content of an `any` | Simple types and tables written in place, no struct | A struct does not have the name of its fields at run time. Adding it would cost memory to all of them. |
+| `type(x)` | A function, although `type` is a keyword | Same writing as in Lua. It tells `int` and `float` apart, which Lua calls `number`. |
+| `#x` for an `any` table | Number of keys | Same rule as for a dictionary. For a list without holes, it is also Lua's answer. |
+| Line breaks and `azur fmt` | It keeps the author's | Breaking lines needs many rules, and changes the layout chosen for a table. |
+| `azur fmt` works on | Tokens, not the tree | The tree has neither comments nor parentheses. |
+| Safety of `azur fmt` | It rereads its result, and stops if a token or a comment changed | A layout bug must never damage a source. |

@@ -1,6 +1,6 @@
-// Rôle : troisième étape, vérifier les noms et les types.
-// Reçoit : l'arbre construit par le parser.
-// Produit : le même arbre avec ses types remplis, ou des erreurs dans
+// Role: third step, check names and types.
+// Receives: the tree built by the parser.
+// Produces: the same tree with its types filled in, or errors in
 //           diagnostics.
 
 #ifndef AZUR_CHECKER_H
@@ -10,9 +10,9 @@
 
 #include <stdbool.h>
 
-// Renvoie true si le programme est correct. L'arbre reste à l'appelant dans
-// tous les cas. Un programme à lancer a besoin de main. Un fichier que l'on vérifie seulement
-// peut s'en passer s'il exporte quelque chose, car il est alors fait pour être importé.
+// Returns true if the program is correct. The tree stays with the caller in
+// every case. A program to run needs main. A file that is only checked
+// can go without it if it exports something, since it is then made to be imported.
 bool checker_check(Diagnostics *diagnostics, Program *program, bool must_run);
 
 #endif

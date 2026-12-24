@@ -1,1 +1,1 @@
-tests/errors/extern_in_block.azr:2:11: erreur E0017 : 'end' attendu pour fermer 'function' (ligne 1) avant 'extern'
+tests/errors/extern_in_block.azr:2:11: error E0017: expected 'end' to close 'function' (line 1) before 'extern'

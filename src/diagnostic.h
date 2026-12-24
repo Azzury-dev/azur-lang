@@ -1,6 +1,6 @@
-// Rôle : afficher les erreurs du compilateur.
-// Reçoit : le genre d'erreur, sa position et le texte concerné.
-// Produit : un message en français sur stderr, ou du JSON sur stdout.
+// Role: print the errors of the compiler.
+// Receives: the kind of error, its position and the text concerned.
+// Produces: a message on stderr, or JSON on stdout.
 
 #ifndef AZUR_DIAGNOSTIC_H
 #define AZUR_DIAGNOSTIC_H
@@ -8,7 +8,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-// Chaque genre a son code stable et son message dans diagnostic.c.
+// Each kind has its stable code and its message in diagnostic.c.
 typedef enum {
     DIAG_UNEXPECTED_CHARACTER,
     DIAG_INTEGER_TOO_LARGE,
@@ -124,12 +124,12 @@ typedef enum {
     DIAG_CANNOT_RUN,
 } DiagnosticKind;
 
-// Les erreurs d'une compilation. À entourer de diagnostics_begin et
-// diagnostics_end, qui ouvrent et ferment le tableau JSON.
+// The errors of one compilation. To be surrounded by diagnostics_begin and
+// diagnostics_end, which open and close the JSON array.
 typedef struct {
     const char *file;
     bool json;
-    int count; // Nombre d'erreurs déjà signalées.
+    int count; // Number of errors already reported.
 } Diagnostics;
 
 void diagnostics_begin(const Diagnostics *diagnostics);
@@ -141,47 +141,47 @@ typedef struct {
     int column;
 } SourcePosition;
 
-// Morceau du fichier source. Il n'est pas terminé par '\0', car il pointe
-// directement dans le fichier : d'où sa longueur.
+// Piece of the source file. It does not end with '\0', because it points directly
+// into the file: hence its length.
 typedef struct {
     const char *start;
     size_t length;
 } SourceText;
 
-// Défini dans ast.h, qui dépend lui-même de ce fichier.
+// Defined in ast.h, which itself depends on this file.
 struct Expression;
 
-// Erreur simple, qui cite seulement le texte fautif.
+// Simple error, which only quotes the faulty text.
 void diagnostic_report_source(SourcePosition position, DiagnosticKind kind,
                               SourceText detail);
 
-// Erreur du parser : il manque quelque chose avant found. Un texte vide
-// signifie la fin du fichier.
+// Parser error: something is missing before found. An empty text means the end of
+// the file.
 void diagnostic_report_syntax(SourcePosition position, DiagnosticKind kind,
                               SourceText found);
 
-// Comme la précédente, quand il manque un symbole précis.
+// Like the previous one, when a specific symbol is missing.
 void diagnostic_report_missing_symbol(SourcePosition position, const char *expected,
                                       SourceText found);
 
-// Cas particulier du end oublié : rappelle quel bloc est resté ouvert.
+// Special case of the forgotten end: recalls which block was left open.
 void diagnostic_report_missing_end(SourcePosition position,
                                    const char *opener, int opener_line,
                                    SourceText found);
 
-// Programme trop imbriqué pour le compilateur.
+// Program nested too deeply for the compiler.
 void diagnostic_report_too_deep(SourcePosition position, int maximum);
 
-// Nom inconnu. suggestion est le nom le plus proche, ou un texte vide.
+// Unknown name. suggestion is the closest name, or an empty text.
 void diagnostic_report_unknown(SourcePosition position, DiagnosticKind kind,
                                SourceText name, SourceText suggestion);
 
-// Nom déjà déclaré à la ligne first_line.
+// Name already declared at line first_line.
 void diagnostic_report_duplicate(SourcePosition position, DiagnosticKind kind,
                                  SourceText name, int first_line);
 
-// Mauvais type. subject est ce qui impose le type attendu : un opérateur, une
-// variable, une fonction...
+// Wrong type. subject is what requires the expected type: an operator, a variable,
+// a function...
 void diagnostic_report_type(SourcePosition position, DiagnosticKind kind,
                             SourceText subject,
                             const char *expected, const char *actual);
@@ -189,18 +189,17 @@ void diagnostic_report_type(SourcePosition position, DiagnosticKind kind,
 void diagnostic_report_argument_count(SourcePosition position, SourceText function,
                                       int minimum, int maximum, int actual);
 
-// not a == b, avec des nombres. opposite est la comparaison contraire, ~= ici, ou
-// NULL s'il n'y en a pas.
+// not a == b, with numbers. opposite is the opposite comparison, ~= here, or NULL if
+// there is none.
 void diagnostic_report_misplaced_not(SourcePosition position,
                                      const struct Expression *left,
                                      const char *comparison, const char *opposite,
                                      const struct Expression *right);
 
-// Le fichier source lui-même est illisible.
+// The source file itself cannot be read.
 void diagnostic_report_unreadable_file(Diagnostics *diagnostics);
 
-// Erreur sans rapport avec le code source, toujours en texte. detail peut être
-// NULL.
+// Error unrelated to the source code, always as text. detail may be NULL.
 void diagnostic_report_tool(DiagnosticKind kind, const char *detail);
 
 #endif

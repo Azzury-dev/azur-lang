@@ -1,1 +1,1 @@
-tests/errors/lua_math.azr:2:9: erreur E0023 : cette fonction de Lua n'existe pas en Azur : 'math.sqrt' (en Azur : extern "m" function sqrt(x: float): float)
+tests/errors/lua_math.azr:2:9: error E0023: this Lua function does not exist in Azur: 'math.sqrt' (in Azur: extern "m" function sqrt(x: float): float)

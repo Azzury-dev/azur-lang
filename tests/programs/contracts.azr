@@ -1,62 +1,62 @@
-type Joueur = { nom: string, pv: int }
+type Player = { name: string, hp: int }
 
-function retirer(solde: int, montant: int): int
-  requires montant > 0 and montant <= solde
+function withdraw(balance: int, amount: int): int
+  requires amount > 0 and amount <= balance
   ensures result >= 0
-  return solde - montant
+  return balance - amount
 end
 
-function Joueur.soigner(self: Joueur, soin: int)
-  requires soin > 0
-  requires #self.nom > 0
-  ensures self.pv <= 100
-  if soin == 1 then
+function Player.heal(self: Player, healing: int)
+  requires healing > 0
+  requires #self.name > 0
+  ensures self.hp <= 100
+  if healing == 1 then
     return
   end
-  self.pv = self.pv + soin
+  self.hp = self.hp + healing
 end
 
--- Le résultat et un local sont possédés pendant la vérification.
-function surnom(joueur: Joueur, n: int): string?
+-- The result and a local are owned during the check.
+function nickname(player: Player, n: int): string?
   ensures result == nil or n > 0
   ensures result ~= nil and #result > 3
-  local base = joueur.nom .. "-"
+  local base = player.name .. "-"
   if n == 3 then
     return nil
   end
   return base .. string(n)
 end
 
-function nouveau(nom: string): Joueur
-  ensures result.nom == nom and longueur(result.nom) < 6
-  return { nom = nom .. "", pv = 100 }
+function new_player(name: string): Player
+  ensures result.name == name and length(result.name) < 6
+  return { name = name .. "", hp = 100 }
 end
 
-function longueur(texte: string): int
-  requires texte ~= "zéro"
-  return #texte
+function length(text: string): int
+  requires text ~= "zero"
+  return #text
 end
 
-function remplace(texte: string): string
-  ensures texte == result
-  texte = texte .. "!"
-  return texte
+function replace(text: string): string
+  ensures text == result
+  text = text .. "!"
+  return text
 end
 
 function main()
-  local ok, reste, message = pcall(retirer, 50, 100)
+  local ok, rest, message = pcall(withdraw, 50, 100)
   if not ok then
     print(message)
   end
-  print(retirer(50, 50))
+  print(withdraw(50, 50))
 
-  local bob: Joueur = { nom = "B" .. string(0), pv = 95 }
-  bob:soigner(1)
-  bob:soigner(5)
-  print(bob.pv)
+  local bob: Player = { name = "B" .. string(0), hp = 95 }
+  bob:heal(1)
+  bob:heal(5)
+  print(bob.hp)
 
   for n = 0, 3 do
-    local ok2, s, m = pcall(surnom, bob, n)
+    local ok2, s, m = pcall(nickname, bob, n)
     if ok2 and s ~= nil then
       print(s)
     elseif not ok2 then
@@ -64,15 +64,15 @@ function main()
     end
   end
 
-  local ok3, trop_long, m3 = pcall(nouveau, "Barnabé")
+  local ok3, too_long, m3 = pcall(new_player, "Renée")
   if not ok3 then
     print(m3)
   end
-  local ok4, zero, m4 = pcall(nouveau, "zéro")
+  local ok4, zero, m4 = pcall(new_player, "zero")
   if not ok4 then
     print(m4)
   end
-  print(nouveau("Léa").nom .. remplace("a"))
-  bob:soigner(10)
-  print("jamais affiché")
+  print(new_player("Noël").name .. replace("a"))
+  bob:heal(10)
+  print("never shown")
 end

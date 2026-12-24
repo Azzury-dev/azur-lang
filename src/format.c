@@ -1,10 +1,10 @@
-// Rôle : réécrire un source avec une présentation régulière, pour azur fmt.
-// Reçoit : le texte d'un fichier .azr que le parser accepte.
-// Produit : le même programme, avec les mêmes commentaires et d'autres espaces.
+// Role: rewrite a source with a regular layout, for azur fmt.
+// Receives: the text of an .azr file that the parser accepts.
+// Produces: the same program, with the same comments and other spaces.
 //
-// On travaille sur les jetons et non sur l'arbre, qui ne garde ni les commentaires ni les
-// parenthèses. Les retours à la ligne de l'auteur sont conservés. Il reste deux choix à
-// faire : le retrait de chaque ligne, et l'espace entre deux jetons d'une même ligne.
+// We work on tokens and not on the tree, which keeps neither the comments nor the
+// parentheses. The author's line breaks are kept. Two choices remain to
+// be made: the indentation of each line, and the space between two tokens of the same line.
 
 #include "format.h"
 
@@ -18,26 +18,26 @@
 
 #define INDENT_WIDTH 2
 
-// Un bloc, une parenthèse, un crochet ou une accolade pas encore fermé.
+// A block, parenthesis, bracket or brace not yet closed.
 typedef struct {
     TokenKind kind;
-    size_t indent; // Retrait de la ligne où il s'ouvre : celui de la ligne qui le ferme.
-    bool is_type;  // Accolade d'un type, comme {int} : pas d'espaces à l'intérieur.
+    size_t indent; // Indentation of the line where it opens: that of the line that closes it.
+    bool is_type;  // Brace of a type, like {int}: no spaces inside.
 } Opening;
 
 typedef struct {
     FormattedText output;
-    Opening *openings; // Le dernier ouvert est à la fin.
+    Opening *openings; // The last one opened is at the end.
     size_t opening_count;
     size_t opening_capacity;
     size_t line_indent;
     Token before_previous;
-    Token previous; // Genre TOKEN_END_OF_FILE au début du fichier.
+    Token previous; // Kind TOKEN_END_OF_FILE at the start of the file.
 } Formatter;
 
-// --- Texte produit ---
+// --- Produced text ---
 
-// Garde toujours un '\0' après le texte, exigé par le lexer.
+// Always keeps a '\0' after the text, required by the lexer.
 static void append(FormattedText *text, const char *bytes, size_t length) {
     if (text->length + length >= text->capacity) {
         text->capacity = 2 * (text->length + length) + 1;
@@ -52,8 +52,8 @@ static void append(FormattedText *text, const char *bytes, size_t length) {
     text->length += length;
 }
 
-// Commence une ligne. line_breaks compte les retours à la ligne de l'auteur : on garde au
-// plus une ligne vide, et aucune au début du fichier.
+// Starts a line. line_breaks counts the author's line breaks: we keep at
+// most one blank line, and none at the start of the file.
 static void begin_line(Formatter *formatter, int line_breaks, size_t indent) {
     if (formatter->output.length > 0) {
         append(&formatter->output, "\n\n", line_breaks > 1 ? 2 : 1);
@@ -64,7 +64,7 @@ static void begin_line(Formatter *formatter, int line_breaks, size_t indent) {
     formatter->line_indent = indent;
 }
 
-// --- Blocs ouverts ---
+// --- Open blocks ---
 
 static const Opening *last_opening(const Formatter *formatter) {
     return formatter->opening_count > 0
@@ -89,7 +89,7 @@ static void push_opening(Formatter *formatter, Opening opening) {
 
 static bool is_opener(const Formatter *formatter, Token token) {
     switch (token.kind) {
-    case TOKEN_FUNCTION: // extern "m" function n'a ni corps ni end.
+    case TOKEN_FUNCTION: // extern "m" function has no body and no end.
         return formatter->before_previous.kind != TOKEN_EXTERN;
     case TOKEN_IF:
     case TOKEN_WHILE:
@@ -108,8 +108,8 @@ static bool is_closer(TokenKind kind) {
            kind == TOKEN_RIGHT_BRACKET;
 }
 
-// Accolade d'un type : après « : », dans function {string}.nom, ou dans un autre type,
-// comme {{int}}.
+// Brace of a type: after ":", in function {string}.name, or in another type,
+// like {{int}}.
 static bool opens_type(const Formatter *formatter, Token token) {
     const Opening *outer = last_opening(formatter);
     TokenKind previous = formatter->previous.kind;
@@ -118,7 +118,7 @@ static bool opens_type(const Formatter *formatter, Token token) {
             (previous == TOKEN_LEFT_BRACE && outer != NULL && outer->is_type));
 }
 
-// --- Retrait d'une ligne ---
+// --- Indentation of a line ---
 
 static size_t content_indent(const Formatter *formatter) {
     const Opening *opening = last_opening(formatter);
@@ -130,8 +130,8 @@ static bool is_binary_operator(TokenKind kind) {
            (kind >= TOKEN_PLUS && kind <= TOKEN_ASSIGN && kind != TOKEN_HASH);
 }
 
-// Cette ligne continue-t-elle l'instruction de la précédente ? Les virgules entre
-// parenthèses ou accolades ne comptent pas : leur contenu a déjà son retrait.
+// Does this line continue the previous statement? Commas between
+// parentheses or braces do not count: their content already has its indentation.
 static bool continues_line(const Formatter *formatter, Token token) {
     const Opening *opening = last_opening(formatter);
     bool in_list = opening != NULL && (opening->kind == TOKEN_LEFT_PAREN ||
@@ -139,7 +139,7 @@ static bool continues_line(const Formatter *formatter, Token token) {
                                        opening->kind == TOKEN_LEFT_BRACKET);
     TokenKind previous = formatter->previous.kind;
     if (in_list && (previous == opening->kind || previous == TOKEN_COMMA)) {
-        return false; // Début d'un élément, même s'il commence par un moins.
+        return false; // Start of an element, even if it starts with a minus.
     }
     return is_binary_operator(token.kind) || token.kind == TOKEN_DOT ||
            token.kind == TOKEN_COLON || is_binary_operator(previous) ||
@@ -158,9 +158,9 @@ static size_t token_indent(const Formatter *formatter, Token token) {
     return content_indent(formatter) + (continues_line(formatter, token) ? 1 : 0);
 }
 
-// --- Espace entre deux jetons ---
+// --- Space between two tokens ---
 
-// Après un tel jeton, « ( » est un appel, « [ » un accès et « - » une soustraction.
+// After such a token, "(" is a call, "[" an access and "-" a subtraction.
 static bool ends_value(TokenKind kind) {
     switch (kind) {
     case TOKEN_IDENTIFIER:
@@ -184,8 +184,8 @@ static bool is_in_type(const Formatter *formatter) {
     return opening != NULL && opening->is_type;
 }
 
-// Dépend seulement des jetons, jamais des espaces de l'auteur : une seconde mise en forme
-// ne change donc rien. next est le jeton qui suit token.
+// Depends only on the tokens, never on the author's spaces: a second formatting
+// therefore changes nothing. next is the token that follows token.
 static bool needs_space(const Formatter *formatter, Token token, Token next) {
     TokenKind previous = formatter->previous.kind;
     switch (token.kind) {
@@ -209,9 +209,9 @@ static bool needs_space(const Formatter *formatter, Token token, Token next) {
         return false;
     case TOKEN_LEFT_BRACE:
         return !is_in_type(formatter);
-    case TOKEN_COLON: // texte:upper(), mais nom: string.
+    case TOKEN_COLON: // string:upper(), but name: string.
         return next.kind != TOKEN_LEFT_PAREN;
-    case TOKEN_MINUS: // Un moins unaire colle à sa valeur, mais -- serait un commentaire.
+    case TOKEN_MINUS: // A unary minus sticks to its value, but -- would be a comment.
         return ends_value(formatter->before_previous.kind) || token.kind == TOKEN_MINUS;
     default:
         break;
@@ -221,13 +221,13 @@ static bool needs_space(const Formatter *formatter, Token token, Token next) {
     return !(can_touch && is_call);
 }
 
-// --- Parcours du source ---
+// --- Walking the source ---
 
 static bool is_blank(char c) {
     return c == ' ' || c == '\t' || c == '\r' || c == '\n';
 }
 
-// Écrit le commentaire placé à start, et renvoie sa fin.
+// Writes the comment placed at start, and returns its end.
 static const char *write_comment(Formatter *formatter, const char *start, const char *end,
                                  int line_breaks) {
     const char *line_end = start;
@@ -247,8 +247,8 @@ static const char *write_comment(Formatter *formatter, const char *start, const 
     return line_end;
 }
 
-// Écrit les commentaires placés entre deux jetons. Renvoie le nombre de retours à la ligne
-// entre le dernier commentaire, ou le jeton d'avant, et le jeton qui suit.
+// Writes the comments placed between two tokens. Returns the number of line breaks
+// between the last comment, or the previous token, and the token that follows.
 static int write_comments(Formatter *formatter, const char *start, const char *end) {
     int line_breaks = 0;
     while (start < end) {
@@ -282,7 +282,7 @@ static void write_token(Formatter *formatter, Token token, Token next, int line_
     formatter->previous = token;
 }
 
-// --- Vérification ---
+// --- Verification ---
 
 static bool has_same_tokens(const char *source, size_t length, const FormattedText *text) {
     Lexer first = lexer_create(source, length);
@@ -299,8 +299,8 @@ static bool has_same_tokens(const char *source, size_t length, const FormattedTe
     return true;
 }
 
-// Compare tout sauf les espaces : les commentaires, que le lexer ne donne pas, sont donc
-// tous là.
+// Compares everything except spaces: the comments, which the lexer does not give, are
+// therefore all there.
 static bool has_same_characters(const char *source, size_t length,
                                 const FormattedText *text) {
     size_t i = 0;
@@ -325,9 +325,9 @@ static bool has_same_characters(const char *source, size_t length,
 
 FormattedText format_source(const char *source, size_t length) {
     Formatter formatter = {0};
-    append(&formatter.output, "", 0); // Un fichier vide donne un texte vide, pas NULL.
+    append(&formatter.output, "", 0); // An empty file gives an empty text, not NULL.
     Lexer lexer = lexer_create(source, length);
-    const char *position = source; // Fin du dernier jeton écrit.
+    const char *position = source; // End of the last token written.
     Token token = lexer_next(&lexer);
     while (token.kind != TOKEN_END_OF_FILE) {
         Token next = lexer_next(&lexer);
@@ -342,7 +342,7 @@ FormattedText format_source(const char *source, size_t length) {
     }
     free(formatter.openings);
 
-    // Le fichier de l'auteur va être remplacé : mieux vaut s'arrêter que l'abîmer.
+    // The author's file is about to be replaced: better to stop than to damage it.
     if (!has_same_tokens(source, length, &formatter.output) ||
         !has_same_characters(source, length, &formatter.output)) {
         diagnostic_report_tool(DIAG_INTERNAL, "azur fmt");

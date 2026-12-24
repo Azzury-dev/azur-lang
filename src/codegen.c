@@ -1,26 +1,24 @@
-// Rôle : quatrième étape, traduire l'arbre en code machine avec LLVM.
-// Reçoit : un programme accepté par le vérificateur.
-// Produit : un fichier objet, ou le code LLVM sous forme de texte.
+// Role: fourth step, translate the tree into machine code with LLVM.
+// Receives: a program accepted by the checker.
+// Produces: an object file, or the LLVM code as text.
 //
-// LLVM range le code dans des blocs : des suites d'instructions sans saut, que
-// termine un branchement ou un return. Le « builder » ajoute chaque nouvelle
-// instruction à la fin du bloc courant. if, while, and, or et les contrôles
-// d'erreur créent donc des blocs, puis déplacent le builder.
+// LLVM stores code in blocks: runs of statements without jumps, ended by a
+// branch or a return. The "builder" adds each new statement at the end of the current
+// block. So if, while, and, or and the error checks create blocks, then move the builder.
 //
-// Chaque variable a une case en mémoire, lue et écrite à chaque utilisation.
-// C'est simple, et l'optimiseur en fait ensuite des registres.
+// Each variable has a slot in memory, read and written at each use.
+// This is simple, and the optimizer later turns them into registers.
 //
-// Mémoire : un string ou une table est un objet compté. Son compteur donne le nombre d'endroits
-// qui le possèdent, et il est libéré à zéro. Trois règles suffisent :
-// 1. Lire une variable de la fonction prête son objet : on ne touche pas au compteur, car
-//    elle ne peut pas changer pendant le calcul d'une expression.
-// 2. Toute autre expression donne un objet possédé : celui qui l'utilise doit le
-//    ranger ou le libérer. generate_operand et release_operand s'en chargent. Un
-//    champ, une case ou un local de fichier est aussi prêté si rien ne peut le modifier avant son
-//    utilisation.
-// 3. Ranger ou renvoyer un objet demande de le posséder (generate_owned). Une
-//    variable libère le sien à la fin de son bloc, un return ou un break compris.
-// Les arguments d'une fonction lui sont prêtés pendant l'appel.
+// Memory: a string or a table is a counted object. Its count is the number of places
+// that own it, and it is freed at zero. Three rules are enough:
+// 1. Reading a variable of the function borrows its object: the count is not touched, since
+//    the variable cannot change while an expression is computed.
+// 2. Any other expression gives an owned object: whoever uses it must store it or
+//    release it. generate_operand and release_operand take care of this. A field, an
+//    element or a file local is also borrowed if nothing can change it before it is used.
+// 3. Storing or returning an object requires owning it (generate_owned). A variable
+//    releases its own at the end of its block, including on a return or a break.
+// The arguments of a function are borrowed by it during the call.
 
 #include "codegen.h"
 
@@ -36,37 +34,37 @@
 #include <stdlib.h>
 #include <string.h>
 
-// Objet possédé le temps d'un calcul, sans être encore dans une variable.
+// Object owned during a computation, not yet in a variable.
 typedef struct Held Held;
 struct Held {
     LLVMValueRef object;
     Held *previous;
-    LLVMBasicBlockRef failure; // Voir failure_block.
+    LLVMBasicBlockRef failure; // See failure_block.
 };
 
 typedef struct {
     LLVMContextRef context;
-    LLVMModuleRef module; // Tout le code du programme.
+    LLVMModuleRef module; // All the code of the program.
     LLVMBuilderRef builder;
     LLVMTypeRef int_type;
     LLVMTypeRef float_type;
     LLVMTypeRef c_int_type;
     LLVMTypeRef bool_type;
     LLVMTypeRef nothing_type;
-    LLVMTypeRef object_type; // Adresse d'un objet compté.
-    LLVMTypeRef array_layout; // Array dans runtime.c.
-    LLVMTypeRef dictionary_layout; // Début de Dictionary dans runtime.c.
-    LLVMValueRef function;  // Fonction en cours de traduction.
-    Function *source;       // La même dans l'arbre.
-    bool checks_contracts;  // Faux avec --release.
-    LLVMBasicBlockRef loop_end; // Où va un break. NULL hors d'une boucle.
-    Variable *variables;        // Variables visibles, la plus récente en premier.
-    Variable *loop_variables;   // Celles qui restent visibles après un break.
-    Held *held;                 // Objets possédés par le calcul en cours.
-    LLVMBasicBlockRef failure;  // Bloc de failure_block qui revient à l'appelante.
-    bool has_pcall;             // Le programme contient au moins un pcall.
-    LLVMValueRef file_name; // Pour les erreurs à l'exécution.
-    // Fonctions de runtime.c.
+    LLVMTypeRef object_type; // Address of a counted object.
+    LLVMTypeRef array_layout; // Array in runtime.c.
+    LLVMTypeRef dictionary_layout; // Start of Dictionary in runtime.c.
+    LLVMValueRef function;  // Function being translated.
+    Function *source;       // The same one in the tree.
+    bool checks_contracts;  // False with --release.
+    LLVMBasicBlockRef loop_end; // Where a break goes. NULL outside a loop.
+    Variable *variables;        // Visible variables, the most recent first.
+    Variable *loop_variables;   // Those that stay visible after a break.
+    Held *held;                 // Objects owned by the current computation.
+    LLVMBasicBlockRef failure;  // Block of failure_block that returns to the caller.
+    bool has_pcall;             // The program contains at least one pcall.
+    LLVMValueRef file_name; // For runtime errors.
+    // Functions of runtime.c.
     LLVMValueRef print_int;
     LLVMValueRef print_float;
     LLVMValueRef print_bool;
@@ -78,10 +76,10 @@ typedef struct {
     LLVMValueRef string_equal;
     LLVMValueRef string_from_c;
     LLVMValueRef concatenate;
-    LLVMValueRef retain; // Écrites par generate_counting.
+    LLVMValueRef retain; // Written by generate_counting.
     LLVMValueRef release;
     LLVMValueRef destroy;
-    LLVMValueRef cold_release; // Fait comme release, sans être recopiée.
+    LLVMValueRef cold_release; // Does the same as release, without being copied inline.
     LLVMValueRef drop;
     LLVMValueRef weak_from;
     LLVMValueRef weak_target;
@@ -124,14 +122,14 @@ typedef struct {
     LLVMValueRef c_int_error;
     LLVMValueRef user_error;
     LLVMValueRef contract_error;
-    LLVMValueRef has_failed; // Variable de runtime.c, vraie pendant une erreur.
+    LLVMValueRef has_failed; // Variable of runtime.c, true during an error.
     LLVMValueRef begin_pcall;
     LLVMValueRef end_pcall;
 } Codegen;
 
-// --- Outils ---
+// --- Tools ---
 
-// Vrai pour les types représentés par l'adresse d'un objet compté.
+// True for the types represented by the address of a counted object.
 static bool is_counted(const Type *type) {
     if (type->kind == TYPE_OPTIONAL) {
         return is_counted(type->element);
@@ -141,8 +139,8 @@ static bool is_counted(const Type *type) {
            type->kind == TYPE_ANY;
 }
 
-// Un T? compté est l'adresse de l'objet, ou l'adresse nulle pour nil. Les autres ont
-// besoin d'un bool à côté de la valeur : vrai si elle existe.
+// A counted T? is the address of the object, or the null address for nil. The others
+// need a bool next to the value: true if it exists.
 static LLVMTypeRef optional_type(const Codegen *codegen, LLVMTypeRef element) {
     LLVMTypeRef types[] = {codegen->bool_type, element};
     return LLVMStructTypeInContext(codegen->context, types, 2, false);
@@ -174,7 +172,7 @@ static LLVMTypeRef llvm_type(const Codegen *codegen, const Type *type) {
     case TYPE_NOTHING:
         break;
     case TYPE_NAMED:
-    case TYPE_UNKNOWN: // Impossibles après le vérificateur.
+    case TYPE_UNKNOWN: // Impossible after the checker.
         break;
     }
     return codegen->nothing_type;
@@ -196,20 +194,20 @@ static LLVMBasicBlockRef current_block(const Codegen *codegen) {
     return LLVMGetInsertBlock(codegen->builder);
 }
 
-// Vrai si le bloc courant finit déjà par un return ou un saut. LLVM refuse
-// toute instruction après.
+// True if the current block already ends with a return or a jump. LLVM refuses any
+// statement after that.
 static bool block_is_finished(const Codegen *codegen) {
     return LLVMGetBasicBlockTerminator(current_block(codegen)) != NULL;
 }
 
 static LLVMValueRef call_function(const Codegen *codegen, LLVMValueRef function,
                                   LLVMValueRef *arguments, unsigned count) {
-    // Pour une fonction sans résultat, LLVM ignore ce nom vide.
+    // For a function without a result, LLVM ignores this empty name.
     return LLVMBuildCall2(codegen->builder, LLVMGlobalGetValueType(function),
                           function, arguments, count, "");
 }
 
-// --- Comptage de références ---
+// --- Reference counting ---
 
 static void retain(const Codegen *codegen, LLVMValueRef object) {
     call_function(codegen, codegen->retain, &object, 1);
@@ -219,9 +217,9 @@ static void release(const Codegen *codegen, LLVMValueRef object) {
     call_function(codegen, codegen->release, &object, 1);
 }
 
-// Commence une fonction qui ajoute change au compteur d'un objet, s'il en a un : ni nil, ni
-// texte constant. Laisse le builder après l'addition, dont le résultat est renvoyé dans
-// count. Le bloc rendu est celui de la sortie, encore vide.
+// Starts a function that adds change to the count of an object, if it has one: not nil,
+// not a constant string. Leaves the builder after the addition, whose result is returned in
+// count. The returned block is the exit one, still empty.
 static LLVMBasicBlockRef begin_counting(Codegen *codegen, const char *name, int64_t change,
                                         LLVMValueRef *count) {
     LLVMBuilderRef builder = codegen->builder;
@@ -229,7 +227,7 @@ static LLVMBasicBlockRef begin_counting(Codegen *codegen, const char *name, int6
         LLVMFunctionType(codegen->nothing_type, &codegen->object_type, 1, false);
     codegen->function = LLVMAddFunction(codegen->module, name, type);
     LLVMSetLinkage(codegen->function, LLVMInternalLinkage);
-    const char *inlined = "alwaysinline"; // Un appel coûterait plus que l'addition.
+    const char *inlined = "alwaysinline"; // A call would cost more than the addition.
     unsigned kind = LLVMGetEnumAttributeKindForName(inlined, strlen(inlined));
     LLVMAddAttributeAtIndex(codegen->function, LLVMAttributeFunctionIndex,
                             LLVMCreateEnumAttribute(codegen->context, kind, 0));
@@ -242,7 +240,7 @@ static LLVMBasicBlockRef begin_counting(Codegen *codegen, const char *name, int6
     continue_in(codegen, entry);
     LLVMBuildCondBr(builder, LLVMBuildIsNull(builder, object, "is_nil"), end, not_nil);
 
-    // Le compteur est au tout début de l'objet : ils ont la même adresse.
+    // The count is at the very start of the object: they have the same address.
     continue_in(codegen, not_nil);
     LLVMValueRef old = LLVMBuildLoad2(builder, codegen->int_type, object, "references");
     LLVMValueRef is_constant =
@@ -255,8 +253,8 @@ static LLVMBasicBlockRef begin_counting(Codegen *codegen, const char *name, int6
     return end;
 }
 
-// Écrit retain et release en LLVM plutôt que dans runtime.c : ce sont les fonctions les plus
-// appelées de toutes, et LLVM peut ainsi les recopier là où elles servent.
+// Writes retain and release in LLVM rather than in runtime.c: they are the most called
+// functions of all, and this way LLVM can copy them inline where they are used.
 static void generate_counting(Codegen *codegen) {
     LLVMBuilderRef builder = codegen->builder;
     LLVMValueRef count;
@@ -280,23 +278,23 @@ static void generate_counting(Codegen *codegen) {
     codegen->release = codegen->function;
 }
 
-// Vrai si cette valeur devient un any, ou l'inverse : cela crée un nouvel objet, ou en
-// extrait un.
+// True if this value becomes an any, or the opposite: this creates a new object, or
+// extracts one.
 static bool converts_any(const Expression *expression) {
     return expression->converted != NULL && (expression->converted->kind == TYPE_ANY ||
                                              expression->type->kind == TYPE_ANY);
 }
 
-// Règle 1 : seule la lecture d'une variable de la fonction prête toujours son objet. Un
-// local de fichier peut être modifié par toute fonction appelée.
+// Rule 1: only reading a variable of the function always borrows its object. A file
+// local can be changed by any called function.
 static bool reads_variable(const Expression *expression) {
     return expression->kind == EXPRESSION_VARIABLE && !expression->variable->is_global &&
            !converts_any(expression);
 }
 
-// Libère les objets des variables déclarées depuis outer, qui reste intacte. NULL
-// désigne toutes celles de la fonction. La liste continue avec les locaux de fichier, qui
-// vivent jusqu'à la fin du programme.
+// Releases the objects of the variables declared since outer, which stays intact. NULL
+// means all those of the function. The list goes on with the file locals, which live
+// until the end of the program.
 static void release_variables(const Codegen *codegen, const Variable *outer) {
     for (const Variable *variable = codegen->variables;
          variable != outer && !variable->is_global; variable = variable->previous) {
@@ -308,8 +306,8 @@ static void release_variables(const Codegen *codegen, const Variable *outer) {
     }
 }
 
-// À appeler pour tout objet possédé pendant que du code qui peut échouer s'exécute : une
-// erreur le rendra. Chaque hold a son let_go, dans l'ordre inverse.
+// To call for any owned object while code that can fail runs: an error will release
+// it. Each hold has its let_go, in reverse order.
 static void hold(Codegen *codegen, LLVMValueRef object) {
     Held *held = allocate(sizeof(Held));
     held->object = object;
@@ -323,7 +321,7 @@ static void let_go(Codegen *codegen) {
     free(held);
 }
 
-// Range value, que l'on possède, à la place de l'ancienne valeur.
+// Stores value, which we own, in place of the old value.
 static void replace_value(Codegen *codegen, const Type *type, LLVMValueRef address,
                           LLVMValueRef value) {
     if (!is_counted(type)) {
@@ -336,7 +334,7 @@ static void replace_value(Codegen *codegen, const Type *type, LLVMValueRef addre
     release(codegen, old);
 }
 
-// Texte du C, terminé par un '\0', pour les fonctions de runtime.c.
+// C string, ended by a '\0', for the functions of runtime.c.
 static LLVMValueRef c_text_constant(Codegen *codegen, const char *text) {
     LLVMValueRef bytes =
         LLVMConstStringInContext2(codegen->context, text, strlen(text), false);
@@ -349,9 +347,9 @@ static LLVMValueRef c_text_constant(Codegen *codegen, const char *text) {
 
 // --- Structs ---
 
-// En mémoire, une struct commence comme Object dans runtime.c : le compteur et la
-// fonction destroy. Ses champs viennent ensuite, après le champ caché weak (WeakTarget) si
-// un champ weak peut la désigner.
+// In memory, a struct starts like Object in runtime.c: the count and the destroy
+// function. Its fields come next, after the hidden weak field (WeakTarget) if a weak
+// field can point to it.
 #define HEADER_FIELDS 2
 #define WEAK_FIELD HEADER_FIELDS
 
@@ -396,8 +394,8 @@ static bool needs_destroy(const Structure *structure) {
     return false;
 }
 
-// Crée la fonction qui rend les objets des champs, du type Destroy de runtime.c :
-// void destroy(Object *object, Object **dead).
+// Creates the function that releases the objects of the fields, of the Destroy type of
+// runtime.c: void destroy(Object *object, Object **dead).
 static LLVMValueRef create_destroy(Codegen *codegen, const Structure *structure) {
     LLVMTypeRef parameters[] = {codegen->object_type, codegen->object_type};
     LLVMTypeRef type = LLVMFunctionType(codegen->nothing_type, parameters, 2, false);
@@ -430,15 +428,15 @@ static void declare_structure(Codegen *codegen, Structure *structure) {
         needs_destroy(structure) ? create_destroy(codegen, structure) : NULL;
 }
 
-// --- Fonctions du programme ---
+// --- Functions of the program ---
 
-// Le préfixe évite tout conflit dans l'exécutable : une fonction Azur nommée
-// malloc y devient azur_fn_malloc. runtime.c utilise azur_rt_.
+// The prefix avoids any conflict in the executable: an Azur function named
+// malloc becomes azur_fn_malloc there. runtime.c uses azur_rt_.
 #define FUNCTION_PREFIX "azur_fn_"
 
-// Par exemple azur_fn_main, ou azur_fn_Joueur.soigner pour une méthode : le point
-// empêche de la confondre avec une fonction. Une fonction extern garde son nom C.
-// L'appelant doit libérer le résultat.
+// For example azur_fn_main, or azur_fn_Player.heal for a method: the dot
+// keeps it from being confused with a function. An extern function keeps its C name.
+// The caller must free the result.
 static char *binary_name(const Function *function) {
     const char *prefix = ast_is_extern(function) ? "" : FUNCTION_PREFIX;
     bool is_method = function->receiver != NULL;
@@ -450,12 +448,12 @@ static char *binary_name(const Function *function) {
     return result;
 }
 
-// --- Erreurs à l'exécution ---
+// --- Runtime errors ---
 
 #define MAX_OTHER_ARGUMENTS 3
 
-// Appelle une fonction de runtime.c qui peut signaler une erreur : ses trois premiers
-// paramètres sont le fichier, la ligne et la colonne. others contient les suivants.
+// Calls a function of runtime.c that can report an error: its first three
+// parameters are the file, the line and the column. others holds the following ones.
 static LLVMValueRef call_with_position(Codegen *codegen, LLVMValueRef function, Token token,
                                        LLVMValueRef *others, unsigned count) {
     LLVMValueRef arguments[3 + MAX_OTHER_ARGUMENTS] = {
@@ -469,20 +467,20 @@ static LLVMValueRef call_with_position(Codegen *codegen, LLVMValueRef function, 
     return call_function(codegen, function, arguments, 3 + count);
 }
 
-// Quitte la fonction. L'appelante fera de même, jusqu'au pcall.
+// Leaves the function. The caller will do the same, up to the pcall.
 static void return_after_failure(Codegen *codegen) {
     LLVMTypeRef result = LLVMGetReturnType(LLVMGlobalGetValueType(codegen->function));
     if (!codegen->has_pcall) {
-        LLVMBuildUnreachable(codegen->builder); // L'erreur a déjà arrêté le programme.
+        LLVMBuildUnreachable(codegen->builder); // The error has already stopped the program.
     } else if (result == codegen->nothing_type) {
         LLVMBuildRetVoid(codegen->builder);
     } else {
-        LLVMBuildRet(codegen->builder, LLVMConstNull(result)); // Personne ne le lira.
+        LLVMBuildRet(codegen->builder, LLVMConstNull(result)); // Nobody will read it.
     }
 }
 
-// La plus récente variable qui possède un objet, à partir de variable. NULL s'il n'y en a
-// plus dans la fonction.
+// The most recent variable that owns an object, starting from variable. NULL if there
+// is none left in the function.
 static Variable *last_owner(Variable *variable) {
     while (variable != NULL && !variable->is_global &&
            (!is_counted(variable->type) || variable->is_lent)) {
@@ -491,10 +489,10 @@ static Variable *last_owner(Variable *variable) {
     return variable == NULL || variable->is_global ? NULL : variable;
 }
 
-// Bloc où aller quand une erreur se produit alors que la fonction possède les objets de held
-// et ceux de variables. Chaque bloc rend un seul objet, puis saute à celui qui rend les
-// suivants : un bloc sert ainsi à toutes les erreurs qui passent par lui. Sans pcall, rien
-// n'est à rendre.
+// Block to go to when an error happens while the function owns the objects of held
+// and those of variables. Each block releases a single object, then jumps to the one that
+// releases the next ones: so one block serves all the errors that go through it. Without
+// pcall, nothing needs to be released.
 static LLVMBasicBlockRef failure_block_of(Codegen *codegen, Held *held, Variable *variables) {
     Variable *variable = held == NULL ? last_owner(variables) : NULL;
     if (!codegen->has_pcall) {
@@ -529,22 +527,22 @@ static LLVMBasicBlockRef failure_block_of(Codegen *codegen, Held *held, Variable
     return block;
 }
 
-// Bloc où aller quand une erreur se produit ici.
+// Block to go to when an error happens here.
 static LLVMBasicBlockRef failure_block(Codegen *codegen) {
     return failure_block_of(codegen, codegen->held, codegen->variables);
 }
 
-// À appeler après toute fonction qui peut échouer : si c'est le cas, on revient à
-// l'appelante. Sinon, la suite du code va dans un nouveau bloc. Sans aucun pcall dans le
-// programme, une erreur l'arrête toujours : ces tests, qui ralentissent fib(40) de 18 %,
-// sont alors inutiles.
+// To call after any function that can fail: if it did, we return to the caller.
+// Otherwise, the rest of the code goes in a new block. With no pcall at all in the
+// program, an error always stops it: these tests, which slow fib(40) down by 18 %,
+// are then useless.
 static void leave_if_failed(Codegen *codegen) {
     if (!codegen->has_pcall) {
         return;
     }
     LLVMBasicBlockRef failure = failure_block(codegen);
     LLVMBasicBlockRef valid = new_block(codegen, "valid");
-    LLVMTypeRef byte = LLVMInt8TypeInContext(codegen->context); // Un bool du C.
+    LLVMTypeRef byte = LLVMInt8TypeInContext(codegen->context); // A C bool.
     LLVMValueRef has_failed =
         LLVMBuildLoad2(codegen->builder, byte, codegen->has_failed, "has_failed");
     LLVMValueRef is_valid = LLVMBuildIsNull(codegen->builder, has_failed, "is_valid");
@@ -552,9 +550,9 @@ static void leave_if_failed(Codegen *codegen) {
     continue_in(codegen, valid);
 }
 
-// Si condition est vraie, signale une erreur avec error_function puis quitte la fonction.
-// Sinon, la suite du code va dans un nouveau bloc. details contient les arguments
-// d'error_function après la position.
+// If condition is true, reports an error with error_function then leaves the function.
+// Otherwise, the rest of the code goes in a new block. details holds the arguments of
+// error_function after the position.
 static void fail_with_details_if(Codegen *codegen, LLVMValueRef condition,
                                  LLVMValueRef error_function, Token token,
                                  LLVMValueRef *details, unsigned count) {
@@ -575,10 +573,10 @@ static void fail_if(Codegen *codegen, LLVMValueRef condition, LLVMValueRef error
     fail_with_details_if(codegen, condition, error_function, token, NULL, 0);
 }
 
-// --- Opérations ---
+// --- Operations ---
 
-// Calcule avec une opération de LLVM qui renvoie deux valeurs : le résultat, et
-// un bool vrai en cas de dépassement.
+// Computes with an LLVM operation that returns two values: the result, and
+// a bool that is true on overflow.
 static LLVMValueRef checked_operation(Codegen *codegen, const char *intrinsic,
                                       LLVMValueRef left, LLVMValueRef right,
                                       Token token) {
@@ -594,15 +592,15 @@ static LLVMValueRef checked_operation(Codegen *codegen, const char *intrinsic,
     return result;
 }
 
-// Commun à // et % : diviser par zéro ferait planter le processeur.
+// Shared by // and %: dividing by zero would crash the processor.
 static void fail_if_zero(Codegen *codegen, LLVMValueRef divisor, Token token) {
     LLVMValueRef by_zero = LLVMBuildICmp(codegen->builder, LLVMIntEQ, divisor,
                                          int_constant(codegen, 0), "by_zero");
     fail_if(codegen, by_zero, codegen->division_error, token);
 }
 
-// Le plus petit int // -1 ferait aussi planter le processeur : le résultat est
-// trop grand d'une unité pour un int.
+// The smallest int // -1 would also crash the processor: the result is
+// too big by one for an int.
 static void fail_if_quotient_too_large(Codegen *codegen, LLVMValueRef left,
                                        LLVMValueRef right, Token token) {
     LLVMBuilderRef builder = codegen->builder;
@@ -614,9 +612,9 @@ static void fail_if_quotient_too_large(Codegen *codegen, LLVMValueRef left,
     fail_if(codegen, overflow, codegen->overflow_error, token);
 }
 
-// Le processeur arrondit vers zéro, Azur vers le bas : -7 // 2 donne -4 et non
-// -3. Il faut donc retirer 1 quand la division ne tombe pas juste et que le
-// résultat est négatif.
+// The processor rounds toward zero, Azur rounds down: -7 // 2 gives -4 and not
+// -3. So 1 must be subtracted when the division is not exact and the result is
+// negative.
 static LLVMValueRef floor_division(Codegen *codegen, LLVMValueRef left,
                                    LLVMValueRef right, Token token) {
     LLVMBuilderRef builder = codegen->builder;
@@ -627,7 +625,7 @@ static LLVMValueRef floor_division(Codegen *codegen, LLVMValueRef left,
     LLVMValueRef quotient = LLVMBuildSDiv(builder, left, right, "quotient");
     LLVMValueRef remainder = LLVMBuildSRem(builder, left, right, "remainder");
     LLVMValueRef inexact = LLVMBuildICmp(builder, LLVMIntNE, remainder, zero, "inexact");
-    // Le ou exclusif de deux int est négatif si leurs signes diffèrent.
+    // The exclusive or of two ints is negative if their signs differ.
     LLVMValueRef signs = LLVMBuildXor(builder, left, right, "signs");
     LLVMValueRef negative = LLVMBuildICmp(builder, LLVMIntSLT, signs, zero, "negative");
     LLVMValueRef round_down = LLVMBuildAnd(builder, inexact, negative, "round_down");
@@ -636,7 +634,7 @@ static LLVMValueRef floor_division(Codegen *codegen, LLVMValueRef left,
     return LLVMBuildSelect(builder, round_down, lower, quotient, "floor");
 }
 
-// Reste de la division qui arrondit vers le bas. On a donc toujours
+// Remainder of the division that rounds down. So we always have
 // a == (a // b) * b + a % b.
 static LLVMValueRef floor_remainder(Codegen *codegen, LLVMValueRef left,
                                     LLVMValueRef right, Token token) {
@@ -644,19 +642,19 @@ static LLVMValueRef floor_remainder(Codegen *codegen, LLVMValueRef left,
     LLVMValueRef zero = int_constant(codegen, 0);
     fail_if_zero(codegen, right, token);
 
-    // Le processeur calcule le quotient en même temps que le reste. Avec le plus
-    // petit int et -1, ce quotient dépasse et le programme planterait, alors que
-    // le reste vaut simplement 0. Diviser par 1 donne aussi un reste de 0, sans
-    // ce risque : on remplace donc -1 par 1.
+    // The processor computes the quotient together with the remainder. With the smallest
+    // int and -1, this quotient overflows and the program would crash, while the
+    // remainder is simply 0. Dividing by 1 also gives a remainder of 0, without this
+    // risk: so we replace -1 with 1.
     LLVMValueRef by_minus_one = LLVMBuildICmp(builder, LLVMIntEQ, right,
                                               int_constant(codegen, -1), "by_minus_one");
     LLVMValueRef divisor = LLVMBuildSelect(builder, by_minus_one,
                                            int_constant(codegen, 1), right, "divisor");
     LLVMValueRef remainder = LLVMBuildSRem(builder, left, divisor, "remainder");
 
-    // Le reste du processeur a le signe de la valeur divisée, celui d'Azur a le
-    // signe du diviseur : -7 % 2 donne 1 et non -1. Si les signes diffèrent,
-    // ajouter le diviseur corrige : -1 + 2 = 1. Un reste nul est déjà juste.
+    // The processor's remainder has the sign of the dividend, Azur's has the
+    // sign of the divisor: -7 % 2 gives 1 and not -1. If the signs differ,
+    // adding the divisor fixes it: -1 + 2 = 1. A zero remainder is already right.
     LLVMValueRef inexact = LLVMBuildICmp(builder, LLVMIntNE, remainder, zero, "inexact");
     LLVMValueRef signs = LLVMBuildXor(builder, remainder, right, "signs");
     LLVMValueRef opposite = LLVMBuildICmp(builder, LLVMIntSLT, signs, zero, "opposite");
@@ -670,12 +668,12 @@ static LLVMValueRef int_to_float(Codegen *codegen, LLVMValueRef value) {
     return LLVMBuildSIToFP(codegen->builder, value, codegen->float_type, "float");
 }
 
-// Coupe vers zéro. Une valeur trop grande ou NaN est une erreur : le résultat
-// du processeur serait n'importe quoi.
+// Cuts toward zero. A value that is too big, or NaN, is an error: the processor's
+// result would be anything.
 static LLVMValueRef float_to_int(Codegen *codegen, LLVMValueRef value, Token token) {
     LLVMBuilderRef builder = codegen->builder;
-    // -2^63 est le plus petit int. 2^63 est juste au-dessus du plus grand, qui n'a
-    // pas d'écriture exacte en float.
+    // -2^63 is the smallest int. 2^63 is just above the biggest one, which has
+    // no exact float representation.
     LLVMValueRef lowest = LLVMConstReal(codegen->float_type, -0x1p63);
     LLVMValueRef above = LLVMConstReal(codegen->float_type, 0x1p63);
     LLVMValueRef high_enough = LLVMBuildFCmp(builder, LLVMRealOGE, value, lowest, "high_enough");
@@ -696,7 +694,7 @@ static LLVMValueRef compare(Codegen *codegen, LLVMIntPredicate predicate,
 static LLVMValueRef generate_expression(Codegen *codegen, const Expression *expression);
 static LLVMValueRef generate_access(Codegen *codegen, const Expression *access, bool lend);
 
-// Seul un appel exécute du code qui peut modifier un champ ou une case.
+// Only a call runs code that can change a field or an element.
 static bool contains_call(const Expression *expression) {
     if (expression == NULL) {
         return false;
@@ -712,8 +710,8 @@ static bool contains_call(const Expression *expression) {
            contains_call(expression->left) || contains_call(expression->right);
 }
 
-// Vrai pour a, a.b, a.b[i].c... : tant qu'aucun code ne s'exécute, a garde ces objets en
-// vie, il est donc inutile de les compter. Un champ weak, lui, ne garde rien en vie.
+// True for a, a.b, a.b[i].c...: as long as no code runs, a keeps these objects
+// alive, so there is no need to count them. A weak field, however, keeps nothing alive.
 static bool is_path(const Expression *expression) {
     while ((expression->kind == EXPRESSION_FIELD && expression->left->converted == NULL &&
             !expression->field->is_weak) ||
@@ -724,14 +722,14 @@ static bool is_path(const Expression *expression) {
     return expression->kind == EXPRESSION_VARIABLE;
 }
 
-// Valeur utilisée puis oubliée, à rendre avec release_operand.
+// Value used then forgotten, to release with release_operand.
 typedef struct {
     LLVMValueRef value;
     bool must_release;
 } Operand;
 
-// used_now : aucun autre code ne s'exécute entre cette lecture et la dernière
-// utilisation de la valeur.
+// used_now: no other code runs between this read and the last
+// use of the value.
 static Operand generate_operand(Codegen *codegen, const Expression *expression,
                                 bool used_now) {
     if (used_now && expression->converted == NULL && !reads_variable(expression) &&
@@ -746,7 +744,7 @@ static Operand generate_operand(Codegen *codegen, const Expression *expression,
     return (Operand){value, is_owned};
 }
 
-// Rien ne doit pouvoir échouer entre les release_operand d'une même opération.
+// Nothing must be able to fail between the release_operand calls of one operation.
 static void release_operand(Codegen *codegen, Operand operand) {
     if (operand.must_release) {
         let_go(codegen);
@@ -754,7 +752,7 @@ static void release_operand(Codegen *codegen, Operand operand) {
     }
 }
 
-// Comme generate_expression, mais l'appelant possède toujours le résultat.
+// Like generate_expression, but the caller always owns the result.
 static LLVMValueRef generate_owned(Codegen *codegen, const Expression *expression) {
     LLVMValueRef value = generate_expression(codegen, expression);
     if (is_counted(ast_value_type(expression)) && reads_variable(expression)) {
@@ -763,8 +761,8 @@ static LLVMValueRef generate_owned(Codegen *codegen, const Expression *expressio
     return value;
 }
 
-// Un texte écrit dans le code est une constante du programme, de même forme que les
-// objets de runtime.c (String). Son compteur négatif dit de ne jamais y toucher.
+// A string written in the code is a constant of the program, with the same shape as the
+// objects of runtime.c (String). Its negative count says never to touch it.
 static LLVMValueRef string_constant(Codegen *codegen, const char *text, size_t length) {
     LLVMValueRef fields[] = {
         int_constant(codegen, -1),
@@ -789,7 +787,7 @@ static LLVMValueRef generate_string(Codegen *codegen, Token token) {
     return constant;
 }
 
-// and et or : la partie droite a son propre bloc, sauté si la gauche suffit.
+// and and or: the right part has its own block, skipped if the left one is enough.
 static LLVMValueRef generate_logic(Codegen *codegen, const Expression *binary) {
     bool is_and = binary->token.kind == TOKEN_AND;
     LLVMValueRef left = generate_expression(codegen, binary->left);
@@ -805,12 +803,12 @@ static LLVMValueRef generate_logic(Codegen *codegen, const Expression *binary) {
 
     continue_in(codegen, right_block);
     LLVMValueRef right = generate_expression(codegen, binary->right);
-    // La partie droite a pu créer des blocs : on relit donc le bloc courant.
+    // The right part may have created blocks: so we read the current block again.
     LLVMBasicBlockRef right_end = current_block(codegen);
     LLVMBuildBr(codegen->builder, end);
 
-    // phi choisit une valeur selon le bloc d'où l'on arrive. En venant de la
-    // gauche, le résultat est connu : false pour and, true pour or.
+    // phi picks a value depending on the block we come from. When coming from the
+    // left, the result is known: false for and, true for or.
     continue_in(codegen, end);
     LLVMValueRef result = LLVMBuildPhi(codegen->builder, codegen->bool_type, "logic");
     LLVMValueRef values[] = {LLVMConstInt(codegen->bool_type, !is_and, false), right};
@@ -820,7 +818,7 @@ static LLVMValueRef generate_logic(Codegen *codegen, const Expression *binary) {
 }
 
 static _Noreturn void stop_on_unknown_operator(Token token) {
-    // Un opérateur accepté par le vérificateur mais oublié ici.
+    // An operator accepted by the checker but forgotten here.
     diagnostic_report_tool(DIAG_INTERNAL, token_kind_name(token.kind));
     exit(EXIT_FAILURE);
 }
@@ -837,8 +835,8 @@ static LLVMValueRef generate_float_operation(Codegen *codegen, Token token,
         return LLVMBuildFMul(builder, left, right, "product");
     case TOKEN_SLASH:
         return LLVMBuildFDiv(builder, left, right, "quotient");
-    // Avec NaN, toutes ces comparaisons sont fausses (O : « ordered »), sauf ~=
-    // qui est vraie (U : « unordered »).
+    // With NaN, all these comparisons are false (O: "ordered"), except ~=
+    // which is true (U: "unordered").
     case TOKEN_EQUAL_EQUAL:
         return LLVMBuildFCmp(builder, LLVMRealOEQ, left, right, "comparison");
     case TOKEN_NOT_EQUAL:
@@ -856,8 +854,8 @@ static LLVMValueRef generate_float_operation(Codegen *codegen, Token token,
     }
 }
 
-// Place pour une valeur sur la pile. La réservation se fait au début de la fonction :
-// dans une boucle, elle prendrait une nouvelle place à chaque tour.
+// Space for a value on the stack. The reservation is made at the start of the function:
+// in a loop, it would take a new space at each iteration.
 static LLVMValueRef reserve_stack(Codegen *codegen, LLVMTypeRef type, const char *name) {
     LLVMBasicBlockRef current = current_block(codegen);
     LLVMBasicBlockRef entry = LLVMGetEntryBasicBlock(codegen->function);
@@ -871,14 +869,14 @@ static bool is_concatenation(const Expression *expression) {
     return expression->kind == EXPRESSION_BINARY && expression->token.kind == TOKEN_DOT_DOT;
 }
 
-// a .. b .. c se lit (a .. b) .. c. Coller tous les morceaux d'un coup évite de créer un
-// texte pour rien à chaque étape.
+// a .. b .. c reads as (a .. b) .. c. Gluing all the pieces at once avoids creating a
+// useless string at each step.
 static LLVMValueRef generate_concatenation(Codegen *codegen, const Expression *binary) {
     unsigned count = 2;
     for (const Expression *left = binary->left; is_concatenation(left); left = left->left) {
         count++;
     }
-    // De droite à gauche, car c'est ainsi que l'arbre se parcourt.
+    // From right to left, because that is how the tree is walked.
     const Expression **parts = allocate(count * sizeof(Expression *));
     const Expression *rest = binary;
     for (unsigned i = count - 1; i > 0; i--) {
@@ -913,7 +911,7 @@ static LLVMValueRef generate_concatenation(Codegen *codegen, const Expression *b
     return result;
 }
 
-// Pour == et ~= entre objets.
+// For == and ~= between objects.
 static LLVMValueRef generate_object_comparison(Codegen *codegen,
                                                const Expression *binary) {
     Operand left = generate_operand(codegen, binary->left, !contains_call(binary->right));
@@ -926,7 +924,7 @@ static LLVMValueRef generate_object_comparison(Codegen *codegen,
     } else if (type->kind == TYPE_ANY) {
         result = call_function(codegen, codegen->any_equal, arguments, 2);
     } else {
-        // Comme en Lua : deux tables sont égales si c'est la même.
+        // As in Lua: two tables are equal if they are the same one.
         result = compare(codegen, LLVMIntEQ, left.value, right.value);
     }
     if (binary->token.kind == TOKEN_NOT_EQUAL) {
@@ -937,7 +935,7 @@ static LLVMValueRef generate_object_comparison(Codegen *codegen,
     return result;
 }
 
-// Pour des int et des bool.
+// For ints and bools.
 static LLVMValueRef generate_int_operation(Codegen *codegen, Token token,
                                            LLVMValueRef left, LLVMValueRef right) {
     switch (token.kind) {
@@ -1012,9 +1010,9 @@ static LLVMValueRef generate_binary(Codegen *codegen, const Expression *binary) 
     return generate_int_operation(codegen, token, left, right);
 }
 
-// --- Tableaux ---
+// --- Arrays ---
 
-// Rang des champs dans Array (runtime.c), après l'en-tête.
+// Position of the fields in Array (runtime.c), after the header.
 enum { ARRAY_LENGTH = HEADER_FIELDS, ARRAY_CAPACITY, ARRAY_DATA, ARRAY_FIELDS };
 
 static LLVMValueRef load_array_field(const Codegen *codegen, LLVMValueRef array,
@@ -1025,7 +1023,7 @@ static LLVMValueRef load_array_field(const Codegen *codegen, LLVMValueRef array,
     return LLVMBuildLoad2(codegen->builder, type, address, "array_field");
 }
 
-// Adresse de la case index, qui doit exister. La première porte le numéro 1.
+// Address of the element index, which must exist. The first one has the number 1.
 static LLVMValueRef element_address(const Codegen *codegen, const Type *array_type,
                                     LLVMValueRef array, LLVMValueRef index) {
     LLVMValueRef data = load_array_field(codegen, array, ARRAY_DATA);
@@ -1035,8 +1033,8 @@ static LLVMValueRef element_address(const Codegen *codegen, const Type *array_ty
                          &offset, 1, "element");
 }
 
-// Vrai si index n'est pas entre 1 et la longueur. Sans signe, un seul test suffit :
-// 0 - 1 et les nombres négatifs deviennent immenses.
+// True if index is not between 1 and the length. Unsigned, a single test is enough:
+// 0 - 1 and negative numbers become huge.
 static LLVMValueRef is_outside(const Codegen *codegen, LLVMValueRef array,
                                LLVMValueRef index) {
     LLVMValueRef length = load_array_field(codegen, array, ARRAY_LENGTH);
@@ -1077,9 +1075,9 @@ static unsigned count_expressions(const Expression *expression) {
     return count;
 }
 
-// Calcule toutes les valeurs d'une table avant de la créer : si l'une échoue, il n'y a
-// ainsi jamais de table à moitié remplie à rendre. L'appelant possède ces valeurs, et doit
-// libérer la liste.
+// Computes all the values of an array before creating it: if one fails, there is
+// never a half-filled array to release. The caller owns these values, and must
+// free the list.
 static LLVMValueRef *generate_entries(Codegen *codegen, const Expression *table) {
     unsigned count = count_expressions(table->arguments);
     LLVMValueRef *values = allocate(count * sizeof(LLVMValueRef));
@@ -1094,7 +1092,7 @@ static LLVMValueRef *generate_entries(Codegen *codegen, const Expression *table)
         index++;
     }
     for (; held > 0; held--) {
-        let_go(codegen); // Rien ne peut plus échouer avant leur rangement.
+        let_go(codegen); // Nothing can fail anymore before they are stored.
     }
     return values;
 }
@@ -1118,9 +1116,9 @@ static LLVMValueRef generate_array(Codegen *codegen, const Expression *table) {
     return array;
 }
 
-// --- Dictionnaires ---
+// --- Dictionaries ---
 
-// Rang des champs lus dans Dictionary (runtime.c), après l'en-tête.
+// Position of the fields read in Dictionary (runtime.c), after the header.
 enum { DICTIONARY_LENGTH = HEADER_FIELDS, DICTIONARY_ADDITIONS, DICTIONARY_FIELDS };
 
 static LLVMValueRef load_dictionary_field(const Codegen *codegen, LLVMValueRef dictionary,
@@ -1130,11 +1128,11 @@ static LLVMValueRef load_dictionary_field(const Codegen *codegen, LLVMValueRef d
     return LLVMBuildLoad2(codegen->builder, codegen->int_type, address, "dictionary_field");
 }
 
-// Clé d'un dictionnaire, comme runtime.c la reçoit. bits est l'int, ou l'adresse du texte.
+// Key of a dictionary, as runtime.c receives it. bits is the int, or the address of the string.
 typedef struct {
     LLVMValueRef bits;
     LLVMValueRef is_string;
-    Operand operand; // À rendre après usage.
+    Operand operand; // To release after use.
 } Key;
 
 static Key text_key(Codegen *codegen, Token name) {
@@ -1147,7 +1145,7 @@ static Key int_key(Codegen *codegen, LLVMValueRef value) {
     return (Key){value, LLVMConstInt(codegen->bool_type, false, false), {value, false}};
 }
 
-// Clé calculée par l'auteur, entre crochets.
+// Key computed by the author, between brackets.
 static Key generate_key(Codegen *codegen, const Expression *expression, bool used_now) {
     Operand operand = generate_operand(codegen, expression, used_now);
     Key key = int_key(codegen, operand.value);
@@ -1166,14 +1164,14 @@ static Key generate_key(Codegen *codegen, const Expression *expression, bool use
     return key;
 }
 
-// Clé de d[clé] ou de x.nom.
+// Key of d[key] or of x.name.
 static Key generate_access_key(Codegen *codegen, const Expression *access, bool used_now) {
     return access->kind == EXPRESSION_FIELD
                ? text_key(codegen, access->token)
                : generate_key(codegen, access->right, used_now);
 }
 
-// empty est le nil du type voulu, qui n'est pas compté.
+// empty is the nil of the wanted type, which is not counted.
 static LLVMValueRef make_optional(const Codegen *codegen, LLVMValueRef empty,
                                   LLVMValueRef value) {
     LLVMValueRef exists = LLVMConstInt(codegen->bool_type, true, false);
@@ -1182,8 +1180,8 @@ static LLVMValueRef make_optional(const Codegen *codegen, LLVMValueRef empty,
     return LLVMBuildInsertValue(codegen->builder, optional, value, 1, "optional");
 }
 
-// Continue dans end, où l'on arrive par deux blocs. Donne first si c'est par first_origin,
-// second si c'est par second_origin.
+// Continues in end, which we reach from two blocks. Gives first if it is from first_origin,
+// second if it is from second_origin.
 static LLVMValueRef choose(Codegen *codegen, LLVMBasicBlockRef end, LLVMValueRef first,
                            LLVMBasicBlockRef first_origin, LLVMValueRef second,
                            LLVMBasicBlockRef second_origin) {
@@ -1194,8 +1192,8 @@ static LLVMValueRef choose(Codegen *codegen, LLVMBasicBlockRef end, LLVMValueRef
     return result;
 }
 
-// Lit la valeur de type element rangée à address, ou donne nil si address est nulle.
-// optional est le type du résultat : element suivi de ?, ou any.
+// Reads the value of type element stored at address, or gives nil if address is null.
+// optional is the type of the result: element followed by ?, or any.
 static LLVMValueRef load_optional(Codegen *codegen, const Type *optional,
                                   const Type *element, LLVMValueRef address, bool lend) {
     LLVMBuilderRef builder = codegen->builder;
@@ -1217,7 +1215,7 @@ static LLVMValueRef load_optional(Codegen *codegen, const Type *optional,
     return choose(codegen, end, empty, start, value, found);
 }
 
-// d[clé], ou x.nom si x est un any : la valeur, ou nil.
+// d[key], or x.name if x is an any: the value, or nil.
 static LLVMValueRef generate_lookup(Codegen *codegen, const Expression *access, bool lend) {
     const Type *type = ast_value_type(access->left);
     Operand dictionary =
@@ -1231,19 +1229,19 @@ static LLVMValueRef generate_lookup(Codegen *codegen, const Expression *access, 
     return value;
 }
 
-// Range value, que l'on possède. key reste à l'appelant.
+// Stores value, which we own. key stays with the caller.
 static void set_entry(Codegen *codegen, const Type *type, LLVMValueRef dictionary, Key key,
                       LLVMValueRef value) {
     LLVMValueRef arguments[] = {dictionary, key.bits, key.is_string, value};
     if (type->element->kind == TYPE_ANY) {
-        call_function(codegen, codegen->set_any, arguments, 4); // value peut valoir nil.
+        call_function(codegen, codegen->set_any, arguments, 4); // value can be nil.
         return;
     }
     LLVMValueRef address = call_function(codegen, codegen->dictionary_add, arguments, 3);
     replace_value(codegen, type->element, address, value);
 }
 
-// position compte les valeurs sans clé, que seule une table any accepte.
+// position counts the values without a key, which only an any table accepts.
 static Key generate_entry_key(Codegen *codegen, const Expression *entry, int64_t *position) {
     if (entry->entry_key != NULL) {
         return generate_key(codegen, entry->entry_key, false);
@@ -1255,7 +1253,7 @@ static Key generate_entry_key(Codegen *codegen, const Expression *entry, int64_t
     return int_key(codegen, int_constant(codegen, *position));
 }
 
-// Même principe que generate_entries : tout est calculé avant de créer le dictionnaire.
+// Same principle as generate_entries: everything is computed before creating the dictionary.
 static LLVMValueRef generate_dictionary(Codegen *codegen, const Expression *table) {
     const Type *type = table->type;
     bool has_objects = is_counted(type->element);
@@ -1272,8 +1270,8 @@ static LLVMValueRef generate_dictionary(Codegen *codegen, const Expression *tabl
         }
         index++;
     }
-    // Rien ne peut plus échouer. Les clés sont mêlées aux valeurs, mais release_operand
-    // en retire autant plus bas : seul le nombre total compte.
+    // Nothing can fail anymore. The keys are mixed with the values, but release_operand
+    // removes as many below: only the total number counts.
     for (unsigned i = 0; has_objects && i < length; i++) {
         let_go(codegen);
     }
@@ -1289,7 +1287,7 @@ static LLVMValueRef generate_dictionary(Codegen *codegen, const Expression *tabl
     return dictionary;
 }
 
-// --- Longueur, opérateurs unaires et appels ---
+// --- Length, unary operators and calls ---
 
 static LLVMValueRef generate_length(Codegen *codegen, const Expression *measured) {
     Operand operand = generate_operand(codegen, measured, true);
@@ -1321,7 +1319,7 @@ static LLVMValueRef generate_unary(Codegen *codegen, const Expression *unary) {
     if (unary->type->kind == TYPE_FLOAT) {
         return LLVMBuildFNeg(codegen->builder, value, "opposite");
     }
-    // -x est 0 - x, ce qui détecte aussi le dépassement du plus petit int.
+    // -x is 0 - x, which also detects the overflow of the smallest int.
     return checked_operation(codegen, "llvm.ssub.with.overflow",
                              int_constant(codegen, 0), value, unary->token);
 }
@@ -1338,7 +1336,7 @@ static LLVMValueRef generate_print(Codegen *codegen, const Expression *argument)
     return result;
 }
 
-// error(message). Ce qui suit dans le même bloc n'est jamais exécuté.
+// error(message). What follows in the same block is never executed.
 static void generate_error(Codegen *codegen, const Expression *call) {
     Operand message = generate_operand(codegen, call->arguments, true);
     call_with_position(codegen, codegen->user_error, call->token, &message.value, 1);
@@ -1356,7 +1354,7 @@ static LLVMValueRef generate_string_conversion(Codegen *codegen, const Type *typ
     return call_function(codegen, function, &value, 1);
 }
 
-// Donne un any à une fonction de runtime.c.
+// Gives an any to a function of runtime.c.
 static LLVMValueRef generate_any_use(Codegen *codegen, LLVMValueRef function,
                                      const Expression *any) {
     Operand operand = generate_operand(codegen, any, true);
@@ -1397,11 +1395,11 @@ static LLVMValueRef generate_builtin_call(Codegen *codegen, const Expression *ca
     return NULL;
 }
 
-// --- Fonctions extern ---
+// --- Extern functions ---
 
-// Adresse des octets d'un string. Ils finissent par un '\0', comme le C l'attend.
+// Address of the bytes of a string. They end with a '\0', as C expects.
 static LLVMValueRef string_bytes(const Codegen *codegen, LLVMValueRef string) {
-    // Même forme que String dans runtime.c : l'en-tête, la longueur, puis les octets.
+    // Same shape as String in runtime.c: the header, the length, then the bytes.
     LLVMTypeRef fields[] = {codegen->int_type, codegen->object_type, codegen->int_type};
     LLVMTypeRef layout = LLVMStructTypeInContext(codegen->context, fields, 3, false);
     LLVMValueRef after = int_constant(codegen, 1);
@@ -1411,13 +1409,13 @@ static LLVMValueRef string_bytes(const Codegen *codegen, LLVMValueRef string) {
 static LLVMValueRef int_to_c_int(Codegen *codegen, LLVMValueRef value, Token token) {
     LLVMBuilderRef builder = codegen->builder;
     LLVMValueRef result = LLVMBuildTrunc(builder, value, codegen->c_int_type, "c_int");
-    // Si des bits ont été perdus, revenir à 64 bits donne un autre nombre.
+    // If bits were lost, going back to 64 bits gives a different number.
     LLVMValueRef back = LLVMBuildSExt(builder, result, codegen->int_type, "back");
     fail_if(codegen, compare(codegen, LLVMIntNE, back, value), codegen->c_int_error, token);
     return result;
 }
 
-// Les autres types ont la même forme en C et en Azur.
+// The other types have the same shape in C and in Azur.
 static LLVMValueRef convert_to_c(Codegen *codegen, const Type *type, LLVMValueRef value,
                                  Token token) {
     switch (type->kind) {
@@ -1440,9 +1438,9 @@ static LLVMValueRef convert_from_c(Codegen *codegen, const Type *type, LLVMValue
     return value;
 }
 
-// --- Appels ---
+// --- Calls ---
 
-// values contient les arguments, dans l'ordre.
+// values holds the arguments, in order.
 static LLVMValueRef call_extern(Codegen *codegen, const Expression *call,
                                 LLVMValueRef *values, unsigned count) {
     const Expression *argument = call->arguments;
@@ -1456,7 +1454,7 @@ static LLVMValueRef call_extern(Codegen *codegen, const Expression *call,
     return convert_from_c(codegen, call->function->return_type, result);
 }
 
-// Arguments d'un appel, à rendre avec release_arguments.
+// Arguments of a call, to release with release_arguments.
 typedef struct {
     Operand *operands;
     LLVMValueRef *values;
@@ -1470,7 +1468,7 @@ static Arguments generate_arguments(Codegen *codegen, const Expression *call) {
     unsigned index = 0;
     for (const Expression *argument = call->arguments; argument != NULL;
          argument = argument->next) {
-        // La fonction appelée peut modifier un champ : on ne le prête donc pas.
+        // The called function can change a field: so we do not borrow it.
         arguments.operands[index] = generate_operand(codegen, argument, false);
         arguments.values[index] = arguments.operands[index].value;
         index++;
@@ -1503,7 +1501,7 @@ static LLVMValueRef generate_call(Codegen *codegen, const Expression *call) {
     return result;
 }
 
-// Si lend est vrai, le champ est prêté : access doit être un chemin (is_path).
+// If lend is true, the field is borrowed: access must be a path (is_path).
 static LLVMValueRef generate_field(Codegen *codegen, const Expression *access,
                                    bool lend) {
     Operand owner = generate_operand(codegen, access->left, true);
@@ -1525,7 +1523,7 @@ static LLVMValueRef generate_variable(Codegen *codegen, const Expression *expres
     const Variable *variable = expression->variable;
     LLVMValueRef value = LLVMBuildLoad2(codegen->builder, llvm_type(codegen, variable->type),
                                         variable->storage, "value");
-    // Un T? déjà testé s'utilise comme un T.
+    // A T? already tested is used as a T.
     bool is_tested = variable->type->kind == TYPE_OPTIONAL &&
                      expression->type->kind != TYPE_OPTIONAL;
     if (is_tested && !is_counted(variable->type)) {
@@ -1534,7 +1532,7 @@ static LLVMValueRef generate_variable(Codegen *codegen, const Expression *expres
     return value;
 }
 
-// Champ, case ou local de fichier.
+// Field, element or file local.
 static LLVMValueRef generate_access(Codegen *codegen, const Expression *access, bool lend) {
     if (access->kind != EXPRESSION_VARIABLE &&
         ast_value_type(access->left)->kind == TYPE_DICTIONARY) {
@@ -1553,8 +1551,8 @@ static LLVMValueRef generate_access(Codegen *codegen, const Expression *access, 
     return value;
 }
 
-// Les champs absents de la table valent nil : le vérificateur garantit que ce sont
-// des T?.
+// The fields missing from the table are nil: the checker guarantees that they are
+// T?.
 static void set_missing_fields(Codegen *codegen, const Expression *table,
                                LLVMValueRef object) {
     const Structure *structure = table->type->structure;
@@ -1572,8 +1570,8 @@ static void set_missing_fields(Codegen *codegen, const Expression *table,
     }
 }
 
-// Ce qu'il faut ranger dans field pour lui donner value. Possède value, et donne un objet
-// possédé.
+// What must be stored in field to give it value. Owns value, and gives an owned
+// object.
 static LLVMValueRef field_content(Codegen *codegen, const Field *field, LLVMValueRef value) {
     if (!field->is_weak) {
         return value;
@@ -1609,11 +1607,11 @@ static LLVMValueRef generate_struct(Codegen *codegen, const Expression *table) {
     return object;
 }
 
-// Transforme un T ou nil en T?.
+// Turns a T or nil into a T?.
 static LLVMValueRef convert_to_optional(Codegen *codegen, const Expression *expression,
                                         LLVMValueRef value) {
     if (is_counted(expression->converted)) {
-        return value; // Déjà une adresse, nulle pour nil.
+        return value; // Already an address, null for nil.
     }
     LLVMValueRef empty = LLVMConstNull(llvm_type(codegen, expression->converted));
     return expression->kind == EXPRESSION_NIL ? empty
@@ -1622,7 +1620,7 @@ static LLVMValueRef convert_to_optional(Codegen *codegen, const Expression *expr
 
 // --- any ---
 
-// value est possédée, et n'est pas un T?.
+// value is owned, and is not a T?.
 static LLVMValueRef put_in_any(Codegen *codegen, const Type *type, LLVMValueRef value) {
     LLVMValueRef function = type->kind == TYPE_INT      ? codegen->any_from_int
                             : type->kind == TYPE_FLOAT  ? codegen->any_from_float
@@ -1632,7 +1630,7 @@ static LLVMValueRef put_in_any(Codegen *codegen, const Type *type, LLVMValueRef 
     return call_function(codegen, function, &value, 1);
 }
 
-// any est prêté. Le résultat est possédé.
+// any is borrowed. The result is owned.
 static LLVMValueRef take_from_any(Codegen *codegen, const Type *type, LLVMValueRef any,
                                   Token token) {
     LLVMValueRef function = type->kind == TYPE_INT      ? codegen->any_to_int
@@ -1645,7 +1643,7 @@ static LLVMValueRef take_from_any(Codegen *codegen, const Type *type, LLVMValueR
     return value;
 }
 
-// value est possédée. Un string? vaut nil quand son adresse est nulle, comme un any.
+// value is owned. A string? is nil when its address is null, like an any.
 static LLVMValueRef convert_to_any(Codegen *codegen, const Expression *expression,
                                    LLVMValueRef value) {
     const Type *type = expression->type;
@@ -1673,12 +1671,12 @@ static LLVMValueRef convert_to_any(Codegen *codegen, const Expression *expressio
     return choose(codegen, end, LLVMConstNull(codegen->object_type), start, any, found);
 }
 
-// Vérifie à l'exécution que any, que l'on possède, contient le type voulu.
+// Checks at runtime that any, which we own, holds the wanted type.
 static LLVMValueRef convert_from_any(Codegen *codegen, const Expression *expression,
                                      LLVMValueRef any) {
     const Type *type = expression->converted;
     LLVMValueRef value;
-    hold(codegen, any); // Une erreur doit le rendre.
+    hold(codegen, any); // An error must release it.
     if (type->kind != TYPE_OPTIONAL) {
         value = take_from_any(codegen, type, any, expression->token);
     } else {
@@ -1756,11 +1754,11 @@ static LLVMValueRef generate_expression(Codegen *codegen, const Expression *expr
                                          : value;
 }
 
-// --- Instructions ---
+// --- Statements ---
 
 static void generate_block(Codegen *codegen, Statement *statement);
 
-// Réserve une case en mémoire et y range sa première valeur.
+// Reserves a slot in memory and stores its first value in it.
 static LLVMValueRef create_slot(Codegen *codegen, LLVMTypeRef type,
                                 LLVMValueRef value, const char *name) {
     LLVMValueRef slot = reserve_stack(codegen, type, name);
@@ -1768,7 +1766,7 @@ static LLVMValueRef create_slot(Codegen *codegen, LLVMTypeRef type,
     return slot;
 }
 
-// value doit être possédée, sauf si variable->is_lent.
+// value must be owned, unless variable->is_lent.
 static void create_variable(Codegen *codegen, Variable *variable, LLVMValueRef value) {
     variable->storage = create_slot(codegen, llvm_type(codegen, variable->type),
                                     value, "variable");
@@ -1789,7 +1787,7 @@ static void generate_if(Codegen *codegen, Statement *statement) {
         LLVMBuildBr(codegen->builder, end);
     }
 
-    // Sans else, ce bloc ne contient que le saut vers la fin.
+    // Without an else, this block only holds the jump to the end.
     continue_in(codegen, else_block);
     generate_block(codegen, statement->else_body);
     if (!block_is_finished(codegen)) {
@@ -1798,13 +1796,13 @@ static void generate_if(Codegen *codegen, Statement *statement) {
     continue_in(codegen, end);
 }
 
-// Ce qu'un break doit savoir de la boucle où il se trouve.
+// What a break must know about the loop it is in.
 typedef struct {
     LLVMBasicBlockRef end;
     Variable *variables;
 } Loop;
 
-// Début du corps d'une boucle. Renvoie la boucle extérieure, à rendre à leave_loop.
+// Start of the body of a loop. Returns the outer loop, to give back to leave_loop.
 static Loop enter_loop(Codegen *codegen, LLVMBasicBlockRef end) {
     Loop outer = {codegen->loop_end, codegen->loop_variables};
     codegen->loop_end = end;
@@ -1812,7 +1810,7 @@ static Loop enter_loop(Codegen *codegen, LLVMBasicBlockRef end) {
     return outer;
 }
 
-// Fin du corps : libère les variables créées depuis enter_loop, puis saute à next.
+// End of the body: releases the variables created since enter_loop, then jumps to next.
 static void leave_loop(Codegen *codegen, Loop outer, LLVMBasicBlockRef next) {
     if (!block_is_finished(codegen)) {
         release_variables(codegen, codegen->loop_variables);
@@ -1845,8 +1843,8 @@ static void generate_while(Codegen *codegen, Statement *statement) {
     continue_in(codegen, end);
 }
 
-// Lit une valeur de la table parcourue par un for ... in. Le résultat est possédé, car le
-// corps de la boucle peut retirer cette valeur.
+// Reads a value of the table walked by a for ... in. The result is owned, because the
+// body of the loop can remove this value.
 static LLVMValueRef load_loop_value(Codegen *codegen, const Variable *variable,
                                     LLVMValueRef address) {
     LLVMValueRef value = LLVMBuildLoad2(
@@ -1857,7 +1855,7 @@ static LLVMValueRef load_loop_value(Codegen *codegen, const Variable *variable,
     return value;
 }
 
-// first est la valeur de la première variable, second l'adresse de celle de la seconde.
+// first is the value of the first variable, second the address of that of the second.
 static void generate_each_body(Codegen *codegen, Statement *statement, LLVMValueRef first,
                                LLVMValueRef second, LLVMBasicBlockRef next,
                                LLVMBasicBlockRef end) {
@@ -1871,8 +1869,8 @@ static void generate_each_body(Codegen *codegen, Statement *statement, LLVMValue
     leave_loop(codegen, outer, next);
 }
 
-// for i, valeur in ipairs(t). La longueur est relue à chaque tour : le corps peut ajouter ou
-// retirer des cases.
+// for i, value in ipairs(t). The length is read again at each iteration: the body can add or
+// remove elements.
 static void generate_ipairs(Codegen *codegen, Statement *statement, LLVMBasicBlockRef end) {
     LLVMBuilderRef builder = codegen->builder;
     LLVMValueRef position =
@@ -1894,7 +1892,7 @@ static void generate_ipairs(Codegen *codegen, Statement *statement, LLVMBasicBlo
         LLVMBuildCondBr(builder, is_outside(codegen, table, index), end, body);
         continue_in(codegen, body);
         element = element_address(codegen, type, table, index);
-    } else { // Un any : on s'arrête à la première clé absente.
+    } else { // An any: we stop at the first missing key.
         LLVMValueRef arguments[] = {table, index,
                                     LLVMConstInt(codegen->bool_type, false, false)};
         element = call_function(codegen, codegen->dictionary_find, arguments, 3);
@@ -1904,8 +1902,8 @@ static void generate_ipairs(Codegen *codegen, Statement *statement, LLVMBasicBlo
     generate_each_body(codegen, statement, index, element, next, end);
 }
 
-// for clé, valeur in pairs(d). Ajouter une clé pourrait changer toutes les positions :
-// c'est une erreur, comme en Lua où le résultat est imprévisible.
+// for key, value in pairs(d). Adding a key could change all the positions:
+// it is an error, as in Lua where the result is unpredictable.
 static void generate_pairs(Codegen *codegen, Statement *statement, LLVMBasicBlockRef end) {
     LLVMBuilderRef builder = codegen->builder;
     LLVMValueRef dictionary = LLVMBuildLoad2(builder, codegen->object_type,
@@ -1925,7 +1923,7 @@ static void generate_pairs(Codegen *codegen, Statement *statement, LLVMBasicBloc
     LLVMValueRef entry = call_function(codegen, codegen->dictionary_next, arguments, 2);
     LLVMBuildCondBr(builder, LLVMBuildIsNull(builder, entry, "is_end"), end, body);
 
-    // Entry commence par la clé, suivie de la valeur : 8 octets chacune.
+    // Entry starts with the key, followed by the value: 8 bytes each.
     continue_in(codegen, body);
     LLVMValueRef one = int_constant(codegen, 1);
     LLVMValueRef value = LLVMBuildGEP2(builder, codegen->int_type, entry, &one, 1, "value");
@@ -1937,7 +1935,7 @@ static void generate_pairs(Codegen *codegen, Statement *statement, LLVMBasicBloc
 
 static void generate_for_each(Codegen *codegen, Statement *statement) {
     Variable *outer = codegen->variables;
-    // Une variable cachée garde la table en vie, et la rend même après une erreur.
+    // A hidden variable keeps the table alive, and releases it even after an error.
     create_variable(codegen, &statement->collection,
                     generate_owned(codegen, statement->value));
     LLVMBasicBlockRef end = new_block(codegen, "end_for");
@@ -1951,16 +1949,16 @@ static void generate_for_each(Codegen *codegen, Statement *statement) {
     codegen->variables = outer;
 }
 
-// Bornes d'un for, calculées une seule fois avant la boucle.
+// Bounds of a for, computed only once before the loop.
 typedef struct {
     LLVMValueRef start;
     LLVMValueRef step;
-    LLVMValueRef runs;      // bool : y a-t-il au moins un tour ?
-    LLVMValueRef remaining; // Nombre de tours après le premier.
+    LLVMValueRef runs;      // bool: is there at least one iteration?
+    LLVMValueRef remaining; // Number of iterations after the first.
 } ForBounds;
 
-// Compter les tours évite de tester i <= limite : quand la limite est le plus
-// grand int, i devrait la dépasser pour sortir, et déborderait.
+// Counting the iterations avoids testing i <= limit: when the limit is the
+// biggest int, i would have to go past it to stop, and would overflow.
 static ForBounds generate_for_bounds(Codegen *codegen, const Statement *statement) {
     LLVMBuilderRef builder = codegen->builder;
     LLVMValueRef zero = int_constant(codegen, 0);
@@ -1979,8 +1977,8 @@ static ForBounds generate_for_bounds(Codegen *codegen, const Statement *statemen
     LLVMValueRef high = LLVMBuildSelect(builder, goes_up, limit, bounds.start, "high");
     bounds.runs = compare(codegen, LLVMIntSLE, low, high);
 
-    // Ces valeurs sont lues sans signe (UDiv), donc jusqu'à 2^64 : l'écart entre
-    // le plus petit et le plus grand int y tient.
+    // These values are read unsigned (UDiv), so up to 2^64: the gap between
+    // the smallest and the biggest int fits in it.
     LLVMValueRef distance = LLVMBuildSub(builder, high, low, "distance");
     LLVMValueRef opposite = LLVMBuildSub(builder, zero, bounds.step, "opposite");
     LLVMValueRef stride = LLVMBuildSelect(builder, goes_up, bounds.step, opposite, "stride");
@@ -2019,10 +2017,10 @@ static void generate_for(Codegen *codegen, Statement *statement) {
                    statement->variable.storage);
     LLVMBuildBr(builder, body);
     continue_in(codegen, end);
-    codegen->variables = outer; // Le compteur n'existe plus.
+    codegen->variables = outer; // The counter no longer exists.
 }
 
-// Le texte est par exemple « requires n > 0 ».
+// The text is for example "requires n > 0".
 static LLVMValueRef contract_text(Codegen *codegen, const Contract *contract) {
     const char *keyword = token_kind_name(contract->keyword.kind);
     size_t size = strlen(keyword) + 1 + contract->text.length + 1;
@@ -2034,7 +2032,7 @@ static LLVMValueRef contract_text(Codegen *codegen, const Contract *contract) {
     return constant;
 }
 
-// Vérifie tous les contrats de la fonction qui commencent par keyword.
+// Checks all the contracts of the function that start with keyword.
 static void generate_contracts(Codegen *codegen, TokenKind keyword) {
     for (const Contract *contract = codegen->source->contracts; contract != NULL;
          contract = contract->next) {
@@ -2048,11 +2046,11 @@ static void generate_contracts(Codegen *codegen, TokenKind keyword) {
     }
 }
 
-// Vérifie les ensures juste avant de renvoyer value, que l'on possède.
+// Checks the ensures right before returning value, which we own.
 static void generate_ensures(Codegen *codegen, LLVMValueRef value) {
     Variable *result = &codegen->source->result;
     if (!codegen->checks_contracts || result->type == NULL) {
-        return; // Aucun ensures.
+        return; // No ensures.
     }
     result->storage = create_slot(codegen, llvm_type(codegen, result->type), value, "result");
     bool must_hold = is_counted(result->type);
@@ -2072,7 +2070,7 @@ static void generate_return(Codegen *codegen, const Statement *statement) {
         LLVMBuildRetVoid(codegen->builder);
         return;
     }
-    // D'abord le résultat : il peut venir d'une variable libérée juste après.
+    // The result first: it may come from a variable released right after.
     LLVMValueRef value = generate_owned(codegen, statement->value);
     generate_ensures(codegen, value);
     release_variables(codegen, NULL);
@@ -2095,7 +2093,7 @@ static void generate_assign_field(Codegen *codegen, const Expression *place,
     release_operand(codegen, owner);
 }
 
-// t[i] = valeur. Si la case n'existe pas, runtime.c l'ajoute ou signale une erreur.
+// t[i] = value. If the element does not exist, runtime.c adds it or reports an error.
 static void set_element(Codegen *codegen, const Expression *place, LLVMValueRef array,
                         LLVMValueRef index, LLVMValueRef value) {
     const Type *array_type = place->left->type;
@@ -2109,7 +2107,7 @@ static void set_element(Codegen *codegen, const Expression *place, LLVMValueRef 
     leave_if_failed(codegen);
     LLVMBuildBr(codegen->builder, store);
 
-    // Une case ajoutée contient des zéros, donc nil : la remplacer ne libère rien.
+    // An added element contains zeros, so nil: replacing it releases nothing.
     continue_in(codegen, store);
     replace_value(codegen, place->type, element_address(codegen, array_type, array, index),
                   value);
@@ -2126,7 +2124,7 @@ static void generate_assign_index(Codegen *codegen, const Expression *place,
         leave_if_failed(codegen);
     } else {
         LLVMValueRef value = generate_owned(codegen, new_value);
-        bool must_hold = is_counted(place->type); // Ajouter une case peut échouer.
+        bool must_hold = is_counted(place->type); // Adding an element can fail.
         if (must_hold) {
             hold(codegen, value);
         }
@@ -2138,7 +2136,7 @@ static void generate_assign_index(Codegen *codegen, const Expression *place,
     release_operand(codegen, array);
 }
 
-// d[clé] = valeur, ou d[clé] = nil pour retirer la clé. De même pour x.nom si x est un any.
+// d[key] = value, or d[key] = nil to remove the key. Same for x.name if x is an any.
 static void generate_assign_entry(Codegen *codegen, const Expression *place,
                                   const Expression *new_value) {
     const Type *type = ast_value_type(place->left);
@@ -2178,7 +2176,7 @@ static void generate_ignored_call(Codegen *codegen, const Expression *call) {
     }
 }
 
-// Donne value à une variable de pcall, ou la rend si l'auteur n'a pas nommé celle-ci.
+// Gives value to a pcall variable, or releases it if the author did not name it.
 static void keep_or_release(Codegen *codegen, Variable *variable, const Type *type,
                             LLVMValueRef value) {
     if (variable->name.length > 0) {
@@ -2188,9 +2186,9 @@ static void keep_or_release(Codegen *codegen, Variable *variable, const Type *ty
     }
 }
 
-// local ok, result, message = pcall(f, a, b). En cas d'erreur, f a déjà rendu ses objets et
-// renvoyé des zéros : nil pour un objet. Une erreur dans le calcul des arguments n'est pas
-// rattrapée, comme en Lua.
+// local ok, result, message = pcall(f, a, b). On an error, f has already released its objects and
+// returned zeros: nil for an object. An error in the computation of the arguments is not
+// caught, as in Lua.
 static void generate_pcall(Codegen *codegen, Statement *statement) {
     const Expression *call = statement->value;
     Arguments arguments = generate_arguments(codegen, call);
@@ -2253,18 +2251,18 @@ static void generate_block(Codegen *codegen, Statement *statement) {
     for (; statement != NULL; statement = statement->next) {
         generate_statement(codegen, statement);
     }
-    // Un return ou un break a déjà libéré les variables avant de sauter.
+    // A return or a break has already released the variables before jumping.
     if (!block_is_finished(codegen)) {
         release_variables(codegen, outer);
     }
     codegen->variables = outer;
 }
 
-// --- Fonctions ---
+// --- Functions ---
 
-// Un bool tient sur 1 bit pour LLVM, mais sur un octet entier pour le C. Sans
-// l'attribut zeroext, les 7 autres bits pourraient valoir n'importe quoi. À appeler
-// pour toute fonction écrite en C.
+// A bool fits in 1 bit for LLVM, but in a whole byte for C. Without the
+// zeroext attribute, the other 7 bits could hold anything. To call
+// for any function written in C.
 static void extend_bools(const Codegen *codegen, LLVMValueRef function,
                          const LLVMTypeRef *parameters, unsigned count) {
     const char *name = "zeroext";
@@ -2272,14 +2270,14 @@ static void extend_bools(const Codegen *codegen, LLVMValueRef function,
     LLVMAttributeRef attribute = LLVMCreateEnumAttribute(codegen->context, kind, 0);
     for (unsigned i = 0; i < count; i++) {
         if (parameters[i] == codegen->bool_type) {
-            // Le numéro 0 désigne le résultat : les paramètres commencent à 1.
+            // Number 0 is the result: the parameters start at 1.
             LLVMAddAttributeAtIndex(function, i + 1, attribute);
         }
     }
 }
 
-// Déclare une fonction Azur sans son corps, pour pouvoir l'appeler avant sa
-// définition.
+// Declares an Azur function without its body, so it can be called before its
+// definition.
 static void declare_function(Codegen *codegen, Function *function) {
     unsigned count = 0;
     for (const Parameter *parameter = function->parameters; parameter != NULL;
@@ -2300,18 +2298,18 @@ static void declare_function(Codegen *codegen, Function *function) {
                                   : codegen->nothing_type;
     LLVMTypeRef type = LLVMFunctionType(result_type, types, count, false);
     char *name = binary_name(function);
-    // Une fonction C peut être déclarée dans plusieurs fichiers.
+    // A C function can be declared in several files.
     LLVMValueRef existing =
         ast_is_extern(function) ? LLVMGetNamedFunction(codegen->module, name) : NULL;
     function->code =
         existing != NULL ? existing : LLVMAddFunction(codegen->module, name, type);
-    // Une fonction interne n'est pas visible hors du programme : LLVM peut la fusionner
-    // avec ses appels, ou la retirer.
+    // An internal function is not visible outside the program: LLVM can merge it
+    // with its calls, or remove it.
     if (ast_is_extern(function)) {
         extend_bools(codegen, function->code, types, count);
     } else {
-        // LLVM changerait « return f(n) » en boucle : une récursion infinie tournerait
-        // alors sans fin, au lieu de s'arrêter avec l'erreur E0210.
+        // LLVM would turn "return f(n)" into a loop: an infinite recursion would then run
+        // forever, instead of stopping with the error E0210.
         const char *attribute = "disable-tail-calls";
         LLVMAddAttributeAtIndex(function->code, LLVMAttributeFunctionIndex,
                                 LLVMCreateStringAttribute(codegen->context, attribute,
@@ -2322,8 +2320,8 @@ static void declare_function(Codegen *codegen, Function *function) {
     free(types);
 }
 
-// Un objet reçu en argument est prêté. S'il est remplacé dans la fonction, la
-// variable doit posséder ce qu'elle contient, comme un local.
+// An object received as an argument is borrowed. If it is replaced in the function, the
+// variable must own what it contains, like a local.
 static void create_parameter(Codegen *codegen, Variable *variable, LLVMValueRef value) {
     variable->is_lent = !variable->is_assigned;
     if (is_counted(variable->type) && !variable->is_lent) {
@@ -2336,10 +2334,10 @@ static void generate_function(Codegen *codegen, Function *function) {
     codegen->file_name = function->module->file_name;
     codegen->function = function->code;
     codegen->source = function;
-    codegen->failure = NULL; // Il appartient à la fonction précédente.
+    codegen->failure = NULL; // It belongs to the previous function.
     continue_in(codegen, new_block(codegen, "entry"));
 
-    // Un paramètre est modifiable comme un local : il a donc aussi sa case.
+    // A parameter can be modified like a local: so it also has its slot.
     codegen->variables = NULL;
     unsigned index = 0;
     for (Parameter *parameter = function->parameters; parameter != NULL;
@@ -2355,23 +2353,23 @@ static void generate_function(Codegen *codegen, Function *function) {
         return;
     }
     if (function->return_type != NULL) {
-        // Après un if dont toutes les branches font return. Le vérificateur
-        // garantit que l'exécution n'arrive jamais ici.
+        // After an if whose branches all return. The checker
+        // guarantees that execution never gets here.
         LLVMBuildUnreachable(codegen->builder);
     } else {
         generate_contracts(codegen, TOKEN_ENSURES);
-        release_variables(codegen, NULL); // Il ne reste que les paramètres.
+        release_variables(codegen, NULL); // Only the parameters are left.
         LLVMBuildRetVoid(codegen->builder);
     }
 }
 
-// --- Locaux de fichier ---
+// --- File locals ---
 
 static void declare_globals(Codegen *codegen, Statement *global) {
     for (; global != NULL; global = global->next) {
         Variable *variable = &global->variable;
         LLVMTypeRef type = llvm_type(codegen, variable->type);
-        // Le point évite un conflit avec un nom du runtime ou du C, comme azur_start.
+        // The dot avoids a conflict with a runtime or C name, like azur_start.
         size_t size = strlen(".global.") + variable->name.length + 1;
         char *name = allocate(size);
         snprintf(name, size, ".global.%.*s", (int)variable->name.length, variable->name.start);
@@ -2383,18 +2381,18 @@ static void declare_globals(Codegen *codegen, Statement *global) {
     }
 }
 
-// Un module importé peut avoir lui aussi une fonction main, qui ne sert qu'à lui.
+// An imported module can also have a main function, which is only for itself.
 static LLVMValueRef main_function(const Program *program) {
     const Function *function = ast_main_module(program)->functions;
     while (function->receiver != NULL || function->name.length != strlen("main") ||
            memcmp(function->name.start, "main", strlen("main")) != 0) {
-        function = function->next; // Le vérificateur garantit qu'elle existe.
+        function = function->next; // The checker guarantees that it exists.
     }
     return function->code;
 }
 
-// Produit azur_start, que runtime.c appelle : elle calcule les locaux de fichier, lance
-// le main du programme, puis libère ces locaux.
+// Produces azur_start, which runtime.c calls: it computes the file locals, runs
+// the main of the program, then releases these locals.
 static void generate_start(Codegen *codegen, const Program *program) {
     LLVMTypeRef type = LLVMFunctionType(codegen->nothing_type, NULL, 0, false);
     codegen->function = LLVMAddFunction(codegen->module, "azur_start", type);
@@ -2434,18 +2432,18 @@ static LLVMValueRef declare_runtime_function(Codegen *codegen, const char *name,
     return function;
 }
 
-// Fonction à un seul argument, sans résultat.
+// Function with a single argument, without a result.
 static LLVMValueRef declare_action(Codegen *codegen, const char *name, LLVMTypeRef type) {
     return declare_runtime_function(codegen, name, codegen->nothing_type, &type, 1);
 }
 
-// Fonction qui peut signaler une erreur, à appeler avec call_with_position. others
-// contient les types des paramètres après le fichier, la ligne et la colonne.
+// Function that can report an error, to call with call_with_position. others
+// holds the types of the parameters after the file, the line and the column.
 static LLVMValueRef declare_with_position(Codegen *codegen, const char *name,
                                           LLVMTypeRef result,
                                           const LLVMTypeRef *others, unsigned count) {
     LLVMTypeRef parameters[3 + MAX_OTHER_ARGUMENTS] = {
-        LLVMPointerTypeInContext(codegen->context, 0), // Le nom du fichier.
+        LLVMPointerTypeInContext(codegen->context, 0), // The file name.
         codegen->int_type,
         codegen->int_type,
     };
@@ -2503,12 +2501,12 @@ static void declare_dictionary_functions(Codegen *codegen) {
     codegen->added_key_error = declare_error(codegen, "azur_rt_added_key");
 }
 
-// Les fonctions azur_rt_any_from_... : une valeur donne un any.
+// The azur_rt_any_from_... functions: a value gives an any.
 static LLVMValueRef declare_any_from(Codegen *codegen, const char *name, LLVMTypeRef value) {
     return declare_runtime_function(codegen, name, codegen->object_type, &value, 1);
 }
 
-// Fonction qui reçoit un any et peut signaler une erreur.
+// Function that receives an any and can report an error.
 static LLVMValueRef declare_any_check(Codegen *codegen, const char *name, LLVMTypeRef result) {
     return declare_with_position(codegen, name, result, &codegen->object_type, 1);
 }
@@ -2550,7 +2548,7 @@ static void declare_any_functions(Codegen *codegen) {
 static void declare_string_functions(Codegen *codegen) {
     LLVMTypeRef string = codegen->object_type;
     LLVMTypeRef two_strings[] = {string, string};
-    LLVMTypeRef parts[] = {string, codegen->int_type}; // Une liste et sa longueur.
+    LLVMTypeRef parts[] = {string, codegen->int_type}; // A list and its length.
 
     codegen->print_string = declare_action(codegen, "azur_rt_print_string", string);
     codegen->string_from_int = declare_runtime_function(
@@ -2589,7 +2587,7 @@ static void declare_object_functions(Codegen *codegen) {
 }
 
 static void declare_pcall_functions(Codegen *codegen) {
-    LLVMTypeRef byte = LLVMInt8TypeInContext(codegen->context); // Un bool du C.
+    LLVMTypeRef byte = LLVMInt8TypeInContext(codegen->context); // A C bool.
     codegen->has_failed = LLVMAddGlobal(codegen->module, byte, "azur_rt_has_failed");
     codegen->user_error =
         declare_with_position(codegen, "azur_rt_error", codegen->nothing_type, &codegen->object_type, 1);
@@ -2601,7 +2599,7 @@ static void declare_pcall_functions(Codegen *codegen) {
                                                   codegen->object_type, NULL, 0);
 }
 
-// Ces déclarations doivent rester identiques à celles de runtime.c.
+// These declarations must stay identical to those of runtime.c.
 static void declare_runtime(Codegen *codegen) {
     codegen->print_int = declare_action(codegen, "azur_rt_print_int", codegen->int_type);
     codegen->print_float =
@@ -2622,8 +2620,8 @@ static void declare_runtime(Codegen *codegen) {
     declare_pcall_functions(codegen);
 }
 
-// Un module invalide vient toujours d'une faute dans ce fichier, pas du
-// programme Azur. Sans ce contrôle, LLVM pourrait produire n'importe quoi.
+// An invalid module always comes from a mistake in this file, not from the
+// Azur program. Without this check, LLVM could produce anything.
 static bool module_is_valid(const Codegen *codegen) {
     char *message = NULL;
     bool invalid = LLVMVerifyModule(codegen->module, LLVMReturnStatusAction, &message);
@@ -2644,7 +2642,7 @@ static void dispose_codegen(Codegen *codegen) {
     LLVMContextDispose(codegen->context);
 }
 
-// Le prélude contient beaucoup de fonctions, dont la plupart ne servent pas.
+// The prelude contains many functions, most of which are not used.
 static bool is_needed(const Function *function) {
     return !function->module->is_prelude || function->is_called;
 }
@@ -2673,8 +2671,8 @@ static void generate_functions(Codegen *codegen, const Module *module) {
     }
 }
 
-// Traduit tout le programme et vérifie le résultat. En cas de succès,
-// l'appelant doit appeler dispose_codegen.
+// Translates the whole program and checks the result. On success,
+// the caller must call dispose_codegen.
 static bool generate_module(Codegen *codegen, Program *program) {
     codegen->has_pcall = program->has_pcall;
     codegen->context = LLVMContextCreate();
@@ -2716,10 +2714,10 @@ bool codegen_print_llvm(Program *program) {
     return true;
 }
 
-// --- Fichier objet ---
+// --- Object file ---
 
-// Décrit la machine qui exécutera le programme : ici, celle du compilateur.
-// Renvoie NULL après avoir affiché un message.
+// Describes the machine that will run the program: here, the one of the compiler.
+// Returns NULL after printing a message.
 static LLVMTargetMachineRef create_machine(bool release) {
     LLVMInitializeNativeTarget();
     LLVMInitializeNativeAsmPrinter();
@@ -2732,8 +2730,8 @@ static LLVMTargetMachineRef create_machine(bool release) {
         diagnostic_report_tool(DIAG_INTERNAL, message);
         LLVMDisposeMessage(message);
     } else {
-        // "generic" : l'exécutable marche aussi sur un processeur plus ancien.
-        // PIC est exigé par le format d'exécutable par défaut sous Linux.
+        // "generic": the executable also works on an older processor.
+        // PIC is required by the default executable format on Linux.
         machine = LLVMCreateTargetMachine(target, triple, "generic", "",
                                           release ? LLVMCodeGenLevelAggressive
                                                   : LLVMCodeGenLevelLess,
@@ -2744,8 +2742,8 @@ static LLVMTargetMachineRef create_machine(bool release) {
     return machine;
 }
 
-// O1 enlève le plus gros du code inutile tout en compilant vite. O3 cherche tout ce qui peut
-// accélérer le programme.
+// O1 removes most of the useless code while compiling fast. O3 looks for everything that can
+// speed the program up.
 static bool optimize(Codegen *codegen, LLVMTargetMachineRef machine, bool release) {
     LLVMPassBuilderOptionsRef options = LLVMCreatePassBuilderOptions();
     LLVMErrorRef error = LLVMRunPasses(codegen->module, release ? "default<O3>" : "default<O1>",
@@ -2782,7 +2780,7 @@ bool codegen_write_object(Program *program, const char *object_path, bool releas
     bool success = false;
     LLVMTargetMachineRef machine = create_machine(release);
     if (machine != NULL) {
-        // L'optimiseur a besoin des tailles et alignements de cette machine.
+        // The optimizer needs the sizes and alignments of this machine.
         LLVMTargetDataRef layout = LLVMCreateTargetDataLayout(machine);
         LLVMSetModuleDataLayout(codegen.module, layout);
         LLVMDisposeTargetData(layout);

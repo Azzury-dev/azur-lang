@@ -1,20 +1,20 @@
-tests/errors/any.azr:3:15: erreur E0171 : un any peut déjà valoir nil, écris any sans ? : 'any?'
-tests/errors/any.azr:25:26: erreur E0146 : type impossible dans une fonction extern (possibles : c_int c_string int float bool) : 'any'
-tests/errors/any.azr:25:32: erreur E0146 : type impossible dans une fonction extern (possibles : c_int c_string int float bool) : 'any'
-tests/errors/any.azr:4:11: erreur E0170 : de quel type est cet any ? Range-le d'abord dans une variable typée, comme local n: int = x : '+'
-tests/errors/any.azr:5:11: erreur E0170 : de quel type est cet any ? Range-le d'abord dans une variable typée, comme local n: int = x : '<'
-tests/errors/any.azr:6:9: erreur E0170 : de quel type est cet any ? Range-le d'abord dans une variable typée, comme local n: int = x : '-'
-tests/errors/any.azr:7:14: erreur E0109 : mauvais type pour l'opérateur '..' : string attendu, int reçu
-tests/errors/any.azr:8:11: erreur E0170 : de quel type est cet any ? Range-le d'abord dans une variable typée, comme local n: int = x : 'sub'
-tests/errors/any.azr:9:20: erreur E0111 : mauvais type pour la variable 't' : {int} attendu, any reçu
-tests/errors/any.azr:10:18: erreur E0111 : mauvais type pour la variable 'u' : any attendu, {int} reçu (un any contient int, float, bool, string, nil ou une table {...} écrite sur place)
-tests/errors/any.azr:12:7: erreur E0111 : mauvais type pour la variable 'b' : any attendu, P reçu (un any contient int, float, bool, string, nil ou une table {...} écrite sur place)
-tests/errors/any.azr:13:9: erreur E0132 : mauvais type pour le champ 'x' : any attendu, P reçu (un any contient int, float, bool, string, nil ou une table {...} écrite sur place)
-tests/errors/any.azr:14:5: erreur E0166 : mauvais type pour une clé de 'any' : string ou int attendu, float reçu
-tests/errors/any.azr:15:5: erreur E0166 : mauvais type pour une clé de 'any' : string ou int attendu, P reçu
-tests/errors/any.azr:16:21: erreur E0166 : mauvais type pour une clé de 'any' : string ou int attendu, any reçu
-tests/errors/any.azr:16:33: erreur E0138 : mauvais type pour une valeur de 'any' : any attendu, P reçu (un any contient int, float, bool, string, nil ou une table {...} écrite sur place)
-tests/errors/any.azr:18:5: erreur E0122 : la variable d'un for ne peut pas être modifiée : 'k'
-tests/errors/any.azr:20:14: erreur E0112 : mauvais type pour un argument de 'type' : any attendu, P reçu (un any contient int, float, bool, string, nil ou une table {...} écrite sur place)
-tests/errors/any.azr:21:9: erreur E0114 : mauvais nombre d'arguments pour 'type' : 1 attendu(s), 0 reçu(s)
-tests/errors/any.azr:22:21: erreur E0109 : mauvais type pour l'opérateur '..' : string attendu, int reçu
+tests/errors/any.azr:3:15: error E0171: an any can already be nil, write any without ?: 'any?'
+tests/errors/any.azr:25:26: error E0146: type not allowed in an extern function (allowed: c_int c_string int float bool): 'any'
+tests/errors/any.azr:25:32: error E0146: type not allowed in an extern function (allowed: c_int c_string int float bool): 'any'
+tests/errors/any.azr:4:11: error E0170: what type is this any? Store it first in a typed variable, like local n: int = x: '+'
+tests/errors/any.azr:5:11: error E0170: what type is this any? Store it first in a typed variable, like local n: int = x: '<'
+tests/errors/any.azr:6:9: error E0170: what type is this any? Store it first in a typed variable, like local n: int = x: '-'
+tests/errors/any.azr:7:14: error E0109: wrong type for operator '..': expected string, got int
+tests/errors/any.azr:8:11: error E0170: what type is this any? Store it first in a typed variable, like local n: int = x: 'sub'
+tests/errors/any.azr:9:20: error E0111: wrong type for variable 't': expected {int}, got any
+tests/errors/any.azr:10:18: error E0111: wrong type for variable 'u': expected any, got {int} (an any holds an int, float, bool, string, nil or a table {...} written in place)
+tests/errors/any.azr:12:7: error E0111: wrong type for variable 'b': expected any, got P (an any holds an int, float, bool, string, nil or a table {...} written in place)
+tests/errors/any.azr:13:9: error E0132: wrong type for field 'x': expected any, got P (an any holds an int, float, bool, string, nil or a table {...} written in place)
+tests/errors/any.azr:14:5: error E0166: wrong type for a key of 'any': expected string or int, got float
+tests/errors/any.azr:15:5: error E0166: wrong type for a key of 'any': expected string or int, got P
+tests/errors/any.azr:16:21: error E0166: wrong type for a key of 'any': expected string or int, got any
+tests/errors/any.azr:16:33: error E0138: wrong type for a value of 'any': expected any, got P (an any holds an int, float, bool, string, nil or a table {...} written in place)
+tests/errors/any.azr:18:5: error E0122: the variable of a for cannot be changed: 'k'
+tests/errors/any.azr:20:14: error E0112: wrong type for an argument of 'type': expected any, got P (an any holds an int, float, bool, string, nil or a table {...} written in place)
+tests/errors/any.azr:21:9: error E0114: wrong number of arguments for 'type': expected 1, got 0
+tests/errors/any.azr:22:21: error E0109: wrong type for operator '..': expected string, got int

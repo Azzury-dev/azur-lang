@@ -1,4 +1,4 @@
-type P = { t: {int?}, u: {Inconnu} }
+type P = { t: {int?}, u: {Unknown} }
 
 function f(t: {int}): {int}?
   return t

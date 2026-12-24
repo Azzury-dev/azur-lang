@@ -1,1 +1,1 @@
-tests/errors/then_missing.azr:2:10: erreur E0010 : 'then' attendu avant 'print'
+tests/errors/then_missing.azr:2:10: error E0010: expected 'then' before 'print'

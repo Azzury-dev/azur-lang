@@ -1,1 +1,1 @@
-tests/errors/module_unknown.azr:4:17: erreur E0021 : une méthode s'appelle avec ':', et ce nom n'est pas celui d'un module importé : ':' attendu avant '('
+tests/errors/module_unknown.azr:4:18: error E0021: a method is called with ':', and this name is not an imported module: expected ':' before '('

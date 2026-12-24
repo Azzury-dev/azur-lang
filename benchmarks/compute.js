@@ -1,25 +1,25 @@
-// Plus longue suite de Collatz, puis surface de l'ensemble de Mandelbrot.
-function longueur(depart) {
-  let n = depart;
-  let etapes = 1;
+// Longest Collatz sequence, then area of the Mandelbrot set.
+function sequence_length(start) {
+  let n = start;
+  let steps = 1;
   while (n !== 1) {
     if (n % 2 === 0) {
       n = n / 2;
     } else {
       n = 3 * n + 1;
     }
-    etapes++;
+    steps++;
   }
-  return etapes;
+  return steps;
 }
 
-function resteDedans(cx, cy) {
+function staysInside(cx, cy) {
   let x = 0;
   let y = 0;
   for (let i = 0; i < 200; i++) {
-    const suivant = x * x - y * y + cx;
+    const next = x * x - y * y + cx;
     y = 2 * x * y + cy;
-    x = suivant;
+    x = next;
     if (x * x + y * y > 4) {
       return false;
     }
@@ -28,23 +28,23 @@ function resteDedans(cx, cy) {
 }
 
 let record = 0;
-let meilleur = 0;
+let best = 0;
 for (let n = 1; n <= 1000000; n++) {
-  const l = longueur(n);
+  const l = sequence_length(n);
   if (l > record) {
     record = l;
-    meilleur = n;
+    best = n;
   }
 }
-console.log(meilleur);
+console.log(best);
 console.log(record);
 
-let dedans = 0;
+let inside = 0;
 for (let i = 0; i < 600; i++) {
   for (let j = 0; j < 600; j++) {
-    if (resteDedans(i / 200 - 2, j / 200 - 1.5)) {
-      dedans++;
+    if (staysInside(i / 200 - 2, j / 200 - 1.5)) {
+      inside++;
     }
   }
 }
-console.log(dedans);
+console.log(inside);

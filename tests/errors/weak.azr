@@ -1,4 +1,4 @@
-type A = { weak a: A, weak b: int?, weak c: {A}?, weak d: A?, weak e: Rien? }
+type A = { weak a: A, weak b: int?, weak c: {A}?, weak d: A?, weak e: Nothing? }
 
 function main()
 end

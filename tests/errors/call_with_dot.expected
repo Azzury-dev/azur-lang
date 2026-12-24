@@ -1,1 +1,1 @@
-tests/errors/call_with_dot.azr:4:6: erreur E0021 : une méthode s'appelle avec ':', et ce nom n'est pas celui d'un module importé : ':' attendu avant '('
+tests/errors/call_with_dot.azr:4:6: error E0021: a method is called with ':', and this name is not an imported module: expected ':' before '('

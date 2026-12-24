@@ -1,19 +1,19 @@
-tests/errors/floats.azr:23:10: erreur E0106 : fonction fournie par Azur, impossible à redéfinir : 'int'
-tests/errors/floats.azr:4:18: erreur E0109 : mauvais type pour l'opérateur '+' : float attendu, int reçu
-tests/errors/floats.azr:5:18: erreur E0109 : mauvais type pour l'opérateur '*' : int attendu, float reçu
-tests/errors/floats.azr:6:14: erreur E0109 : mauvais type pour l'opérateur '//' : int attendu, float reçu
-tests/errors/floats.azr:6:19: erreur E0109 : mauvais type pour l'opérateur '//' : int attendu, float reçu
-tests/errors/floats.azr:7:14: erreur E0109 : mauvais type pour l'opérateur '%' : int attendu, float reçu
-tests/errors/floats.azr:7:18: erreur E0109 : mauvais type pour l'opérateur '%' : int attendu, float reçu
-tests/errors/floats.azr:8:18: erreur E0109 : mauvais type pour l'opérateur '/' : int attendu, float reçu
-tests/errors/floats.azr:9:18: erreur E0109 : mauvais type pour l'opérateur '<' : float attendu, int reçu
-tests/errors/floats.azr:10:19: erreur E0109 : mauvais type pour l'opérateur '==' : float attendu, int reçu
-tests/errors/floats.azr:11:21: erreur E0111 : mauvais type pour la variable 'r8' : float attendu, int reçu
-tests/errors/floats.azr:12:18: erreur E0112 : mauvais type pour un argument de 'int' : float attendu, int reçu
-tests/errors/floats.azr:13:21: erreur E0112 : mauvais type pour un argument de 'float' : int attendu, float reçu
-tests/errors/floats.azr:14:21: erreur E0112 : mauvais type pour un argument de 'float' : int attendu, bool reçu
-tests/errors/floats.azr:15:15: erreur E0114 : mauvais nombre d'arguments pour 'int' : 1 attendu(s), 0 reçu(s)
-tests/errors/floats.azr:16:6: erreur E0119 : 'not' s'applique seulement à 'x' : écris plutôt not (x == 1.5) ou x ~= 1.5
-tests/errors/floats.azr:18:6: erreur E0119 : 'not' s'applique seulement à 'x' : écris plutôt not (x < 1.5)
-tests/errors/floats.azr:20:3: erreur E0114 : mauvais nombre d'arguments pour 'print' : 1 attendu(s), 0 reçu(s)
-tests/errors/floats.azr:26:16: erreur E0120 : ce nom est déjà celui d'une fonction : 'float'
+tests/errors/floats.azr:23:10: error E0106: function provided by Azur, cannot be redefined: 'int'
+tests/errors/floats.azr:4:18: error E0109: wrong type for operator '+': expected float, got int
+tests/errors/floats.azr:5:18: error E0109: wrong type for operator '*': expected int, got float
+tests/errors/floats.azr:6:14: error E0109: wrong type for operator '//': expected int, got float
+tests/errors/floats.azr:6:19: error E0109: wrong type for operator '//': expected int, got float
+tests/errors/floats.azr:7:14: error E0109: wrong type for operator '%': expected int, got float
+tests/errors/floats.azr:7:18: error E0109: wrong type for operator '%': expected int, got float
+tests/errors/floats.azr:8:18: error E0109: wrong type for operator '/': expected int, got float
+tests/errors/floats.azr:9:18: error E0109: wrong type for operator '<': expected float, got int
+tests/errors/floats.azr:10:19: error E0109: wrong type for operator '==': expected float, got int
+tests/errors/floats.azr:11:21: error E0111: wrong type for variable 'r8': expected float, got int
+tests/errors/floats.azr:12:18: error E0112: wrong type for an argument of 'int': expected float, got int
+tests/errors/floats.azr:13:21: error E0112: wrong type for an argument of 'float': expected int, got float
+tests/errors/floats.azr:14:21: error E0112: wrong type for an argument of 'float': expected int, got bool
+tests/errors/floats.azr:15:15: error E0114: wrong number of arguments for 'int': expected 1, got 0
+tests/errors/floats.azr:16:6: error E0119: 'not' only applies to 'x': write instead not (x == 1.5) or x ~= 1.5
+tests/errors/floats.azr:18:6: error E0119: 'not' only applies to 'x': write instead not (x < 1.5)
+tests/errors/floats.azr:20:3: error E0114: wrong number of arguments for 'print': expected 1, got 0
+tests/errors/floats.azr:26:16: error E0120: this name is already a function: 'float'

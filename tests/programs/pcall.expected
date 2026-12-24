@@ -1,21 +1,21 @@
-false raté : n2
-false raté : n3
-false raté : struct
-false raté : n8
-false raté : n9
-false indice 5 hors limites (longueur 2)
-false seule la dernière case peut recevoir nil (indice 1, longueur 2)
-false raté : n13
-false division par zéro
-false indice 3 hors limites (longueur 2)
-false dépassement, le résultat ne tient pas dans un int
-false ce float ne tient pas dans un int
-false le pas d'un for ne peut pas être 0
-false n1 puis raté : n8
+false failed: n2
+false failed: n3
+false failed: struct
+false failed: n8
+false failed: n9
+false index 5 out of bounds (length 2)
+false only the last element can be set to nil (index 1, length 2)
+false failed: n13
+false division by zero
+false index 3 out of bounds (length 2)
+false overflow, the result does not fit in an int
+false this float does not fit in an int
+false the step of a for cannot be 0
+false n1 then failed: n8
 false xxxxp43210
-erreur n-1
-rien
-trouvé n1
+error n-1
+nothing
+found n1
 true
 n16n2
 6

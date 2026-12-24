@@ -1,17 +1,17 @@
-tests/errors/extern.azr:1:23: erreur E0145 : type réservé aux fonctions extern : 'c_int'
-tests/errors/extern.azr:2:26: erreur E0146 : type impossible dans une fonction extern (possibles : c_int c_string int float bool) : 'string'
-tests/errors/extern.azr:2:37: erreur E0146 : type impossible dans une fonction extern (possibles : c_int c_string int float bool) : '{int}'
-tests/errors/extern.azr:2:47: erreur E0146 : type impossible dans une fonction extern (possibles : c_int c_string int float bool) : 'P'
-tests/errors/extern.azr:2:53: erreur E0146 : type impossible dans une fonction extern (possibles : c_int c_string int float bool) : 'int?'
-tests/errors/extern.azr:3:8: erreur E0147 : nom de bibliothèque impossible (lettres, chiffres, _ - . +) : '""'
-tests/errors/extern.azr:4:8: erreur E0147 : nom de bibliothèque impossible (lettres, chiffres, _ - . +) : '"c -o x"'
-tests/errors/extern.azr:4:31: erreur E0146 : type impossible dans une fonction extern (possibles : c_int c_string int float bool) : 'c_string?'
-tests/errors/extern.azr:6:21: erreur E0105 : fonction déjà définie : 'd' (ligne 5)
-tests/errors/extern.azr:7:21: erreur E0106 : fonction fournie par Azur, impossible à redéfinir : 'print'
-tests/errors/extern.azr:10:15: erreur E0145 : type réservé aux fonctions extern : 'c_int'
-tests/errors/extern.azr:14:12: erreur E0145 : type réservé aux fonctions extern : 'c_int'
-tests/errors/extern.azr:15:5: erreur E0112 : mauvais type pour un argument de 'd' : int attendu, string reçu (pour convertir : s:to_int() ou s:to_float())
-tests/errors/extern.azr:15:10: erreur E0112 : mauvais type pour un argument de 'd' : string attendu, int reçu
-tests/errors/extern.azr:16:3: erreur E0114 : mauvais nombre d'arguments pour 'd' : 2 attendu(s), 1 reçu(s)
-tests/errors/extern.azr:17:9: erreur E0112 : mauvais type pour un argument de 'print' : int, float, bool ou string attendu, string? reçu
-tests/errors/extern.azr:18:10: erreur E0109 : mauvais type pour l'opérateur '#' : string, tableau ou dictionnaire attendu, string? reçu
+tests/errors/extern.azr:1:23: error E0145: type reserved for extern functions: 'c_int'
+tests/errors/extern.azr:2:26: error E0146: type not allowed in an extern function (allowed: c_int c_string int float bool): 'string'
+tests/errors/extern.azr:2:37: error E0146: type not allowed in an extern function (allowed: c_int c_string int float bool): '{int}'
+tests/errors/extern.azr:2:47: error E0146: type not allowed in an extern function (allowed: c_int c_string int float bool): 'P'
+tests/errors/extern.azr:2:53: error E0146: type not allowed in an extern function (allowed: c_int c_string int float bool): 'int?'
+tests/errors/extern.azr:3:8: error E0147: invalid library name (letters, digits, _ - . +): '""'
+tests/errors/extern.azr:4:8: error E0147: invalid library name (letters, digits, _ - . +): '"c -o x"'
+tests/errors/extern.azr:4:31: error E0146: type not allowed in an extern function (allowed: c_int c_string int float bool): 'c_string?'
+tests/errors/extern.azr:6:21: error E0105: function already defined: 'd' (line 5)
+tests/errors/extern.azr:7:21: error E0106: function provided by Azur, cannot be redefined: 'print'
+tests/errors/extern.azr:10:15: error E0145: type reserved for extern functions: 'c_int'
+tests/errors/extern.azr:14:12: error E0145: type reserved for extern functions: 'c_int'
+tests/errors/extern.azr:15:5: error E0112: wrong type for an argument of 'd': expected int, got string (to convert: s:to_int() or s:to_float())
+tests/errors/extern.azr:15:10: error E0112: wrong type for an argument of 'd': expected string, got int
+tests/errors/extern.azr:16:3: error E0114: wrong number of arguments for 'd': expected 2, got 1
+tests/errors/extern.azr:17:9: error E0112: wrong type for an argument of 'print': expected int, float, bool or string, got string?
+tests/errors/extern.azr:18:10: error E0109: wrong type for operator '#': expected string, array or dictionary, got string?

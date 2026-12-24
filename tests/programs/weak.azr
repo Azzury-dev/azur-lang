@@ -1,79 +1,79 @@
-type Noeud = { nom: string, enfants: {Noeud}, weak parent: Noeud? }
-type Ville = { nom: string, weak maire: Personne?, habitants: {Personne} }
-type Personne = { nom: string, weak ville: Ville?, weak ami: Personne? }
+type Node = { name: string, children: {Node}, weak parent: Node? }
+type City = { name: string, weak mayor: Person?, inhabitants: {Person} }
+type Person = { name: string, weak city: City?, weak friend: Person? }
 
-function ajouter(parent: Noeud, nom: string): Noeud
-  local enfant: Noeud = { nom = nom .. "!", enfants = {}, parent = parent }
-  parent.enfants[#parent.enfants + 1] = enfant
-  return enfant
+function add(parent: Node, name: string): Node
+  local child: Node = { name = name .. "!", children = {}, parent = parent }
+  parent.children[#parent.children + 1] = child
+  return child
 end
 
-function chemin(noeud: Noeud): string
-  local parent = noeud.parent
+function path(node: Node): string
+  local parent = node.parent
   if parent ~= nil then
-    return chemin(parent) .. "/" .. noeud.nom
+    return path(parent) .. "/" .. node.name
   end
-  return noeud.nom
+  return node.name
 end
 
-function orphelin(): Noeud
-  local racine: Noeud = { nom = "racine" .. string(1), enfants = {} }
-  local enfant = ajouter(racine, "a")
-  print(chemin(enfant))
-  return enfant -- racine meurt ici.
+function orphan(): Node
+  local root: Node = { name = "root" .. string(1), children = {} }
+  local child = add(root, "a")
+  print(path(child))
+  return child -- root dies here.
 end
 
-function rate(p: Personne)
-  p.ami = { nom = "aussitôt" .. string(2) }
-  error("raté")
+function fail(p: Person)
+  p.friend = { name = "instantly" .. string(2) }
+  error("failed")
 end
 
 function main()
-  local racine: Noeud = { nom = "r" .. string(0), enfants = {} }
-  local a = ajouter(racine, "a")
-  local b = ajouter(a, "b")
-  print(chemin(b))
-  local seul = orphelin()
-  print(seul.parent == nil)
-  print(chemin(seul))
+  local root: Node = { name = "r" .. string(0), children = {} }
+  local a = add(root, "a")
+  local b = add(a, "b")
+  print(path(b))
+  local alone = orphan()
+  print(alone.parent == nil)
+  print(path(alone))
 
-  -- Deux types qui se désignent, un objet qui se désigne lui-même.
-  local ville: Ville = { nom = "V", habitants = {} }
+  -- Two types that refer to each other, an object that refers to itself.
+  local city: City = { name = "V", inhabitants = {} }
   for i = 1, 3 do
-    local p: Personne = { nom = "P" .. string(i), ville = ville }
-    ville.habitants[#ville.habitants + 1] = p
-    p.ami = p
-    ville.maire = p
+    local p: Person = { name = "P" .. string(i), city = city }
+    city.inhabitants[#city.inhabitants + 1] = p
+    p.friend = p
+    city.mayor = p
   end
-  local maire = ville.maire
-  if maire ~= nil then
-    print(maire.nom)
-    local ici = maire.ville
-    if ici ~= nil then
-      print(ici.nom .. string(ici == ville))
+  local mayor = city.mayor
+  if mayor ~= nil then
+    print(mayor.name)
+    local here = mayor.city
+    if here ~= nil then
+      print(here.name .. string(here == city))
     end
   end
-  maire = nil
-  ville.habitants[3] = nil
-  print(ville.maire == nil)
+  mayor = nil
+  city.inhabitants[3] = nil
+  print(city.mayor == nil)
 
-  local p = ville.habitants[1]
-  p.ami = ville.habitants[2]
-  local ami = p.ami
-  if ami ~= nil then
-    print(ami == ville.habitants[2])
+  local p = city.inhabitants[1]
+  p.friend = city.inhabitants[2]
+  local friend = p.friend
+  if friend ~= nil then
+    print(friend == city.inhabitants[2])
   end
-  p.ami = nil
-  print(p.ami == nil)
-  local ok, m = pcall(rate, p)
+  p.friend = nil
+  print(p.friend == nil)
+  local ok, m = pcall(fail, p)
   if not ok then print(m) end
-  print(p.ami == nil)
+  print(p.friend == nil)
 
-  -- Une longue chaîne dans les deux sens est libérée sans épuiser la pile.
-  local debut: Noeud = { nom = "0", enfants = {} }
-  local fin = debut
+  -- A long chain in both directions is released without exhausting the stack.
+  local start: Node = { name = "0", children = {} }
+  local finish = start
   for i = 1, 200000 do
-    fin = ajouter(fin, "x")
+    finish = add(finish, "x")
   end
-  print(fin.parent ~= nil)
+  print(finish.parent ~= nil)
 end

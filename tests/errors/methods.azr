@@ -1,36 +1,36 @@
 type P = { x: int }
 
-function P.sans(): int
+function P.without(): int
   return 1
 end
 
-function P.autre(this: P)
+function P.other(this: P)
 end
 
-function P.faux(self: int)
+function P.wrong(self: int)
 end
 
 function P.x(self: P)
 end
 
-function P.un(self: P, n: int, q: P?)
+function P.one(self: P, n: int, q: P?)
 end
 
-function P.un(self: P)
+function P.one(self: P)
 end
 
-function Inconnu.a(self: Inconnu)
+function Unknown.a(self: Unknown)
 end
 
 function main()
   local p: P = { x = 1 }
-  p:un()
-  p:un("a", { x = 1.5 })
-  p:nu(1)
-  un(p)
+  p:one()
+  p:one("a", { x = 1.5 })
+  p:noe(1)
+  one(p)
   local q: P? = nil
-  q:un(1, nil)
-  q:rien()
-  print(p:un(1, nil))
-  print((3):un())
+  q:one(1, nil)
+  q:nothing()
+  print(p:one(1, nil))
+  print((3):one())
 end

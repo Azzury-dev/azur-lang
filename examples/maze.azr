@@ -1,0 +1,50 @@
+-- The shortest path in a grid: arrays of arrays and a queue.
+type Cell = { line: int, column: int, distance: int }
+
+function read_plan(): {{int}}
+  -- 1 is a wall.
+  return {
+    { 0, 0, 1, 0, 0, 0 },
+    { 1, 0, 1, 0, 1, 0 },
+    { 0, 0, 0, 0, 1, 0 },
+    { 0, 1, 1, 1, 1, 0 },
+    { 0, 0, 0, 0, 0, 0 },
+  }
+end
+
+function {{int}}.is_free(self: {{int}}, line: int, column: int): bool
+  return line >= 1 and line <= #self and column >= 1 and column <= #self[1]
+    and self[line][column] == 0
+end
+
+function shortest(plan: {{int}}, goal: Cell): int?
+  local queue: {Cell} = { { line = 1, column = 1, distance = 0 } }
+  local head = 1
+  plan[1][1] = 2 -- 2 is a slot already seen.
+  while head <= #queue do
+    local here = queue[head]
+    head = head + 1
+    if here.line == goal.line and here.column == goal.column then
+      return here.distance
+    end
+    local step = { { 0, 1 }, { 1, 0 }, { 0, -1 }, { -1, 0 } }
+    for i = 1, #step do
+      local line = here.line + step[i][1]
+      local column = here.column + step[i][2]
+      if plan:is_free(line, column) then
+        plan[line][column] = 2
+        queue[#queue + 1] = { line = line, column = column, distance = here.distance + 1 }
+      end
+    end
+  end
+  return nil
+end
+
+function main()
+  local distance = shortest(read_plan(), { line = 1, column = 6, distance = 0 })
+  if distance == nil then
+    print("no path")
+  else
+    print("path of " .. string(distance) .. " steps")
+  end
+end

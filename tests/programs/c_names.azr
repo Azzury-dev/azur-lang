@@ -1,4 +1,4 @@
--- Des noms de la libc, du runtime et de LLVM ne gênent pas l'exécutable.
+-- Names from libc, the runtime and LLVM do not disturb the executable.
 function malloc(n: int): int
   return n + 1
 end

@@ -1,3 +1,3 @@
 Bob
-tests/programs/any_error.azr:4:14: erreur E0214 : mauvais type dans un any : table attendu, nil reçu
+tests/programs/any_error.azr:4:14: error E0214: wrong type in an any: expected table, got nil
 [code 1]

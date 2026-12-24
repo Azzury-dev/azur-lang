@@ -1,30 +1,30 @@
-import "modules/noms" as noms
---   Un commentaire en haut.
+import "modules/names" as names
+--   A comment at the top.
 extern "m" function sqrt(x: float): float
 type Point = { x: int, y: int,
-  weak suite: Point?, -- la suite
-  grille: {{int}}, noms: {[string]: {int}} }
+  weak next: Point?, -- the rest
+  grid: {{int}}, names: {[string]: {int}} }
 
 local total = -1
-local texte = "a"
-function Point.somme(facteur: int): int
-  requires facteur > 0 -- toujours
+local text = "a"
+function Point.sum(factor: int): int
+  requires factor > 0 -- always
   ensures result >= 0
-  return self.x * facteur + self.y * -2 - -3
+  return self.x * factor + self.y * -2 - -3
 end
 function f(a: int, b: any): {int}
-  -- premier
+  -- first
   if a == 1 and
       not (b == nil)
-      or a > 2 then return { 1, 2, 3 } -- court
-    -- avant else
+      or a > 2 then return { 1, 2, 3 } -- short
+    -- before else
   elseif a ~= 2 then
     return {}
   else
     for i, v in ipairs({ a, -a }) do while true do
       break
     end end
-    -- fin de bloc
+    -- end of block
   end
   local s = "a -- b" .. "c"
     .. string(#s)
@@ -32,13 +32,13 @@ function f(a: int, b: any): {int}
 
   local t: any = {
     1,
-    -2, --deux
-    nom = "x", ["k"] = { a = 1,
+    -2, --two
+    name = "x", ["k"] = { a = 1,
       b = 2 },
   }
   local ok, r = pcall(g, a,
     b)
-  t.nom = t[1]
+  t.name = t[1]
   print(type(t))
   local n = a // 2 % 3
     -
@@ -48,7 +48,7 @@ function f(a: int, b: any): {int}
   return { n,
     a
   }
-end -- fin de f
+end -- end of f
 
 function g()
   if a
@@ -60,4 +60,4 @@ function g()
     b()
   end
 end
--- dernier commentaire
+-- last comment

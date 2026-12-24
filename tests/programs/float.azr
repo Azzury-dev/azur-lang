@@ -15,7 +15,7 @@ function main()
   print(1.7976931348623157e308)
   print(5e-324)
 
-  -- / donne toujours un float.
+  -- / always gives a float.
   print(7 / 2)
   print(6 / 2)
   print(-7 / 2)
@@ -23,7 +23,7 @@ function main()
   print(average(1.0, 2.0))
   print(1.0 - 2.5 * 2.0)
 
-  -- Division par zéro : pas d'erreur, comme en Lua.
+  -- Division by zero: no error, as in Lua.
   print(1 / 0)
   print(-1.0 / 0.0)
   local nan = 0.0 / 0.0

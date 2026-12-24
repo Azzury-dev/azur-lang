@@ -1,1 +1,1 @@
-tests/errors/expression_end_of_file.azr:2:16: erreur E0013 : expression attendue avant la fin du fichier
+tests/errors/expression_end_of_file.azr:2:16: error E0013: expected an expression before the end of the file

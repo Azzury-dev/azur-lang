@@ -1,6 +1,6 @@
-// Rôle : créer, comparer et libérer les types.
-// Reçoit : les jetons choisis par le parser.
-// Produit : des types décrits dans types.h.
+// Role: create, compare and free types.
+// Receives: the tokens chosen by the parser.
+// Produces: types described in types.h.
 
 #include "types.h"
 
@@ -17,14 +17,14 @@ const Type type_float = {.kind = TYPE_FLOAT, .name = "float"};
 const Type type_bool = {.kind = TYPE_BOOL, .name = "bool"};
 const Type type_string = {.kind = TYPE_STRING, .name = "string"};
 const Type type_nil = {.kind = TYPE_NIL, .name = "nil"};
-// element n'est jamais modifié : la conversion est sans danger.
+// element is never modified: the conversion is safe.
 const Type type_optional_string = {
     .kind = TYPE_OPTIONAL, .name = "string?", .element = (Type *)&type_string};
 const Type type_any = {.kind = TYPE_ANY, .name = "any"};
 const Type type_any_table = {.kind = TYPE_DICTIONARY, .name = "any",
                              .key = (Type *)&type_any, .element = (Type *)&type_any};
 
-// name doit être alloué : la liste le libérera.
+// name must be allocated: the list will free it.
 static Type *new_type(TypeList *list, TypeKind kind, char *name, Token token) {
     Type *type = allocate(sizeof(Type));
     type->kind = kind;
@@ -51,7 +51,7 @@ Type *types_new_imported(TypeList *list, Token module, Token name) {
     return type;
 }
 
-// before et after entourent le nom de element, pour former celui du nouveau type.
+// before and after surround the name of element, to form the name of the new type.
 static Type *new_derived(TypeList *list, TypeKind kind, Type *element, Token token,
                          const char *before, const char *after) {
     size_t size = strlen(before) + strlen(element->name) + strlen(after) + 1;
@@ -99,6 +99,6 @@ bool same_type(const Type *left, const Type *right) {
     if (left->element != NULL) {
         return same_type(left->element, right->element);
     }
-    // NULL des deux côtés si ce n'est pas une struct.
+    // NULL on both sides if it is not a struct.
     return left->structure == right->structure;
 }
