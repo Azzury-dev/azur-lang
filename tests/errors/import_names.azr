@@ -1,9 +1,7 @@
 import "modules/base" as b
 import "modules/crie1" as b
-
-function b()
-end
+import "modules/crie1" as string
+import "modules/base" as print
 
 function main()
-  local b = 1
 end

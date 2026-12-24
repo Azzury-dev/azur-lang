@@ -1,0 +1,6 @@
+import "modules/base" as b
+
+type b = { x: int }
+
+function main()
+end

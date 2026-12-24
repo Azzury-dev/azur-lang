@@ -1,0 +1,1 @@
+tests/errors/import_name_function.azr:3:10: erreur E0159 : ce nom est déjà celui d'un module importé : 'b'

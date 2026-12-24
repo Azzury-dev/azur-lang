@@ -174,11 +174,7 @@ static void update_height(Parser *parser, Expression *expression) {
 
 // --- Modules importés ---
 
-// Le jeton courant est un point : name est-il un module importé, comme dans joueur.creer ?
-static bool is_module_access(const Parser *parser, Token name) {
-    if (!check(parser, TOKEN_DOT)) {
-        return false;
-    }
+static bool is_module(const Parser *parser, Token name) {
     for (const Import *import = parser->module->imports; import != NULL;
          import = import->next) {
         if (import->name.length == name.length &&
@@ -187,6 +183,23 @@ static bool is_module_access(const Parser *parser, Token name) {
         }
     }
     return false;
+}
+
+// Le jeton courant est-il le point de joueur.creer, où name est un module importé ?
+static bool is_module_access(const Parser *parser, Token name) {
+    return check(parser, TOKEN_DOT) && is_module(parser, name);
+}
+
+// Nom d'une variable, d'une fonction ou d'un type que l'auteur déclare. Si c'était aussi
+// celui d'un module, joueur.x serait ambigu.
+static Token expect_new_name(Parser *parser) {
+    Token name = expect_name(parser);
+    if (is_module(parser, name)) {
+        SourcePosition position = {parser->diagnostics, name.line, name.column};
+        diagnostic_report_source(position, DIAG_NAME_OF_MODULE, token_text(name));
+        stop_parsing(parser);
+    }
+    return name;
 }
 
 // --- Types ---
@@ -538,7 +551,7 @@ static Statement *parse_local_pcall(Parser *parser, Token first) {
     Token names[3] = {first};
     int count = 1;
     while (count < 3 && match(parser, TOKEN_COMMA)) {
-        names[count] = expect_name(parser);
+        names[count] = expect_new_name(parser);
         count++;
     }
     expect(parser, TOKEN_ASSIGN);
@@ -556,7 +569,7 @@ static Statement *parse_local_pcall(Parser *parser, Token first) {
 //       | "local" NOM noms
 static Statement *parse_local(Parser *parser) {
     expect(parser, TOKEN_LOCAL);
-    Token name = expect_name(parser);
+    Token name = expect_new_name(parser);
     if (check(parser, TOKEN_COMMA) ||
         (check(parser, TOKEN_ASSIGN) && next_kind(parser) == TOKEN_PCALL)) {
         return parse_local_pcall(parser, name);
@@ -611,7 +624,7 @@ static Statement *parse_while(Parser *parser) {
 static Statement *parse_for(Parser *parser) {
     Token opener = parser->current;
     advance(parser);
-    Token name = expect_name(parser);
+    Token name = expect_new_name(parser);
     Statement *statement = ast_new_statement(STATEMENT_FOR, name);
 
     if (!match(parser, TOKEN_ASSIGN)) {
@@ -745,7 +758,7 @@ static Statement *parse_block(Parser *parser) {
 // déclaration de type = "type" NOM "=" "{" NOM ":" type {"," NOM ":" type} [","] "}"
 static Structure *parse_structure(Parser *parser) {
     expect(parser, TOKEN_TYPE);
-    Structure *structure = ast_new_structure(expect_name(parser));
+    Structure *structure = ast_new_structure(expect_new_name(parser));
     Field **slot = &structure->fields; // Même principe que dans parse_block.
     unsigned index = 0;
 
@@ -772,7 +785,7 @@ static Parameter *parse_parameters(Parser *parser) {
         return NULL;
     }
     do {
-        Token name = expect_name(parser);
+        Token name = expect_new_name(parser);
         if (!match(parser, TOKEN_COLON)) {
             report_syntax_error(parser, DIAG_PARAMETER_WITHOUT_TYPE);
         }
@@ -800,7 +813,7 @@ static Function *parse_extern(Parser *parser) {
         report_syntax_error(parser, DIAG_EXPECTED_LIBRARY);
     }
     expect(parser, TOKEN_FUNCTION);
-    Function *function = ast_new_function(expect_name(parser));
+    Function *function = ast_new_function(expect_new_name(parser));
     function->library = library;
     parse_signature(parser, function);
     return function;
@@ -833,7 +846,7 @@ static Function *parse_function(Parser *parser) {
         receiver = parse_type(parser);
         expect(parser, TOKEN_DOT);
     }
-    Function *function = ast_new_function(expect_name(parser));
+    Function *function = ast_new_function(expect_new_name(parser));
     function->receiver = receiver;
     parse_signature(parser, function);
     function->contracts = parse_contracts(parser);

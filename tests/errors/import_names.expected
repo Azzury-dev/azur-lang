@@ -1,4 +1,3 @@
 tests/errors/import_names.azr:2:27: erreur E0158 : un autre module a déjà ce nom : 'b'
-tests/errors/import_names.azr:4:10: erreur E0159 : ce nom est déjà celui d'un module importé : 'b'
-tests/errors/import_names.azr:8:9: erreur E0120 : ce nom est déjà celui d'une fonction : 'b'
-tests/errors/import_names.azr:8:9: erreur E0159 : ce nom est déjà celui d'un module importé : 'b'
+tests/errors/import_names.azr:3:27: erreur E0125 : type fourni par Azur, impossible à redéfinir : 'string'
+tests/errors/import_names.azr:4:26: erreur E0106 : fonction fournie par Azur, impossible à redéfinir : 'print'

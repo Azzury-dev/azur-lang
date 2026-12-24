@@ -41,6 +41,7 @@ typedef struct Held Held;
 struct Held {
     LLVMValueRef object;
     Held *previous;
+    LLVMBasicBlockRef failure; // Voir failure_block.
 };
 
 typedef struct {
@@ -61,9 +62,7 @@ typedef struct {
     Variable *variables;        // Variables visibles, la plus récente en premier.
     Variable *loop_variables;   // Celles qui restent visibles après un break.
     Held *held;                 // Objets possédés par le calcul en cours.
-    LLVMBasicBlockRef failure;  // Dernier bloc créé par failure_block, et ce qu'il rend.
-    const Variable *failure_variables;
-    LLVMValueRef failure_held;
+    LLVMBasicBlockRef failure;  // Bloc de failure_block qui revient à l'appelante.
     bool has_pcall;             // Le programme contient au moins un pcall.
     LLVMValueRef file_name; // Pour les erreurs à l'exécution.
     // Fonctions de runtime.c.
@@ -256,21 +255,16 @@ static bool reads_variable(const Expression *expression) {
 
 // Libère les objets des variables déclarées depuis outer, qui reste intacte. NULL
 // désigne toutes celles de la fonction. La liste continue avec les locaux de fichier, qui
-// vivent jusqu'à la fin du programme. release_function est release ou cold_release.
-static void release_variables_with(const Codegen *codegen, const Variable *outer,
-                                   LLVMValueRef release_function) {
+// vivent jusqu'à la fin du programme.
+static void release_variables(const Codegen *codegen, const Variable *outer) {
     for (const Variable *variable = codegen->variables;
          variable != outer && !variable->is_global; variable = variable->previous) {
         if (is_counted(variable->type) && !variable->is_lent) {
             LLVMValueRef object = LLVMBuildLoad2(codegen->builder, codegen->object_type,
                                                  variable->storage, "object");
-            call_function(codegen, release_function, &object, 1);
+            release(codegen, object);
         }
     }
-}
-
-static void release_variables(const Codegen *codegen, const Variable *outer) {
-    release_variables_with(codegen, outer, codegen->release);
 }
 
 // À appeler pour tout objet possédé pendant que du code qui peut échouer s'exécute : une
@@ -400,42 +394,69 @@ static void call_with_position(Codegen *codegen, LLVMValueRef function, Token to
     call_function(codegen, function, arguments, 3 + count);
 }
 
-// Rend tout ce que la fonction possède, puis revient à l'appelante, qui fera de même
-// jusqu'au pcall.
-static void generate_failure(Codegen *codegen) {
-    for (Held *held = codegen->held; held != NULL; held = held->previous) {
-        call_function(codegen, codegen->cold_release, &held->object, 1);
-    }
-    release_variables_with(codegen, NULL, codegen->cold_release);
+// Quitte la fonction. L'appelante fera de même, jusqu'au pcall.
+static void return_after_failure(Codegen *codegen) {
     LLVMTypeRef result = LLVMGetReturnType(LLVMGlobalGetValueType(codegen->function));
-    if (result == codegen->nothing_type) {
+    if (!codegen->has_pcall) {
+        LLVMBuildUnreachable(codegen->builder); // L'erreur a déjà arrêté le programme.
+    } else if (result == codegen->nothing_type) {
         LLVMBuildRetVoid(codegen->builder);
     } else {
         LLVMBuildRet(codegen->builder, LLVMConstNull(result)); // Personne ne le lira.
     }
 }
 
-// Bloc où aller quand une erreur se produit ici. Le même sert tant que la fonction possède
-// les mêmes objets.
-static LLVMBasicBlockRef failure_block(Codegen *codegen) {
-    LLVMValueRef last_held = codegen->held != NULL ? codegen->held->object : NULL;
-    if (codegen->failure != NULL && codegen->failure_variables == codegen->variables &&
-        codegen->failure_held == last_held) {
-        return codegen->failure;
+// La plus récente variable qui possède un objet, à partir de variable. NULL s'il n'y en a
+// plus dans la fonction.
+static Variable *last_owner(Variable *variable) {
+    while (variable != NULL && !variable->is_global &&
+           (!is_counted(variable->type) || variable->is_lent)) {
+        variable = variable->previous;
     }
-    LLVMBasicBlockRef current = current_block(codegen);
-    codegen->failure = new_block(codegen, "failure");
-    codegen->failure_variables = codegen->variables;
-    codegen->failure_held = last_held;
+    return variable == NULL || variable->is_global ? NULL : variable;
+}
 
-    continue_in(codegen, codegen->failure);
-    if (codegen->has_pcall) {
-        generate_failure(codegen);
+// Bloc où aller quand une erreur se produit alors que la fonction possède les objets de held
+// et ceux de variables. Chaque bloc rend un seul objet, puis saute à celui qui rend les
+// suivants : un bloc sert ainsi à toutes les erreurs qui passent par lui. Sans pcall, rien
+// n'est à rendre.
+static LLVMBasicBlockRef failure_block_of(Codegen *codegen, Held *held, Variable *variables) {
+    Variable *variable = held == NULL ? last_owner(variables) : NULL;
+    if (!codegen->has_pcall) {
+        held = NULL;
+        variable = NULL;
+    }
+    LLVMBasicBlockRef block = held != NULL       ? held->failure
+                              : variable != NULL ? variable->failure
+                                                 : codegen->failure;
+    if (block != NULL) {
+        return block;
+    }
+
+    LLVMBasicBlockRef current = current_block(codegen);
+    block = new_block(codegen, "failure");
+    continue_in(codegen, block);
+    if (held != NULL) {
+        held->failure = block;
+        call_function(codegen, codegen->cold_release, &held->object, 1);
+        LLVMBuildBr(codegen->builder, failure_block_of(codegen, held->previous, variables));
+    } else if (variable != NULL) {
+        variable->failure = block;
+        LLVMValueRef object = LLVMBuildLoad2(codegen->builder, codegen->object_type,
+                                             variable->storage, "object");
+        call_function(codegen, codegen->cold_release, &object, 1);
+        LLVMBuildBr(codegen->builder, failure_block_of(codegen, NULL, variable->previous));
     } else {
-        LLVMBuildUnreachable(codegen->builder); // L'erreur a déjà arrêté le programme.
+        codegen->failure = block;
+        return_after_failure(codegen);
     }
     continue_in(codegen, current);
-    return codegen->failure;
+    return block;
+}
+
+// Bloc où aller quand une erreur se produit ici.
+static LLVMBasicBlockRef failure_block(Codegen *codegen) {
+    return failure_block_of(codegen, codegen->held, codegen->variables);
 }
 
 // À appeler après toute fonction qui peut échouer : si c'est le cas, on revient à
@@ -574,7 +595,7 @@ static LLVMValueRef int_to_float(Codegen *codegen, LLVMValueRef value) {
     return LLVMBuildSIToFP(codegen->builder, value, codegen->float_type, "float");
 }
 
-// Coupe vers zéro. Une valeur trop grande ou NaN arrête le programme : le résultat
+// Coupe vers zéro. Une valeur trop grande ou NaN est une erreur : le résultat
 // du processeur serait n'importe quoi.
 static LLVMValueRef float_to_int(Codegen *codegen, LLVMValueRef value, Token token) {
     LLVMBuilderRef builder = codegen->builder;
@@ -1570,7 +1591,7 @@ static void generate_assign_field(Codegen *codegen, const Expression *place,
     release_operand(codegen, owner);
 }
 
-// t[i] = valeur. Si la case n'existe pas, runtime.c l'ajoute ou arrête le programme.
+// t[i] = valeur. Si la case n'existe pas, runtime.c l'ajoute ou signale une erreur.
 static void set_element(Codegen *codegen, const Expression *place, LLVMValueRef array,
                         LLVMValueRef index, LLVMValueRef value) {
     const Type *array_type = place->left->type;

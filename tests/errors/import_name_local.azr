@@ -1,0 +1,6 @@
+import "modules/base" as b
+
+function main()
+  local b = b.creer(1)
+  print(b.nom)
+end

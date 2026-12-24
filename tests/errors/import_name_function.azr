@@ -1,0 +1,7 @@
+import "modules/base" as b
+
+function b()
+end
+
+function main()
+end

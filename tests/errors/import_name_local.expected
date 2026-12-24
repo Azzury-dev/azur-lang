@@ -1,0 +1,1 @@
+tests/errors/import_name_local.azr:4:9: erreur E0159 : ce nom est déjà celui d'un module importé : 'b'

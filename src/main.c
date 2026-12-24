@@ -301,7 +301,8 @@ static bool compile(const Command *command, Diagnostics *diagnostics, char **arg
     Program program = {0};
     char *prelude = path_beside_compiler("prelude.azr");
     bool success = modules_load(diagnostics, &program, prelude, arguments[0]) &&
-                   (!command->needs_check || checker_check(diagnostics, &program)) &&
+                   (!command->needs_check || checker_check(diagnostics, &program,
+                                                          command->execute != check)) &&
                    command->execute(arguments, &program);
     ast_free_program(&program);
     free(prelude);

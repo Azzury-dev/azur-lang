@@ -1,6 +1,6 @@
 # Architecture du compilateur
 
-État : v0.2.1 complète.
+État : v0.3 complète.
 
 ## Outils utilisés
 
@@ -85,7 +85,7 @@ opération est entre parenthèses : `1 + 2 * 3` s'affiche `(1 + (2 * 3))`. Un
 - Deux passages : les signatures de toutes les fonctions, puis leurs corps. Une
   fonction peut donc être appelée avant sa définition. Les erreurs de signature
   sortent en premier.
-- `print`, `int`, `float` et `string` sont dans `builtin_names`, et leurs règles dans
+- `print`, `int`, `float`, `string` et `error` sont dans `builtin_names`, et leurs règles dans
   `check_builtin_call`. Le générateur les traduit dans `generate_builtin_call`.
 - Ce qui est fautif reçoit `TYPE_UNKNOWN`, que toutes les règles acceptent en
   silence. C'est ce qui évite les erreurs en cascade : une nouvelle règle doit
@@ -104,8 +104,8 @@ sur un petit programme en lisant `codegen.c`.
   va la suite du code. Après un `return`, un bloc est fini : `block_is_finished`.
 - Un `for` compte ses tours à l'avance (`generate_for_bounds`). Tester `i <= fin`
   à chaque tour ferait déborder `i` quand la fin est le plus grand `int`.
-- `stop_if` ajoute un contrôle : si la condition est vraie, le programme appelle
-  une fonction de `runtime.c` qui affiche l'erreur et s'arrête.
+- `fail_if` ajoute un contrôle : si la condition est vraie, le programme appelle
+  une fonction de `runtime.c` qui signale l'erreur, puis quitte la fonction.
 - `generate_binary` choisit entre `generate_float_operation` et
   `generate_int_operation` selon le type du côté gauche.
 - Une fonction Azur `f` s'appelle `azur_fn_f` dans l'exécutable, et celles du
@@ -171,8 +171,9 @@ Une erreur appelle une fonction `azur_rt_...` de `runtime.c`, qui finit dans `ra
 Sans `pcall` en cours, le programme s'arrête là. Sinon :
 
 1. `raise_error` garde le message, met `azur_rt_has_failed` à vrai et revient.
-2. Le code produit saute au bloc donné par `failure_block`. Celui-ci rend les variables de
-   la fonction et les objets du calcul en cours, puis fait un `return` sans vraie valeur.
+2. Le code produit saute au bloc donné par `failure_block`. Ce bloc rend un objet, puis saute
+   à celui qui rend le précédent, et ainsi de suite : objets du calcul en cours, puis
+   variables. Le dernier fait un `return` sans vraie valeur.
 3. L'appelante lit `azur_rt_has_failed` juste après l'appel (`leave_if_failed`) et fait de
    même, jusqu'à la fonction qui contient le `pcall`.
 4. `azur_rt_end_pcall` remet la variable à faux et donne le message.
@@ -274,7 +275,7 @@ la fonction `diagnostic_report_...` dont la forme convient.
    signale alors le `switch` à compléter dans `ast.c` pour l'affichage.
 6. `tests/trees/statements.azr` et `.expected` : ajoute un exemple.
 7. `checker.c` : ajoute un `case` dans `check_statement` et sa fonction
-   `check_...`. Vérifie aussi si `always_returns` est concernée.
+   `check_...`. Vérifie aussi si `always_leaves` est concernée.
 8. `tests/valid/` et `tests/errors/` : ajoute un exemple correct et un fautif.
 9. `codegen.c` : ajoute un `case` dans `generate_statement` et sa fonction
    `generate_...`, sur le modèle de `generate_while`.
@@ -325,7 +326,7 @@ Le seul vrai travail est dans `floor_remainder` (`codegen.c`). Avant d'écrire u
 telle fonction, cherche les cas où l'instruction du processeur ne suit pas la
 règle d'Azur. Pour `%`, il y en avait trois, expliqués dans son code :
 
-1. Diviser par zéro : `stop_if_zero`, commun avec `//`.
+1. Diviser par zéro : `fail_if_zero`, commun avec `//`.
 2. Le plus petit `int` `% -1` : planterait, alors que le résultat est 0.
 3. Le signe du reste : -1 pour `-7 % 2`, au lieu de 1.
 

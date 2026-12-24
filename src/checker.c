@@ -291,14 +291,6 @@ static void declare_variable(Checker *checker, Variable *variable, Token name,
     checker->variables = variable;
 }
 
-// joueur.x serait ambigu si joueur était aussi une variable ou une fonction.
-static void check_module_name(Checker *checker, Token name) {
-    if (find_import(checker, name) != NULL) {
-        diagnostic_report_source(error_at(checker, name), DIAG_NAME_OF_MODULE,
-                                 token_text(name));
-    }
-}
-
 // À appeler pour chaque local et chaque paramètre : un nom désigne soit une
 // variable, soit une fonction, jamais les deux.
 static void check_variable_name(Checker *checker, Token name) {
@@ -306,7 +298,6 @@ static void check_variable_name(Checker *checker, Token name) {
         diagnostic_report_source(error_at(checker, name), DIAG_NAME_OF_FUNCTION,
                                  token_text(name));
     }
-    check_module_name(checker, name);
 }
 
 static void enter_block(Checker *checker) {
@@ -1580,7 +1571,6 @@ static void check_structure(Checker *checker, const Structure *structure) {
 }
 
 static void check_function_name(Checker *checker, const Function *function) {
-    check_module_name(checker, function->name);
     const Function *first = find_function(checker, function->name);
 
     if (find_builtin(function->name) != BUILTIN_NONE || first->module != function->module) {
@@ -1748,13 +1738,31 @@ static void check_signature(Checker *checker, Function *function) {
     }
 }
 
-static void check_main(Checker *checker) {
+static bool exports_something(const Module *module) {
+    for (const Function *function = module->functions; function != NULL;
+         function = function->next) {
+        if (function->is_exported) {
+            return true;
+        }
+    }
+    for (const Structure *structure = module->structures; structure != NULL;
+         structure = structure->next) {
+        if (structure->is_exported) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void check_main(Checker *checker, bool must_run) {
     const Token main_name = {.start = "main", .length = 4, .line = 1, .column = 1};
     const Function *function = find_function(checker, main_name);
 
     if (function == NULL) {
-        diagnostic_report_source(error_at(checker, main_name), DIAG_MISSING_MAIN,
-                                 token_text(main_name));
+        if (must_run || !exports_something(checker->module)) {
+            diagnostic_report_source(error_at(checker, main_name), DIAG_MISSING_MAIN,
+                                     token_text(main_name));
+        }
     } else if (function->parameters != NULL || function->return_type != NULL) {
         diagnostic_report_source(error_at(checker, function->name),
                                  DIAG_WRONG_MAIN, token_text(function->name));
@@ -1840,6 +1848,13 @@ static void check_imports(Checker *checker) {
             diagnostic_report_source(error_at(checker, import->name), DIAG_DUPLICATE_IMPORT,
                                      token_text(import->name));
         }
+        if (find_basic_type(import->name) != TYPE_UNKNOWN) {
+            diagnostic_report_source(error_at(checker, import->name), DIAG_REDEFINED_TYPE,
+                                     token_text(import->name));
+        } else if (find_builtin(import->name) != BUILTIN_NONE) {
+            diagnostic_report_source(error_at(checker, import->name),
+                                     DIAG_REDEFINED_BUILTIN, token_text(import->name));
+        }
         for (const Function *method = import->module->functions; method != NULL;
              method = method->next) {
             if (method->receiver != NULL && method->is_exported &&
@@ -1871,6 +1886,10 @@ static void check_bodies(Checker *checker, const Module *module) {
         if (global->kind == STATEMENT_PCALL) {
             diagnostic_report_source(error_at(checker, global->token), DIAG_PCALL_OUTSIDE,
                                      token_text(global->token));
+            // Connues mais fautives : leurs utilisations ne donneront pas d'autre erreur.
+            declare_pcall_variable(checker, &global->variable, &type_unknown);
+            declare_pcall_variable(checker, &global->pcall_result, &type_unknown);
+            declare_pcall_variable(checker, &global->pcall_message, &type_unknown);
         } else {
             check_local(checker, global);
         }
@@ -1882,7 +1901,7 @@ static void check_bodies(Checker *checker, const Module *module) {
     }
 }
 
-bool checker_check(Diagnostics *diagnostics, Program *program) {
+bool checker_check(Diagnostics *diagnostics, Program *program, bool must_run) {
     Checker checker = {.diagnostics = diagnostics, .modules = program->modules,
                        .types = &program->types};
 
@@ -1891,7 +1910,7 @@ bool checker_check(Diagnostics *diagnostics, Program *program) {
         diagnostics->file = module->file;
         check_declarations(&checker, module);
     }
-    check_main(&checker); // Le fichier principal est le dernier.
+    check_main(&checker, must_run); // Le fichier principal est le dernier.
     for (const Module *module = program->modules; module != NULL; module = module->next) {
         checker.module = module;
         diagnostics->file = module->file;

@@ -1,0 +1,1 @@
+tests/errors/module_unknown.azr:4:17: erreur E0021 : une méthode s'appelle avec ':', et ce nom n'est pas celui d'un module importé : ':' attendu avant '('

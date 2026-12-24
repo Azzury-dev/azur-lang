@@ -87,3 +87,4 @@ ou dit le contraire.
 | Chemin d'un import | À partir du fichier qui l'écrit, sans `.azr` | Le programme marche depuis n'importe quel dossier. |
 | `export` | Pas sur un `local` | Un module garde la maîtrise de ses variables. On peut l'ajouter plus tard sans rien casser. |
 | Méthode exportée | Suit son type partout | Sinon `joueur.arme:frapper()` obligerait à importer `arme` sans le citer. |
+| Type privé dans une fonction exportée | Permis | Sert à cacher des détails. Le refuser obligerait à tout exporter. |

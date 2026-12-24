@@ -49,6 +49,7 @@ struct Variable {
     bool is_lent;       // [codegen] Paramètre dont l'appelant garde l'objet.
     void *storage;      // [codegen] Sa case en mémoire. void * et non un type de
                         // LLVM, qui doit rester dans codegen.c.
+    void *failure;      // [codegen] Voir failure_block.
 };
 
 // Profondeur maximale acceptée par le parser. Toutes les étapes parcourent

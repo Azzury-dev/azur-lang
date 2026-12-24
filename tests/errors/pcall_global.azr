@@ -1,0 +1,10 @@
+function f(): int
+  return 1
+end
+
+local ok, n = pcall(f)
+
+function main()
+  print(ok)
+  print(n)
+end

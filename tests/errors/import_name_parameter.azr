@@ -1,0 +1,8 @@
+import "modules/base" as b
+
+function f(b: b.Point)
+  b.x = 1
+end
+
+function main()
+end
