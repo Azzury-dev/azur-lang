@@ -171,13 +171,19 @@ static void update_height(Parser *parser, Expression *expression) {
 
 // --- Types ---
 
-// type = NOM
+// type = NOM {"?"}
+// Un seul ? est permis, mais c'est le vérificateur qui le dit : son message est plus
+// clair.
 static Type *parse_type(Parser *parser) {
     Token token = parser->current;
     if (!match(parser, TOKEN_IDENTIFIER)) {
         report_syntax_error(parser, DIAG_EXPECTED_TYPE);
     }
-    return types_new_named(parser->types, token);
+    Type *type = types_new_named(parser->types, token);
+    while (match(parser, TOKEN_QUESTION)) {
+        type = types_new_optional(parser->types, type, token);
+    }
+    return type;
 }
 
 // --- Expressions ---
@@ -300,7 +306,7 @@ static Expression *parse_name(Parser *parser) {
     return parse_accesses(parser, start);
 }
 
-// primaire = ENTIER | FLOAT | TEXTE | "true" | "false" | table | nom
+// primaire = ENTIER | FLOAT | TEXTE | "true" | "false" | "nil" | table | nom
 //          | "(" expression ")" avec ses accès
 // Renvoie NULL en cas d'erreur.
 static Expression *parse_primary(Parser *parser) {
@@ -320,6 +326,9 @@ static Expression *parse_primary(Parser *parser) {
     case TOKEN_FALSE:
         advance(parser);
         return ast_new_expression(EXPRESSION_BOOLEAN, token);
+    case TOKEN_NIL:
+        advance(parser);
+        return ast_new_expression(EXPRESSION_NIL, token);
     case TOKEN_IDENTIFIER:
         return parse_name(parser);
     case TOKEN_LEFT_BRACE:

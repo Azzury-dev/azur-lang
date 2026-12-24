@@ -11,6 +11,7 @@ et le modifier seul. En cas de doute, choisis la solution la plus simple
 ## Code lisible
 - Un fichier = une étape. Dans src/ :
   - main.c : ligne de commande, enchaîne les étapes, lance le linker.
+  - memory.c : réservation de mémoire du compilateur.
   - lexer.c : texte → jetons.
   - ast.c : nœuds de l'arbre, création, affichage et libération.
   - types.c : création, comparaison et libération des types.

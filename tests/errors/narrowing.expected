@@ -1,0 +1,8 @@
+tests/errors/narrowing.azr:10:11: erreur E0109 : mauvais type pour l'opérateur '+' : int attendu, int? reçu (à tester avant avec ~= nil, dans une variable)
+tests/errors/narrowing.azr:15:9: erreur E0109 : mauvais type pour l'opérateur '+' : int attendu, int? reçu (à tester avant avec ~= nil, dans une variable)
+tests/errors/narrowing.azr:17:11: erreur E0109 : mauvais type pour l'opérateur '+' : int attendu, int? reçu (à tester avant avec ~= nil, dans une variable)
+tests/errors/narrowing.azr:30:9: erreur E0109 : mauvais type pour l'opérateur '+' : int attendu, int? reçu (à tester avant avec ~= nil, dans une variable)
+tests/errors/narrowing.azr:39:11: erreur E0109 : mauvais type pour l'opérateur '+' : int attendu, int? reçu (à tester avant avec ~= nil, dans une variable)
+tests/errors/narrowing.azr:48:9: erreur E0109 : mauvais type pour l'opérateur '+' : int attendu, int? reçu (à tester avant avec ~= nil, dans une variable)
+tests/errors/narrowing.azr:60:13: erreur E0109 : mauvais type pour l'opérateur '+' : int attendu, int? reçu (à tester avant avec ~= nil, dans une variable)
+tests/errors/narrowing.azr:64:11: erreur E0109 : mauvais type pour l'opérateur '+' : int attendu, int? reçu (à tester avant avec ~= nil, dans une variable)

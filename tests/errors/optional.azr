@@ -1,0 +1,33 @@
+type P = { x: int?, q: P? }
+
+function f(): int?
+  return nil
+end
+
+function g(a: int??, b: Inconnu?): int
+  return nil
+end
+
+function main()
+  local a = nil
+  local b: int = nil
+  local c: int? = 1.5
+  local d = f()
+  print(d + 1)
+  print(1 + f())
+  print(d)
+  print(d == 1)
+  print(1 == d)
+  print(d == f())
+  print(1 == nil)
+  print(nil == nil)
+  print(nil)
+  local p: P? = nil
+  print(p.x)
+  if not d == nil then
+  end
+  p = { x = 1 }
+  print(p.x + 1)
+  p.q = nil
+  p.x = "a"
+end

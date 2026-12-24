@@ -12,6 +12,9 @@
 
 #include "checker.h"
 
+#include "memory.h"
+
+#include <stdlib.h>
 #include <string.h>
 
 typedef struct {
@@ -22,6 +25,7 @@ typedef struct {
     Variable *variables;  // Variables visibles, la plus récente en premier.
     int block_depth;
     int loop_depth;       // Nombre de boucles autour de l'instruction.
+    bool loop_has_break;  // Un break a été vu dans la boucle en cours.
 } Checker;
 
 static SourcePosition error_at(const Checker *checker, Token token) {
@@ -183,6 +187,7 @@ static void declare_variable(Checker *checker, Variable *variable, Token name,
     variable->type = type;
     variable->block_depth = checker->block_depth;
     variable->is_assigned = false;
+    variable->is_not_nil = false;
     variable->previous = checker->variables;
     checker->variables = variable;
 }
@@ -246,8 +251,26 @@ static void report_unknown_type(Checker *checker, Token name) {
                               token_text(name), token_text(suggestion.best));
 }
 
+static const Type *resolve_type(Checker *checker, Type *type);
+
+static void resolve_optional(Checker *checker, Type *type) {
+    TypeKind element = resolve_type(checker, type->element)->kind;
+    if (element == TYPE_OPTIONAL) {
+        SourceText name = {type->name, strlen(type->name)};
+        diagnostic_report_source(error_at(checker, type->token), DIAG_DOUBLE_OPTIONAL,
+                                 name);
+    }
+    if (element == TYPE_OPTIONAL || element == TYPE_UNKNOWN) {
+        type->kind = TYPE_UNKNOWN;
+    }
+}
+
 // Remplace un type écrit dans le source par ce qu'il désigne. Renvoie ce type.
 static const Type *resolve_type(Checker *checker, Type *type) {
+    if (type->kind == TYPE_OPTIONAL) {
+        resolve_optional(checker, type);
+        return type;
+    }
     type->kind = find_basic_type(type->token);
     if (type->kind != TYPE_UNKNOWN) {
         return type;
@@ -263,11 +286,17 @@ static const Type *resolve_type(Checker *checker, Type *type) {
 
 // Vérifie le type d'une expression déjà analysée. kind et subject disent à quoi
 // elle sert : opérande de '+', argument de 'f'... Renvoie false si le type est
-// faux, ou inconnu à cause d'une erreur déjà signalée.
-static bool expect_type(Checker *checker, const Expression *value, const Type *expected,
+// faux, ou inconnu à cause d'une erreur déjà signalée. Un T ou nil est accepté à la
+// place d'un T? : on note alors la conversion à faire.
+static bool expect_type(Checker *checker, Expression *value, const Type *expected,
                         DiagnosticKind kind, Token subject) {
     if (value->type->kind == TYPE_UNKNOWN || expected->kind == TYPE_UNKNOWN) {
         return false;
+    }
+    if (expected->kind == TYPE_OPTIONAL &&
+        (value->type->kind == TYPE_NIL || same_type(value->type, expected->element))) {
+        value->converted = expected;
+        return true;
     }
     if (!same_type(value->type, expected)) {
         diagnostic_report_type(error_at(checker, value->token), kind,
@@ -325,7 +354,7 @@ static void check_arguments(Checker *checker, const Expression *call,
         return;
     }
 
-    const Expression *argument = call->arguments;
+    Expression *argument = call->arguments;
     const Parameter *parameter = function->parameters;
     while (argument != NULL) {
         expect_type(checker, argument, parameter->variable.type,
@@ -344,7 +373,7 @@ static bool is_printable(const Type *type) {
 // Les fonctions fournies ont toutes un seul argument.
 static const Type *check_builtin_call(Checker *checker, const Expression *call) {
     bool valid = expect_argument_count(checker, call, 1);
-    const Expression *argument = call->arguments;
+    Expression *argument = call->arguments;
 
     switch (call->builtin) {
     case BUILTIN_INT:
@@ -444,7 +473,7 @@ static const Expression *find_entry(const Expression *table, Token name) {
 static void check_missing_fields(Checker *checker, const Expression *table,
                                  const Structure *structure) {
     for (const Field *field = structure->fields; field != NULL; field = field->next) {
-        if (find_entry(table, field->name) == NULL) {
+        if (field->type->kind != TYPE_OPTIONAL && find_entry(table, field->name) == NULL) {
             diagnostic_report_source(error_at(checker, table->token),
                                      DIAG_MISSING_FIELD, token_text(field->name));
         }
@@ -475,6 +504,9 @@ static void check_struct_table(Checker *checker, const Expression *table,
 // elle va, qui le donne. NULL s'il est inconnu.
 static const Type *check_table(Checker *checker, const Expression *table,
                                const Type *expected) {
+    if (expected != NULL && expected->kind == TYPE_OPTIONAL) {
+        expected = expected->element;
+    }
     if (expected != NULL && expected->kind == TYPE_STRUCT) {
         check_struct_table(checker, table, expected->structure);
         return expected;
@@ -500,8 +532,13 @@ static const Type *check_field(Checker *checker, Expression *access) {
         return &type_unknown;
     }
     if (owner->kind != TYPE_STRUCT) {
+        // Pour un Joueur?, citer Joueur fait comprendre qu'il faut tester nil.
+        bool is_optional_struct =
+            owner->kind == TYPE_OPTIONAL && owner->element->kind == TYPE_STRUCT;
         diagnostic_report_type(error_at(checker, access->token), DIAG_WRONG_FIELD_OWNER,
-                               token_text(access->token), "struct", owner->name);
+                               token_text(access->token),
+                               is_optional_struct ? owner->element->name : "struct",
+                               owner->name);
         return &type_unknown;
     }
     access->field = find_field(owner->structure, access->token);
@@ -510,6 +547,100 @@ static const Type *check_field(Checker *checker, Expression *access) {
         return &type_unknown;
     }
     return access->field->type;
+}
+
+// --- Tests de nil ---
+// Après « if x ~= nil then », x n'est plus un T? mais un T : c'est is_not_nil. Seules
+// les variables sont suivies. Un champ pourrait être modifié ailleurs entre le test et
+// l'utilisation.
+
+// Copie de is_not_nil pour toutes les variables visibles. À rendre à
+// restore_not_nil ou merge_not_nil.
+static bool *save_not_nil(const Checker *checker) {
+    size_t count = 0;
+    for (const Variable *variable = checker->variables; variable != NULL;
+         variable = variable->previous) {
+        count++;
+    }
+    bool *saved = allocate(count * sizeof(bool));
+    size_t index = 0;
+    for (const Variable *variable = checker->variables; variable != NULL;
+         variable = variable->previous) {
+        saved[index++] = variable->is_not_nil;
+    }
+    return saved;
+}
+
+static void restore_not_nil(Checker *checker, bool *saved) {
+    size_t index = 0;
+    for (Variable *variable = checker->variables; variable != NULL;
+         variable = variable->previous) {
+        variable->is_not_nil = saved[index++];
+    }
+    free(saved);
+}
+
+// Deux chemins se rejoignent : on ne garde que ce qui est sûr sur les deux.
+static void merge_not_nil(Checker *checker, bool *other) {
+    size_t index = 0;
+    for (Variable *variable = checker->variables; variable != NULL;
+         variable = variable->previous) {
+        variable->is_not_nil = variable->is_not_nil && other[index];
+        index++;
+    }
+    free(other);
+}
+
+// Retient ce que nous apprend une condition déjà vérifiée, si elle vaut outcome.
+static void learn_from(const Expression *condition, bool outcome) {
+    TokenKind operator = condition->token.kind;
+    if (condition->kind == EXPRESSION_UNARY && operator == TOKEN_NOT) {
+        learn_from(condition->right, !outcome);
+        return;
+    }
+    if (condition->kind != EXPRESSION_BINARY) {
+        return;
+    }
+    // Un and vrai a ses deux côtés vrais, un or faux a ses deux côtés faux.
+    if (operator == (outcome ? TOKEN_AND : TOKEN_OR)) {
+        learn_from(condition->left, outcome);
+        learn_from(condition->right, outcome);
+        return;
+    }
+    if (operator == (outcome ? TOKEN_NOT_EQUAL : TOKEN_EQUAL_EQUAL)) {
+        const Expression *left = condition->left;
+        const Expression *right = condition->right;
+        const Expression *compared = left->kind == EXPRESSION_NIL ? right : left;
+        bool has_nil = left->kind == EXPRESSION_NIL || right->kind == EXPRESSION_NIL;
+        if (has_nil && compared->kind == EXPRESSION_VARIABLE &&
+            compared->type->kind == TYPE_OPTIONAL) {
+            compared->variable->is_not_nil = true;
+        }
+    }
+}
+
+// value vient d'être rangée dans variable.
+static void learn_value(Variable *variable, const Expression *value) {
+    variable->is_not_nil = variable->type->kind == TYPE_OPTIONAL &&
+                           value->type->kind != TYPE_NIL &&
+                           value->type->kind != TYPE_OPTIONAL;
+}
+
+// Avant une boucle : son corps pourra remettre nil dans les variables qu'il modifie,
+// et revenir ensuite au début. On compare des noms, car le corps n'est pas encore
+// vérifié : au pire, on oublie une variable de trop.
+static void forget_assigned(Checker *checker, const Statement *statement) {
+    for (; statement != NULL; statement = statement->next) {
+        if (statement->kind == STATEMENT_ASSIGN &&
+            statement->place->kind == EXPRESSION_VARIABLE) {
+            Variable *variable = find_variable(checker, statement->token);
+            if (variable != NULL) {
+                variable->is_not_nil = false;
+            }
+        }
+        forget_assigned(checker, statement->body);
+        forget_assigned(checker, statement->else_body);
+    }
 }
 
 // --- Expressions ---
@@ -543,6 +674,41 @@ static const Type *expect_operands(Checker *checker, const Expression *binary,
     return left_valid && right_valid ? result : &type_unknown;
 }
 
+// x == nil ou x ~= nil. compared est le côté qui n'est pas écrit nil.
+static const Type *nil_comparison_result(Checker *checker, const Expression *binary,
+                                         Expression *compared) {
+    // Tester deux fois la même variable est inutile, mais pas une erreur : on oublie
+    // ici qu'on la sait déjà différente de nil.
+    if (compared->kind == EXPRESSION_VARIABLE && compared->variable != NULL) {
+        compared->type = compared->variable->type;
+    }
+    if (compared->type->kind == TYPE_UNKNOWN) {
+        return &type_unknown;
+    }
+    if (compared->type->kind != TYPE_OPTIONAL) {
+        diagnostic_report_type(error_at(checker, compared->token), DIAG_WRONG_OPERAND,
+                               token_text(binary->token), "type avec '?'",
+                               compared->type->name);
+        return &type_unknown;
+    }
+    return &type_bool;
+}
+
+// N'importe quel type, mais le même des deux côtés. Deux T? ne se comparent qu'à nil.
+static const Type *equality_result(Checker *checker, const Expression *binary) {
+    if (binary->right->kind == EXPRESSION_NIL) {
+        return nil_comparison_result(checker, binary, binary->left);
+    }
+    if (binary->left->kind == EXPRESSION_NIL) {
+        return nil_comparison_result(checker, binary, binary->right);
+    }
+    const Type *type = binary->left->type;
+    if (type->kind == TYPE_OPTIONAL) {
+        type = type->element;
+    }
+    return expect_operands(checker, binary, type, &type_bool);
+}
+
 static const Type *binary_result(Checker *checker, const Expression *binary) {
     // Le côté gauche décide du type attendu, sauf s'il n'est pas un nombre.
     TypeKind left = binary->left->type->kind;
@@ -571,8 +737,7 @@ static const Type *binary_result(Checker *checker, const Expression *binary) {
         return expect_operands(checker, binary, &type_bool, &type_bool);
     case TOKEN_EQUAL_EQUAL:
     case TOKEN_NOT_EQUAL:
-        // N'importe quel type, mais le même des deux côtés.
-        return expect_operands(checker, binary, binary->left->type, &type_bool);
+        return equality_result(checker, binary);
     default:
         return &type_unknown;
     }
@@ -603,7 +768,9 @@ static const Type *check_comparison_after_not(Checker *checker, Expression *bina
     bool is_equality = comparison == TOKEN_EQUAL_EQUAL || comparison == TOKEN_NOT_EQUAL;
     bool comparable = left_type->kind == TYPE_INT || left_type->kind == TYPE_FLOAT ||
                       (left_type->kind == TYPE_STRING && is_equality);
-    if (left_type == right_type && comparable) {
+    bool tests_nil = is_equality && left_type->kind == TYPE_OPTIONAL &&
+                     right_type->kind == TYPE_NIL;
+    if (tests_nil || (same_type(left_type, right_type) && comparable)) {
         const char *opposite = token_kind_name(opposite_comparison(comparison));
         // Avec NaN, toute comparaison d'ordre est fausse : not (a < b) est vrai mais
         // a >= b ne l'est pas. Seuls == et ~= restent contraires pour des float.
@@ -628,7 +795,15 @@ static const Type *check_binary(Checker *checker, Expression *binary) {
         return check_comparison_after_not(checker, binary);
     }
     check_value(checker, binary->left);
-    check_value(checker, binary->right);
+    if (binary->token.kind == TOKEN_AND || binary->token.kind == TOKEN_OR) {
+        // La droite n'est calculée que si la gauche est vraie (and) ou fausse (or).
+        bool *before = save_not_nil(checker);
+        learn_from(binary->left, binary->token.kind == TOKEN_AND);
+        check_value(checker, binary->right);
+        restore_not_nil(checker, before);
+    } else {
+        check_value(checker, binary->right);
+    }
     return binary_result(checker, binary);
 }
 
@@ -638,7 +813,8 @@ static const Type *check_variable(Checker *checker, Expression *expression) {
         report_unknown_variable(checker, expression->token);
         return &type_unknown;
     }
-    return expression->variable->type;
+    const Variable *variable = expression->variable;
+    return variable->is_not_nil ? variable->type->element : variable->type;
 }
 
 static const Type *check_value(Checker *checker, Expression *expression) {
@@ -664,6 +840,9 @@ static const Type *check_value_as(Checker *checker, Expression *expression,
         break;
     case EXPRESSION_BOOLEAN:
         type = &type_bool;
+        break;
+    case EXPRESSION_NIL:
+        type = &type_nil;
         break;
     case EXPRESSION_VARIABLE:
         type = check_variable(checker, expression);
@@ -711,8 +890,14 @@ static void check_local(Checker *checker, Statement *statement) {
     } else {
         type = value_type;
     }
+    if (type->kind == TYPE_NIL) {
+        diagnostic_report_source(error_at(checker, statement->token),
+                                 DIAG_NIL_WITHOUT_TYPE, token_text(statement->token));
+        type = &type_unknown;
+    }
     check_variable_name(checker, statement->token);
     declare_variable(checker, &statement->variable, statement->token, type);
+    learn_value(&statement->variable, statement->value);
 }
 
 static void check_assign_field(Checker *checker, Statement *statement) {
@@ -743,6 +928,7 @@ static void check_assign_variable(Checker *checker, Statement *statement) {
     }
     expect_type(checker, statement->value, variable->type, DIAG_WRONG_VALUE,
                 statement->token);
+    learn_value(variable, statement->value);
 }
 
 static void check_condition(Checker *checker, Statement *statement) {
@@ -751,10 +937,71 @@ static void check_condition(Checker *checker, Statement *statement) {
                 statement->token);
 }
 
-static void check_loop_body(Checker *checker, Statement *body) {
+// Vrai si tous les chemins du bloc passent par un return, ou aussi par un break si
+// break_counts. Une boucle ne compte jamais : son corps peut ne pas être exécuté.
+static bool always_leaves(const Statement *statement, bool break_counts) {
+    for (; statement != NULL; statement = statement->next) {
+        if (statement->kind == STATEMENT_RETURN ||
+            (statement->kind == STATEMENT_BREAK && break_counts)) {
+            return true;
+        }
+        // Sans else, else_body est vide et ne quitte donc rien.
+        if (statement->kind == STATEMENT_IF &&
+            always_leaves(statement->body, break_counts) &&
+            always_leaves(statement->else_body, break_counts)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void check_if(Checker *checker, Statement *statement) {
+    check_condition(checker, statement);
+    bool *before = save_not_nil(checker);
+    learn_from(statement->value, true);
+    check_block(checker, statement->body);
+    bool *after_body = save_not_nil(checker);
+
+    restore_not_nil(checker, before);
+    learn_from(statement->value, false);
+    check_block(checker, statement->else_body);
+
+    // Un côté qui finit par return ou break n'atteint pas la suite.
+    if (always_leaves(statement->body, true)) {
+        free(after_body);
+    } else if (always_leaves(statement->else_body, true)) {
+        restore_not_nil(checker, after_body);
+    } else {
+        merge_not_nil(checker, after_body);
+    }
+}
+
+// Renvoie true si le corps contient un break de cette boucle. L'appelant doit avoir
+// appelé forget_assigned : ce qu'on sait à l'entrée reste alors vrai à la sortie.
+static bool check_loop_body(Checker *checker, Statement *body) {
+    bool *before = save_not_nil(checker);
+    bool outer_has_break = checker->loop_has_break;
+    checker->loop_has_break = false;
     checker->loop_depth++;
     check_block(checker, body);
     checker->loop_depth--;
+
+    bool has_break = checker->loop_has_break;
+    checker->loop_has_break = outer_has_break;
+    restore_not_nil(checker, before);
+    return has_break;
+}
+
+static void check_while(Checker *checker, Statement *statement) {
+    forget_assigned(checker, statement->body);
+    check_condition(checker, statement);
+    bool *before = save_not_nil(checker);
+    learn_from(statement->value, true);
+    bool has_break = check_loop_body(checker, statement->body);
+    restore_not_nil(checker, before);
+    if (!has_break) {
+        learn_from(statement->value, false); // Seule façon de sortir de la boucle.
+    }
 }
 
 static void check_bound(Checker *checker, const Statement *loop, Expression *bound) {
@@ -770,6 +1017,7 @@ static void check_for(Checker *checker, Statement *statement) {
         check_bound(checker, statement, statement->step);
     }
 
+    forget_assigned(checker, statement->body);
     enter_block(checker);
     check_variable_name(checker, statement->token);
     statement->variable.is_counter = true;
@@ -779,6 +1027,7 @@ static void check_for(Checker *checker, Statement *statement) {
 }
 
 static void check_break(Checker *checker, const Statement *statement) {
+    checker->loop_has_break = true;
     if (checker->loop_depth == 0) {
         diagnostic_report_source(error_at(checker, statement->token),
                                  DIAG_BREAK_OUTSIDE_LOOP, token_text(statement->token));
@@ -820,13 +1069,10 @@ static void check_statement(Checker *checker, Statement *statement) {
         check_call(checker, statement->value);
         break;
     case STATEMENT_IF:
-        check_condition(checker, statement);
-        check_block(checker, statement->body);
-        check_block(checker, statement->else_body);
+        check_if(checker, statement);
         break;
     case STATEMENT_WHILE:
-        check_condition(checker, statement);
-        check_loop_body(checker, statement->body);
+        check_while(checker, statement);
         break;
     case STATEMENT_FOR:
         check_for(checker, statement);
@@ -846,22 +1092,6 @@ static void check_block(Checker *checker, Statement *statement) {
         check_statement(checker, statement);
     }
     leave_block(checker);
-}
-
-// Vrai si tous les chemins du bloc passent par un return. Une boucle ne
-// compte jamais : son corps peut ne pas être exécuté du tout.
-static bool always_returns(const Statement *statement) {
-    for (; statement != NULL; statement = statement->next) {
-        if (statement->kind == STATEMENT_RETURN) {
-            return true;
-        }
-        // Sans else, else_body est vide et ne renvoie donc rien.
-        if (statement->kind == STATEMENT_IF && always_returns(statement->body) &&
-            always_returns(statement->else_body)) {
-            return true;
-        }
-    }
-    return false;
 }
 
 // --- Déclarations ---
@@ -949,7 +1179,7 @@ static void check_body(Checker *checker, Function *function) {
     }
     leave_block(checker);
 
-    if (function->return_type != NULL && !always_returns(function->body)) {
+    if (function->return_type != NULL && !always_leaves(function->body, false)) {
         diagnostic_report_source(error_at(checker, function->name),
                                  DIAG_MISSING_RETURN, token_text(function->name));
     }

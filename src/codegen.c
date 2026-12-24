@@ -23,6 +23,8 @@
 
 #include "codegen.h"
 
+#include "memory.h"
+
 #include <llvm-c/Analysis.h>
 #include <llvm-c/Core.h>
 #include <llvm-c/Error.h>
@@ -69,13 +71,19 @@ typedef struct {
 
 // --- Outils ---
 
-static void *allocate(size_t size) {
-    void *memory = malloc(size);
-    if (memory == NULL) {
-        diagnostic_report_tool(DIAG_OUT_OF_MEMORY, NULL);
-        exit(EXIT_FAILURE);
+// Vrai pour les types représentés par l'adresse d'un objet compté.
+static bool is_counted(const Type *type) {
+    if (type->kind == TYPE_OPTIONAL) {
+        return is_counted(type->element);
     }
-    return memory;
+    return type->kind == TYPE_STRING || type->kind == TYPE_STRUCT;
+}
+
+// Un T? compté est l'adresse de l'objet, ou l'adresse nulle pour nil. Les autres ont
+// besoin d'un bool à côté de la valeur : vrai si elle existe.
+static LLVMTypeRef optional_type(const Codegen *codegen, LLVMTypeRef element) {
+    LLVMTypeRef types[] = {codegen->bool_type, element};
+    return LLVMStructTypeInContext(codegen->context, types, 2, false);
 }
 
 static LLVMTypeRef llvm_type(const Codegen *codegen, const Type *type) {
@@ -90,6 +98,12 @@ static LLVMTypeRef llvm_type(const Codegen *codegen, const Type *type) {
     case TYPE_STRUCT:
         return codegen->object_type;
     case TYPE_NOTHING:
+    case TYPE_OPTIONAL:
+        return is_counted(type)
+                   ? codegen->object_type
+                   : optional_type(codegen, llvm_type(codegen, type->element));
+    case TYPE_NIL:
+        return codegen->object_type;
     case TYPE_NAMED:
     case TYPE_UNKNOWN: // Impossibles après le vérificateur.
         break;
@@ -127,10 +141,6 @@ static LLVMValueRef call_function(const Codegen *codegen, LLVMValueRef function,
 }
 
 // --- Comptage de références ---
-
-static bool is_counted(const Type *type) {
-    return type->kind == TYPE_STRING || type->kind == TYPE_STRUCT;
-}
 
 static void retain(const Codegen *codegen, LLVMValueRef object) {
     call_function(codegen, codegen->retain, &object, 1);
@@ -586,10 +596,31 @@ static LLVMValueRef generate_int_operation(Codegen *codegen, Token token,
     }
 }
 
+static LLVMValueRef generate_nil_comparison(Codegen *codegen, const Expression *binary) {
+    const Expression *compared =
+        binary->left->kind == EXPRESSION_NIL ? binary->right : binary->left;
+    Operand operand = generate_operand(codegen, compared, true);
+    LLVMValueRef is_nil;
+    if (is_counted(compared->type)) {
+        is_nil = LLVMBuildIsNull(codegen->builder, operand.value, "is_nil");
+    } else {
+        LLVMValueRef exists =
+            LLVMBuildExtractValue(codegen->builder, operand.value, 0, "exists");
+        is_nil = LLVMBuildNot(codegen->builder, exists, "is_nil");
+    }
+    release_operand(codegen, operand);
+    return binary->token.kind == TOKEN_EQUAL_EQUAL
+               ? is_nil
+               : LLVMBuildNot(codegen->builder, is_nil, "exists");
+}
+
 static LLVMValueRef generate_binary(Codegen *codegen, const Expression *binary) {
     Token token = binary->token;
     if (token.kind == TOKEN_AND || token.kind == TOKEN_OR) {
         return generate_logic(codegen, binary);
+    }
+    if (binary->left->kind == EXPRESSION_NIL || binary->right->kind == EXPRESSION_NIL) {
+        return generate_nil_comparison(codegen, binary);
     }
     if (is_counted(binary->left->type)) {
         return generate_object_operation(codegen, binary);
@@ -678,9 +709,8 @@ static LLVMValueRef generate_call(Codegen *codegen, const Expression *call) {
         count++;
     }
 
-    // Une case de plus, car malloc(0) a le droit de renvoyer NULL.
-    Operand *operands = allocate((count + 1) * sizeof(Operand));
-    LLVMValueRef *values = allocate((count + 1) * sizeof(LLVMValueRef));
+    Operand *operands = allocate(count * sizeof(Operand));
+    LLVMValueRef *values = allocate(count * sizeof(LLVMValueRef));
     unsigned index = 0;
     for (const Expression *argument = call->arguments; argument != NULL;
          argument = argument->next) {
@@ -722,6 +752,24 @@ static LLVMValueRef generate_field(Codegen *codegen, const Expression *access,
     return value;
 }
 
+// Les champs absents de la table valent nil : le vérificateur garantit que ce sont
+// des T?.
+static void set_missing_fields(Codegen *codegen, const Expression *table,
+                               LLVMValueRef object) {
+    for (const Field *field = table->type->structure->fields; field != NULL;
+         field = field->next) {
+        const Expression *entry = table->arguments;
+        while (entry != NULL && entry->entry_field != field) {
+            entry = entry->next;
+        }
+        if (entry == NULL) {
+            LLVMBuildStore(codegen->builder,
+                           LLVMConstNull(llvm_type(codegen, field->type)),
+                           field_address(codegen, table->type, object, field));
+        }
+    }
+}
+
 static LLVMValueRef generate_struct(Codegen *codegen, const Expression *table) {
     const Structure *structure = table->type->structure;
     LLVMValueRef destroy = structure->destroy != NULL
@@ -735,10 +783,40 @@ static LLVMValueRef generate_struct(Codegen *codegen, const Expression *table) {
         LLVMBuildStore(codegen->builder, value,
                        field_address(codegen, table->type, object, entry->entry_field));
     }
+    set_missing_fields(codegen, table, object);
     return object;
 }
 
-static LLVMValueRef generate_expression(Codegen *codegen, const Expression *expression) {
+static LLVMValueRef generate_variable(Codegen *codegen, const Expression *expression) {
+    const Variable *variable = expression->variable;
+    LLVMValueRef value = LLVMBuildLoad2(codegen->builder, llvm_type(codegen, variable->type),
+                                        variable->storage, "value");
+    // Un T? déjà testé s'utilise comme un T.
+    bool is_tested = variable->type->kind == TYPE_OPTIONAL &&
+                     expression->type->kind != TYPE_OPTIONAL;
+    if (is_tested && !is_counted(variable->type)) {
+        return LLVMBuildExtractValue(codegen->builder, value, 1, "value");
+    }
+    return value;
+}
+
+// Transforme un T ou nil en T?.
+static LLVMValueRef convert_to_optional(Codegen *codegen, const Expression *expression,
+                                        LLVMValueRef value) {
+    if (is_counted(expression->converted)) {
+        return value; // Déjà une adresse, nulle pour nil.
+    }
+    LLVMValueRef empty = LLVMConstNull(llvm_type(codegen, expression->converted));
+    if (expression->kind == EXPRESSION_NIL) {
+        return empty;
+    }
+    LLVMValueRef exists = LLVMConstInt(codegen->bool_type, true, false);
+    LLVMValueRef optional =
+        LLVMBuildInsertValue(codegen->builder, empty, exists, 0, "optional");
+    return LLVMBuildInsertValue(codegen->builder, optional, value, 1, "optional");
+}
+
+static LLVMValueRef generate_unconverted(Codegen *codegen, const Expression *expression) {
     switch (expression->kind) {
     case EXPRESSION_INTEGER:
         return int_constant(codegen, expression->token.int_value);
@@ -750,8 +828,9 @@ static LLVMValueRef generate_expression(Codegen *codegen, const Expression *expr
         return LLVMConstInt(codegen->bool_type,
                             expression->token.kind == TOKEN_TRUE, false);
     case EXPRESSION_VARIABLE:
-        return LLVMBuildLoad2(codegen->builder, llvm_type(codegen, expression->type),
-                              expression->variable->storage, "value");
+        return generate_variable(codegen, expression);
+    case EXPRESSION_NIL:
+        return LLVMConstNull(codegen->object_type);
     case EXPRESSION_UNARY:
         return generate_unary(codegen, expression);
     case EXPRESSION_BINARY:
@@ -764,6 +843,12 @@ static LLVMValueRef generate_expression(Codegen *codegen, const Expression *expr
         return generate_field(codegen, expression, false);
     }
     return NULL;
+}
+
+static LLVMValueRef generate_expression(Codegen *codegen, const Expression *expression) {
+    LLVMValueRef value = generate_unconverted(codegen, expression);
+    return expression->converted != NULL ? convert_to_optional(codegen, expression, value)
+                                         : value;
 }
 
 // --- Instructions ---
@@ -1023,7 +1108,7 @@ static void declare_function(Codegen *codegen, const Function *function) {
         count++;
     }
 
-    LLVMTypeRef *types = allocate((count + 1) * sizeof(LLVMTypeRef));
+    LLVMTypeRef *types = allocate(count * sizeof(LLVMTypeRef));
     unsigned index = 0;
     for (const Parameter *parameter = function->parameters; parameter != NULL;
          parameter = parameter->next) {

@@ -4,6 +4,8 @@
 
 #include "types.h"
 
+#include "memory.h"
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -14,15 +16,7 @@ const Type type_int = {.kind = TYPE_INT, .name = "int"};
 const Type type_float = {.kind = TYPE_FLOAT, .name = "float"};
 const Type type_bool = {.kind = TYPE_BOOL, .name = "bool"};
 const Type type_string = {.kind = TYPE_STRING, .name = "string"};
-
-static void *allocate(size_t size) {
-    void *memory = calloc(1, size);
-    if (memory == NULL) {
-        diagnostic_report_tool(DIAG_OUT_OF_MEMORY, NULL);
-        exit(EXIT_FAILURE);
-    }
-    return memory;
-}
+const Type type_nil = {.kind = TYPE_NIL, .name = "nil"};
 
 // name doit être alloué : la liste le libérera.
 static Type *new_type(TypeList *list, TypeKind kind, char *name, Token token) {
@@ -41,6 +35,16 @@ Type *types_new_named(TypeList *list, Token name) {
     return new_type(list, TYPE_NAMED, text, name);
 }
 
+Type *types_new_optional(TypeList *list, Type *element, Token token) {
+    size_t length = strlen(element->name);
+    char *text = allocate(length + 2);
+    memcpy(text, element->name, length);
+    text[length] = '?';
+    Type *type = new_type(list, TYPE_OPTIONAL, text, token);
+    type->element = element;
+    return type;
+}
+
 void types_free(TypeList *list) {
     while (list->first != NULL) {
         Type *next = list->first->next;
@@ -51,6 +55,12 @@ void types_free(TypeList *list) {
 }
 
 bool same_type(const Type *left, const Type *right) {
-    // structure vaut NULL des deux côtés pour les autres genres.
-    return left->kind == right->kind && left->structure == right->structure;
+    if (left->kind != right->kind) {
+        return false;
+    }
+    if (left->element != NULL) {
+        return same_type(left->element, right->element);
+    }
+    // NULL des deux côtés si ce n'est pas une struct.
+    return left->structure == right->structure;
 }

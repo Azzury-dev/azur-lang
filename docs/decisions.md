@@ -28,3 +28,7 @@ proche de Lua, compatible avec un futur transpileur Luau.
 | `local p = { x = 1 }` | Erreur : type à préciser | Deviner la struct d'après ses champs serait ambigu et fragile. |
 | `==` entre tables | Compare la référence | Comme en Lua et Luau. |
 | `print` d'une table | Refusé | Lua affiche une adresse, ce qui n'aide personne. |
+| Test de `nil` sur un champ | Ne compte pas, il faut une variable | Un appel pourrait modifier le champ entre le test et l'utilisation. |
+| `x == 5` avec `x: int?` | Erreur, tester `nil` d'abord | Une seule façon d'utiliser un `T?`. |
+| Champ `T?` absent d'une table | Vaut `nil` | Comme en Lua, sans risque puisque le type le dit. |
+| Cycles entre tables | Fuite connue jusqu'à `weak` (v0.4) | Prévu par la spec. |

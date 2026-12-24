@@ -4,57 +4,48 @@
 
 #include "ast.h"
 
+#include "memory.h"
+
 #include <inttypes.h>
 #include <stdlib.h>
 
 // --- Création ---
 
-// Mémoire remplie de zéros : les champs inutiles valent donc NULL.
-static void *allocate_node(size_t size) {
-    void *node = calloc(1, size);
-    if (node == NULL) {
-        // S'arrêter ici évite à tout le parser de tester chaque création.
-        diagnostic_report_tool(DIAG_OUT_OF_MEMORY, NULL);
-        exit(EXIT_FAILURE);
-    }
-    return node;
-}
-
 Expression *ast_new_expression(ExpressionKind kind, Token token) {
-    Expression *expression = allocate_node(sizeof(Expression));
+    Expression *expression = allocate(sizeof(Expression));
     expression->kind = kind;
     expression->token = token;
     return expression;
 }
 
 Statement *ast_new_statement(StatementKind kind, Token token) {
-    Statement *statement = allocate_node(sizeof(Statement));
+    Statement *statement = allocate(sizeof(Statement));
     statement->kind = kind;
     statement->token = token;
     return statement;
 }
 
 Parameter *ast_new_parameter(Token name, Type *type) {
-    Parameter *parameter = allocate_node(sizeof(Parameter));
+    Parameter *parameter = allocate(sizeof(Parameter));
     parameter->name = name;
     parameter->type = type;
     return parameter;
 }
 
 Function *ast_new_function(Token name) {
-    Function *function = allocate_node(sizeof(Function));
+    Function *function = allocate(sizeof(Function));
     function->name = name;
     return function;
 }
 
 Structure *ast_new_structure(Token name) {
-    Structure *structure = allocate_node(sizeof(Structure));
+    Structure *structure = allocate(sizeof(Structure));
     structure->name = name;
     return structure;
 }
 
 Field *ast_new_field(Token name, Type *type) {
-    Field *field = allocate_node(sizeof(Field));
+    Field *field = allocate(sizeof(Field));
     field->name = name;
     field->type = type;
     return field;
@@ -155,6 +146,7 @@ void ast_print_expression(const Expression *expression, FILE *output) {
     case EXPRESSION_FLOAT:
     case EXPRESSION_STRING:
     case EXPRESSION_BOOLEAN:
+    case EXPRESSION_NIL:
     case EXPRESSION_VARIABLE:
         print_token(expression->token, output);
         break;

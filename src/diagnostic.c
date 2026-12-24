@@ -80,6 +80,8 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_UNEXPECTED_TABLE] = {"E0131", "table donnée à la place d'une valeur de type"},
     [DIAG_WRONG_FIELD_VALUE] = {"E0132", "mauvais type pour le champ"},
     [DIAG_WRONG_FIELD_OWNER] = {"E0133", "valeur sans champs, impossible d'y trouver"},
+    [DIAG_DOUBLE_OPTIONAL] = {"E0134", "un seul '?' est permis dans"},
+    [DIAG_NIL_WITHOUT_TYPE] = {"E0135", "type à préciser (local x: T? = nil) pour la variable"},
     [DIAG_USAGE] = {"E0901", "utilisation : azur COMMANDE fichier.azr\n"
                    "  build   crée l'exécutable\n"
                    "  run     compile puis lance\n"
@@ -307,6 +309,10 @@ void diagnostic_report_type(SourcePosition position, DiagnosticKind kind,
     fputc(' ', report.stream);
     print_quoted(report.stream, subject);
     fprintf(report.stream, " : %s attendu, %s reçu", expected, actual);
+    size_t length = strlen(expected);
+    if (strncmp(actual, expected, length) == 0 && strcmp(actual + length, "?") == 0) {
+        fputs(" (à tester avant avec ~= nil, dans une variable)", report.stream);
+    }
     finish_report(&report, (SourceText){0});
 }
 

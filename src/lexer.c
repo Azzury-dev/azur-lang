@@ -23,7 +23,8 @@ static const Keyword keywords[] = {
     {"else", TOKEN_ELSE},     {"elseif", TOKEN_ELSEIF},
     {"end", TOKEN_END},       {"false", TOKEN_FALSE},
     {"function", TOKEN_FUNCTION}, {"if", TOKEN_IF},
-    {"local", TOKEN_LOCAL},   {"not", TOKEN_NOT},
+    {"local", TOKEN_LOCAL},   {"nil", TOKEN_NIL},
+    {"not", TOKEN_NOT},
     {"or", TOKEN_OR},         {"return", TOKEN_RETURN},
     {"then", TOKEN_THEN},     {"true", TOKEN_TRUE},
     {"type", TOKEN_TYPE},     {"while", TOKEN_WHILE},
@@ -47,6 +48,7 @@ static const char *const token_names[TOKEN_KIND_COUNT] = {
     [TOKEN_FUNCTION] = "function",
     [TOKEN_IF] = "if",
     [TOKEN_LOCAL] = "local",
+    [TOKEN_NIL] = "nil",
     [TOKEN_NOT] = "not",
     [TOKEN_OR] = "or",
     [TOKEN_RETURN] = "return",
@@ -76,6 +78,7 @@ static const char *const token_names[TOKEN_KIND_COUNT] = {
     [TOKEN_LEFT_BRACE] = "{",
     [TOKEN_RIGHT_BRACE] = "}",
     [TOKEN_DOT] = ".",
+    [TOKEN_QUESTION] = "?",
 };
 
 const char *token_kind_name(TokenKind kind) {
@@ -390,6 +393,7 @@ static Token scan_symbol(Lexer *lexer, Token token) {
     case ')': return finish_token(lexer, token, TOKEN_RIGHT_PAREN);
     case ',': return finish_token(lexer, token, TOKEN_COMMA);
     case ':': return finish_token(lexer, token, TOKEN_COLON);
+    case '?': return finish_token(lexer, token, TOKEN_QUESTION);
     case '{': return finish_token(lexer, token, TOKEN_LEFT_BRACE);
     case '}': return finish_token(lexer, token, TOKEN_RIGHT_BRACE);
     case '.':

@@ -31,6 +31,7 @@ typedef enum {
     TOKEN_FUNCTION,
     TOKEN_IF,
     TOKEN_LOCAL,
+    TOKEN_NIL,
     TOKEN_NOT,
     TOKEN_OR,
     TOKEN_RETURN,
@@ -64,6 +65,7 @@ typedef enum {
     TOKEN_RIGHT_BRACE,
     TOKEN_COLON,
     TOKEN_DOT,
+    TOKEN_QUESTION,
 
     TOKEN_KIND_COUNT, // Toujours en dernier : donne le nombre de genres.
 } TokenKind;

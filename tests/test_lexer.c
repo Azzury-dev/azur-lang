@@ -69,9 +69,9 @@ static int test_names_exist(void) {
 
 static int test_keywords(void) {
     return check_kinds(
-        "and break do else elseif end false for function if local not or return then true type while",
+        "and break do else elseif end false for function if local nil not or return then true type while",
         (TokenKind[]){TOKEN_AND, TOKEN_BREAK, TOKEN_DO, TOKEN_ELSE, TOKEN_ELSEIF, TOKEN_END,
-                      TOKEN_FALSE, TOKEN_FOR, TOKEN_FUNCTION, TOKEN_IF, TOKEN_LOCAL, TOKEN_NOT,
+                      TOKEN_FALSE, TOKEN_FOR, TOKEN_FUNCTION, TOKEN_IF, TOKEN_LOCAL, TOKEN_NIL, TOKEN_NOT,
                       TOKEN_OR, TOKEN_RETURN, TOKEN_THEN, TOKEN_TRUE, TOKEN_TYPE,
                       TOKEN_WHILE,
                       TOKEN_END_OF_FILE});
@@ -89,12 +89,12 @@ static int test_identifiers(void) {
 
 static int test_symbols(void) {
     int failures = check_kinds(
-        "+ - * / // % .. # == ~= < <= > >= = ( ) , : { } .",
+        "+ - * / // % .. # == ~= < <= > >= = ( ) , : { } . ?",
         (TokenKind[]){TOKEN_PLUS, TOKEN_MINUS, TOKEN_STAR, TOKEN_SLASH,
                       TOKEN_SLASH_SLASH, TOKEN_PERCENT, TOKEN_DOT_DOT, TOKEN_HASH, TOKEN_EQUAL_EQUAL, TOKEN_NOT_EQUAL, TOKEN_LESS, TOKEN_LESS_EQUAL,
                       TOKEN_GREATER, TOKEN_GREATER_EQUAL, TOKEN_ASSIGN,
                       TOKEN_LEFT_PAREN, TOKEN_RIGHT_PAREN, TOKEN_COMMA, TOKEN_COLON,
-                      TOKEN_LEFT_BRACE, TOKEN_RIGHT_BRACE, TOKEN_DOT,
+                      TOKEN_LEFT_BRACE, TOKEN_RIGHT_BRACE, TOKEN_DOT, TOKEN_QUESTION,
                       TOKEN_END_OF_FILE});
     // Sans espaces : le symbole le plus long gagne, le moins reste séparé.
     failures += check_kinds("1..2", (TokenKind[]){TOKEN_INTEGER, TOKEN_DOT_DOT,

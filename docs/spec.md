@@ -336,10 +336,13 @@ La v0.1 étend certaines de ces règles à `float` et `string` : voir la section
 ### Détails de la v0.2
 
 - **Déclarer un type** : `type Point = { x: int, y: int }`, seulement au niveau du fichier, avant ou après son utilisation. Un type contient au moins un champ, et peut se contenir lui-même. Une virgule finale est permise.
-- **Créer une struct** : `{ x = 1, y = 2 }`. Le type vient de l’endroit où va la table : variable avec un type écrit, champ, argument ou valeur renvoyée. `local p = { x = 1, y = 2 }` est donc une erreur. Tous les champs sont obligatoires, dans n’importe quel ordre.
+- **Créer une struct** : `{ x = 1, y = 2 }`. Le type vient de l’endroit où va la table : variable avec un type écrit, champ, argument ou valeur renvoyée. `local p = { x = 1, y = 2 }` est donc une erreur. Tous les champs sont obligatoires, dans n’importe quel ordre, sauf ceux de type `T?` qui valent alors `nil`.
 - **Champs** : `p.x` lit, `p.x = 3` écrit. Le nom d’un champ peut être celui d’une fonction ou d’un type.
 - **Référence** : `local q = p` désigne la même table. `==` et `~=` disent si c’est la même table, pas si le contenu est égal.
-- **`print`** : refuse une table.
+- **`print`** : refuse une table et un `T?`.
+- **`T?`** : un `T` ou `nil` se range directement dans un `T?`. L’inverse demande un test. `T??` est refusé, et `local x = nil` aussi, car le type est inconnu.
+- **Tester `nil`** : `==` et `~=` comparent un `T?` seulement à `nil`. Le compilateur suit ensuite la variable : dans `if x ~= nil then`, après `if x == nil then return end`, à droite de `x ~= nil and`, après `while x == nil do … end`, ou après `x = 5`. Remettre une valeur `T?` dans `x` annule ce qu’on savait.
+- **Champ `T?`** : le test ne compte que pour une variable. Il faut donc écrire `local cible = p.cible`, puis tester `cible`.
 
 ### Test comparatif à la v0.2
 

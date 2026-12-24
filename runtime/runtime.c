@@ -98,6 +98,7 @@ _Noreturn void azur_rt_conversion(const char *file, int64_t line, int64_t column
 }
 
 // --- Objets ---
+// NULL représente nil : le compter ou le rendre est permis et ne fait rien.
 
 // Mémoire non initialisée après l'en-tête. L'objet appartient à l'appelant.
 Object *azur_rt_new_object(int64_t size, Destroy *destroy) {
@@ -113,7 +114,7 @@ Object *azur_rt_new_object(int64_t size, Destroy *destroy) {
 }
 
 void azur_rt_retain(Object *object) {
-    if (object->references >= 0) {
+    if (object != NULL && object->references >= 0) {
         object->references++;
     }
 }
@@ -122,7 +123,7 @@ void azur_rt_retain(Object *object) {
 // d'être libéré tout de suite. Sinon, libérer une liste chaînée d'un million
 // d'éléments ferait un million d'appels imbriqués, et la pile n'y suffirait pas.
 void azur_rt_drop(Object *object, Object **dead) {
-    if (object->references < 0) {
+    if (object == NULL || object->references < 0) {
         return;
     }
     object->references--;

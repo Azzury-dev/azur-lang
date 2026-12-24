@@ -34,6 +34,8 @@ struct Variable {
     Token name;
     const Type *type;
     bool is_counter;    // Compteur d'un for : non modifiable.
+    bool is_not_nil;    // De type T?, mais qui ne vaut sûrement pas nil ici.
+                        // Sert seulement pendant la vérification.
     bool is_assigned;   // Modifiée au moins une fois après sa déclaration.
     int block_depth;    // Sert seulement pendant la vérification.
     Variable *previous; // Variable visible déclarée juste avant, ou NULL.
@@ -52,6 +54,7 @@ typedef enum {
     EXPRESSION_FLOAT,    // token : le nombre, sa valeur est token.float_value
     EXPRESSION_STRING,   // token : le texte, guillemets compris
     EXPRESSION_BOOLEAN,  // token : true ou false
+    EXPRESSION_NIL,      // token : nil
     EXPRESSION_VARIABLE, // token : le nom
     EXPRESSION_UNARY,    // token : l'opérateur ; right
     EXPRESSION_BINARY,   // token : l'opérateur ; left et right
@@ -70,6 +73,7 @@ struct Expression {
     Expression *next; // Argument suivant du même appel, ou valeur suivante.
     Token entry_name; // Dans une table, champ qui reçoit cette valeur.
     const Type *type;   // [checker]
+    const Type *converted; // [checker] Le T? que devient cette valeur, ou NULL.
     Variable *variable; // [checker] Pour EXPRESSION_VARIABLE.
     Builtin builtin;    // [checker] Pour EXPRESSION_CALL.
     const Field *field; // [checker] Pour EXPRESSION_FIELD.

@@ -1,0 +1,20 @@
+tests/errors/optional.azr:7:15: erreur E0134 : un seul '?' est permis dans : 'int??'
+tests/errors/optional.azr:7:25: erreur E0103 : type inconnu : 'Inconnu'
+tests/errors/optional.azr:8:10: erreur E0113 : mauvais type pour la valeur renvoyée par 'g' : int attendu, nil reçu
+tests/errors/optional.azr:12:9: erreur E0135 : type à préciser (local x: T? = nil) pour la variable : 'a'
+tests/errors/optional.azr:13:18: erreur E0111 : mauvais type pour la variable 'b' : int attendu, nil reçu
+tests/errors/optional.azr:14:19: erreur E0111 : mauvais type pour la variable 'c' : int? attendu, float reçu
+tests/errors/optional.azr:16:9: erreur E0109 : mauvais type pour l'opérateur '+' : int attendu, int? reçu (à tester avant avec ~= nil, dans une variable)
+tests/errors/optional.azr:17:13: erreur E0109 : mauvais type pour l'opérateur '+' : int attendu, int? reçu (à tester avant avec ~= nil, dans une variable)
+tests/errors/optional.azr:18:9: erreur E0112 : mauvais type pour un argument de 'print' : int, float, bool ou string attendu, int? reçu
+tests/errors/optional.azr:19:9: erreur E0109 : mauvais type pour l'opérateur '==' : int attendu, int? reçu (à tester avant avec ~= nil, dans une variable)
+tests/errors/optional.azr:20:14: erreur E0109 : mauvais type pour l'opérateur '==' : int attendu, int? reçu (à tester avant avec ~= nil, dans une variable)
+tests/errors/optional.azr:21:9: erreur E0109 : mauvais type pour l'opérateur '==' : int attendu, int? reçu (à tester avant avec ~= nil, dans une variable)
+tests/errors/optional.azr:21:14: erreur E0109 : mauvais type pour l'opérateur '==' : int attendu, int? reçu (à tester avant avec ~= nil, dans une variable)
+tests/errors/optional.azr:22:9: erreur E0109 : mauvais type pour l'opérateur '==' : type avec '?' attendu, int reçu
+tests/errors/optional.azr:23:9: erreur E0109 : mauvais type pour l'opérateur '==' : type avec '?' attendu, nil reçu
+tests/errors/optional.azr:24:9: erreur E0112 : mauvais type pour un argument de 'print' : int, float, bool ou string attendu, nil reçu
+tests/errors/optional.azr:26:11: erreur E0133 : valeur sans champs, impossible d'y trouver 'x' : P attendu, P? reçu (à tester avant avec ~= nil, dans une variable)
+tests/errors/optional.azr:27:6: erreur E0119 : 'not' s'applique seulement à 'd' : écris plutôt not (d == nil) ou d ~= nil
+tests/errors/optional.azr:30:11: erreur E0109 : mauvais type pour l'opérateur '+' : int attendu, int? reçu (à tester avant avec ~= nil, dans une variable)
+tests/errors/optional.azr:32:9: erreur E0132 : mauvais type pour le champ 'x' : int? attendu, string reçu

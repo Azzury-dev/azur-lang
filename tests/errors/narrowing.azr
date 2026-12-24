@@ -1,0 +1,70 @@
+-- Seules les lignes marquées sont des erreurs.
+type P = { x: int? }
+
+function f(): int?
+  return 1
+end
+
+function un(d: int?, e: int?, b: bool)
+  if d ~= nil or b then
+    print(d + 1) -- erreur
+  end
+  if d ~= nil and e ~= nil then
+    print(d + e)
+  end
+  print(d + 1) -- erreur
+  if d == nil or d > 3 then
+    print(d + 1) -- erreur
+  else
+    print(d + 1)
+  end
+  if b then
+    d = 1
+  else
+    d = 2
+  end
+  print(d + 1)
+  if b then
+    d = nil
+  end
+  print(d + 1) -- erreur
+end
+
+function boucles(d: int?, e: int?)
+  if d == nil or e == nil then
+    return
+  end
+  print(d + e)
+  for i = 1, 2 do
+    print(d + e) -- erreur pour d
+    d = f()
+  end
+  while d == nil do
+    d = f()
+    if d == nil then
+      break
+    end
+  end
+  print(d + e) -- erreur pour d
+  while d == nil do
+    d = f()
+  end
+  print(d + e)
+  while true do
+    if d ~= nil then
+      break
+    end
+  end
+  local p: P = { x = 1 }
+  if p.x ~= nil then
+    print(p.x + 1) -- erreur
+  end
+  if true then
+    local d = f()
+    print(d + 1) -- erreur
+  end
+  print(d + 1)
+end
+
+function main()
+end

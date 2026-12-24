@@ -63,6 +63,11 @@ opération est entre parenthèses : `1 + 2 * 3` s'affiche `(1 + (2 * 3))`. Un
   `same_type`, jamais avec `==`.
 - Une table `{ ... }` ne dit pas son type : `check_value_as` lui donne celui de
   l'endroit où elle va (variable, champ, argument ou valeur renvoyée).
+- `expect_type` accepte un `T` ou `nil` à la place d'un `T?`, et note la conversion dans
+  `converted`. Le générateur la fait dans `convert_to_optional`.
+- Le suivi de `nil` tient dans `is_not_nil`, un bool par variable. `learn_from` lit une
+  condition, `save_not_nil` et `merge_not_nil` gèrent les branches d'un `if`,
+  `forget_assigned` prépare les boucles.
 - Deux passages : les signatures de toutes les fonctions, puis leurs corps. Une
   fonction peut donc être appelée avant sa définition. Les erreurs de signature
   sortent en premier.
@@ -118,6 +123,12 @@ Une struct commence en mémoire comme `Object`, puis viennent ses champs
 (`struct_layout`). Si elle contient des objets, `create_destroy` produit la fonction
 qui les rend. Les objets morts attendent dans une liste (`azur_rt_drop`) au lieu de se
 libérer l'un dans l'autre : une longue liste chaînée ne vide donc pas la pile.
+
+Un `T?` compté est la même adresse, nulle pour `nil`. Pour `int?`, `float?` et `bool?`,
+c'est une paire : un bool qui dit si la valeur existe, puis la valeur.
+
+**Limite connue** : deux tables qui se désignent l'une l'autre ne sont jamais libérées.
+`weak` (v0.4) réglera ce cas.
 
 ## Le runtime
 

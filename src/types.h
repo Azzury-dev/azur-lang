@@ -20,6 +20,8 @@ typedef enum {
     TYPE_FLOAT,
     TYPE_BOOL,
     TYPE_STRING,
+    TYPE_NIL,      // La valeur nil, avant qu'on sache quel T? elle devient.
+    TYPE_OPTIONAL, // T? : element, ou nil.
     TYPE_STRUCT, // Table avec des champs, déclarée par « type ».
 } TypeKind;
 
@@ -47,6 +49,7 @@ struct Type {
     TypeKind kind;
     const char *name; // Tel qu'on l'écrit en Azur, pour les messages.
     Token token;      // Où il est écrit, pour la position des erreurs.
+    Type *element;    // Pour TYPE_OPTIONAL.
     Structure *structure; // [checker] Pour TYPE_STRUCT.
     Type *next;       // Type suivant dans la TypeList.
 };
@@ -61,9 +64,13 @@ extern const Type type_int;
 extern const Type type_float;
 extern const Type type_bool;
 extern const Type type_string;
+extern const Type type_nil;
 
 // Type désigné par un nom, à résoudre par le vérificateur.
 Type *types_new_named(TypeList *list, Token name);
+
+// element suivi de « ? ».
+Type *types_new_optional(TypeList *list, Type *element, Token token);
 
 void types_free(TypeList *list);
 

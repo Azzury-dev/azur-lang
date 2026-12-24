@@ -1,0 +1,94 @@
+type Noeud = { valeur: int, suivant: Noeud?, note: float?, nom: string? }
+
+function chercher(n: int): string?
+  if n == 1 then
+    return "un" .. string(n)
+  elseif n == 2 then
+    return "deux"
+  end
+  return nil
+end
+
+function moitie(n: int): int?
+  if n % 2 == 0 then
+    return n // 2
+  end
+  return nil
+end
+
+function ou_zero(n: int?): int
+  if n == nil then
+    return 0
+  end
+  return n
+end
+
+function longueur(liste: Noeud?): int
+  local total = 0
+  local courant = liste
+  while courant ~= nil do
+    total = total + 1
+    courant = courant.suivant
+  end
+  return total
+end
+
+function afficher(texte: string?, drapeau: bool?)
+  if texte ~= nil and #texte > 2 then
+    print(texte)
+  elseif texte == nil or drapeau == nil then
+    print("rien")
+  else
+    print(texte .. string(drapeau))
+  end
+end
+
+function main()
+  print(ou_zero(moitie(10)) + ou_zero(moitie(3)) + ou_zero(7) + ou_zero(nil))
+  afficher(chercher(1), nil)
+  afficher(chercher(2), true)
+  afficher("ab", false)
+  afficher(chercher(3), true)
+
+  local n: Noeud = { valeur = 1 }
+  print(n.suivant == nil)
+  print(n.note == nil and n.nom == nil)
+  n.note = 2.5
+  local note = n.note
+  if not (note == nil) then
+    print(note * 2.0)
+  end
+  n.suivant = { valeur = 2, nom = "x" .. string(2) }
+  local suivant = n.suivant
+  if suivant ~= nil then
+    print(suivant.valeur)
+    local nom = suivant.nom
+    if nom ~= nil then
+      print(nom)
+    end
+  end
+  n.suivant = nil
+  print(longueur(n))
+
+  -- Une affectation change ce qu'on sait.
+  local x: int? = nil
+  x = 5
+  print(x + 1)
+  x = moitie(8)
+  while x ~= nil do
+    print(x)
+    x = moitie(x + 1)
+  end
+  print(x == nil)
+  while x == nil do
+    x = 3
+  end
+  print(x)
+
+  -- Une très longue liste se libère sans vider la pile.
+  local liste: Noeud? = nil
+  for i = 1, 200000 do
+    liste = { valeur = i, suivant = liste }
+  end
+  print(longueur(liste))
+end
