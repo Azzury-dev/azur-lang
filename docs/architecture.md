@@ -4,8 +4,8 @@
 
 ## Outils utilisés
 
-Versions vérifiées le 23 décembre 2026 : LLVM 23.1.5, GCC 16.2.1. L'API de LLVM
-change entre versions majeures : si `codegen.c` ne compile plus après une mise
+Versions vérifiées le 24 décembre 2026 : LLVM 23.1.7, GCC 16.2.1, glibc
+2.44+r95, Valgrind 3.25.1. L'API de LLVM change entre versions majeures : si `codegen.c` ne compile plus après une mise
 à jour, compare d'abord avec `llvm-config --version`.
 
 ## Le trajet d'un programme
@@ -82,9 +82,7 @@ la fonction `diagnostic_report_...` dont la forme convient.
 - `make valgrind` : relance tout en cherchant les fuites et accès invalides.
   Sur Arch, Valgrind télécharge les symboles de la glibc. S'il refuse de démarrer
   (« function redirection »), la glibc n'est plus à jour : `sudo pacman -Syu`.
-- `make asan` : cherche les mêmes problèmes avec AddressSanitizer. Il remplace
-  Valgrind en attendant : au 23 décembre 2026, Valgrind ne démarre pas ici, car
-  la glibc installée (2.44+r78) n'a plus de symboles en ligne.
+- `make asan` : cherche les mêmes problèmes avec AddressSanitizer, plus vite.
 - `tests/test_lexer.c` : teste le lexer directement.
 - `tests/run_programs.sh` : teste le compilateur entier sur trois dossiers.
   - `tests/errors/NOM.azr` : programme fautif, message attendu dans `NOM.expected`.
