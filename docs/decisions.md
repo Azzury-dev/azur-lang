@@ -186,3 +186,6 @@ So the priorities are the library and `x or value`, before the shortcuts.
 | Error in a coroutine | Goes through `resume` | In Lua, forgetting to test `ok` hides the error. |
 | Values exchanged | `any` | A typed coroutine would need generics. A captured variable gives typed values. |
 | Changing stacks | `ucontext`, of the C library | Slower than assembly (0.5 microsecond for a round trip), but readable and portable. |
+| Network | Through libcurl, one call at a time | Certificates, proxies and compression are difficult to do well. Waiting is the simplest to read. With several things to watch, `receive(timeout)` gives back control. |
+| Lost WebSocket connection | `receive` gives `nil` and `close_code` 1006, as in browsers | A server that leaves is not a mistake of the program. |
+| `library.a` | An archive in place of `library.o` | The linker takes `network.o`, and so libcurl, only if it is needed. |

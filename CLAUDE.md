@@ -32,10 +32,11 @@ understand, not the cleverest one.
   - files.c, sha256.c, version.c: files and folders, fingerprints, version numbers.
 - runtime/prelude.azr: functions provided by Azur, written in Azur.
 - runtime/std/*.azr: what `import "std/..."` gives: json, file, math, time,
-  coroutine.
+  coroutine, http, websocket.
 - runtime/runtime.c: linked into every Azur program (print, runtime errors).
 - runtime/library.c: the C part of runtime/std (files, time, random numbers).
 - runtime/coroutine.c: the C part of std/coroutine.
+- runtime/network.c: the C part of std/http and std/websocket, the only file that uses libcurl.
 - Makefile: build, tests, Valgrind.
 - examples/: programs to try. benchmarks/: comparison programs and their results.
 - Short functions (aim for 40 lines at most), one job each.

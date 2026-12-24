@@ -1,0 +1,89 @@
+-- Role: std/http, to call a web server.
+-- Receives: an address http:// or https://, and what to send.
+-- Produces: the Response. A status like 404 is a response; error is called if there is none.
+--
+-- The program waits for the end of each request.
+
+extern "curl" function azur_rt_http_request(method: string, url: string, headers: {string}, body: string, timeout: float): {string}
+
+export type Response = {
+  status: int, -- 200 if all went well, 404 if the page does not exist...
+  body: string,
+  headers: {[string]: string}, -- The names are in lower case.
+}
+
+function check_text(name: string, text: string)
+  for i = 1, #text do
+    local byte = text:byte(i) or 0
+    if byte < 32 or byte == 127 then
+      error(`http: forbidden character in {name}`)
+    end
+  end
+end
+
+-- "Name: value" lines for curl. For it, "Name;" is a header without a value, and "Name:"
+-- removes one that it adds by itself.
+export function header_lines(headers: {[string]: string}?): {string}
+  local lines = { "Expect:" }
+  local has_type = false
+  if headers ~= nil then
+    for name, value in pairs(headers) do
+      check_text("a header", name .. value)
+      if name == "" or name:contains(":") or name:contains(";") then
+        error(`http: wrong header name: "{name}"`)
+      end
+      if name:lower() == "content-type" then has_type = true end
+      if value:trim() == "" then
+        lines[#lines + 1] = name .. ";"
+      else
+        lines[#lines + 1] = `{name}: {value}`
+      end
+    end
+  end
+  if not has_type then lines[#lines + 1] = "Content-Type:" end
+  return lines
+end
+
+export function check_url(url: string, timeout: float)
+  check_text("the address", url)
+  if not (timeout > 0.0 and timeout <= 1000000.0) then
+    error(`http: {timeout} is not a possible timeout`)
+  end
+end
+
+function read_headers(answer: {string}): {[string]: string}
+  local headers: {[string]: string} = {}
+  for i = 3, #answer do
+    local line = answer[i]
+    local colon = line:find(":") or 1
+    local name = line:sub(1, colon - 1):trim():lower()
+    local value = line:sub(colon + 1):trim()
+    local previous = headers[name]
+    if previous ~= nil then value = previous .. ", " .. value end
+    headers[name] = value
+  end
+  return headers
+end
+
+-- Any method: "GET", "PUT", "DELETE"... timeout is in seconds, 30 by default.
+export function request(method: string, url: string, body: string?, headers: {[string]: string}?, timeout: float?): Response
+  local seconds = timeout or 30.0
+  check_url(url, seconds)
+  if method == "" or method ~= method:upper() or method:contains(" ") then
+    error(`http: wrong method: "{method}"`)
+  end
+  check_text("the method", method)
+  local answer = azur_rt_http_request(method, url, header_lines(headers), body or "", seconds)
+  if #answer == 1 then
+    error(`http: {method} {url}: {answer[1]}`)
+  end
+  return { status = answer[1]:to_int() or 0, body = answer[2], headers = read_headers(answer) }
+end
+
+export function get(url: string, headers: {[string]: string}?): Response
+  return request("GET", url, nil, headers)
+end
+
+export function post(url: string, body: string, headers: {[string]: string}?): Response
+  return request("POST", url, body, headers)
+end

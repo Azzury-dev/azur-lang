@@ -492,6 +492,10 @@ v0.1 extends some of these rules to `float` and `string`: see the next section.
 - **Abandoned coroutine**: freed like any object, with everything its calls in progress hold. None of its code runs again.
 - **Stack**: 4 MB per coroutine, that Linux only gives as it is used. An infinite recursion gives error E0210.
 
+- **`std/http`**: `http.get(url, headers)`, `http.post(url, body, headers)` and `http.request(method, url, body, headers, timeout)`, whose last arguments can be missing. They give an `http.Response`: `status`, `body` and `headers`, whose names are in lower case. A status like 404 is a response. Without a response, `error`: no network, or more than `timeout` seconds in all, 30 by default. Redirections are followed, 10 at most.
+- **`std/websocket`**: `websocket.connect(url, headers, timeout)` gives a `websocket.Socket`. `socket:send(text)`, `socket:receive(timeout)`, `socket:close(code)`, `socket:is_open()`, `socket:close_code()`. `receive` gives `nil` if nothing came in time, or if the connection is closed. Without a timeout, it waits as long as needed. The pings of the server get their answer during `receive`. A socket that nothing refers to is closed.
+- **libcurl**: only the programs that import one of these two need it. The certificates of `https://` and `wss://` are always checked.
+
 ### Comparative test at v0.2
 
 Five small programs are written in Azur, Python, JavaScript and Rust. Three measurements decide what comes next: speed, code length and the number of attempts by the AI before a correct program. If Azur wins on none, the project stops or changes its goal.

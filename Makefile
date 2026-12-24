@@ -49,7 +49,7 @@ build/%.o: runtime/%.c | build
 	$(CC) $(CFLAGS) -O2 -ffunction-sections -fdata-sections -MMD -c $< -o $@
 
 # In an archive, the linker only takes the files that the program needs.
-build/library.a: build/library.o build/coroutine.o
+build/library.a: build/library.o build/coroutine.o build/network.o
 	$(AR) rcs $@ $^
 
 build/%.o: tests/%.c | build
@@ -65,11 +65,13 @@ test: build/azur build/test_lexer
 	tests/run_build.sh build/azur
 	tests/run_format.sh build/azur
 	tests/run_packages.sh build/azur
+	tests/run_network.sh build/azur
 	tests/run_guide.sh build/azur
 	tests/run_leaks.sh build/azur
 
 valgrind: build/azur build/test_lexer
 	tests/run_valgrind.sh
+	tests/run_network.sh build/azur valgrind --quiet --leak-check=full
 
 # Built separately: the normal .o files do not contain these checks.
 asan: $(RUNTIME) $(LIBRARY) | build

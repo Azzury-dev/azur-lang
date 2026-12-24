@@ -1,0 +1,65 @@
+import "std/websocket" as websocket
+
+function show(message: string?)
+  print(message or "(nothing)")
+end
+
+function send(socket: websocket.Socket)
+  socket:send("too late")
+end
+
+function main()
+  local server = "ws://127.0.0.1:" .. program_args()[1]
+  local socket = websocket.connect(server .. "/ws")
+  print(socket:is_open())
+  socket:send("héllo")
+  show(socket:receive())
+  socket:send("")
+  show(socket:receive())
+  show(socket:receive(0.0))
+  show(socket:receive(0.05))
+  socket:send("parts")
+  show(socket:receive())
+  show(socket:receive())
+
+  -- Half of the message is there when the time is over: nothing must be lost.
+  socket:send("wait")
+  show(socket:receive(0.2))
+  show(socket:receive(5.0))
+
+  local long = ("0123456789"):rep(300000)
+  socket:send(long)
+  print((socket:receive() or "") == long)
+
+  socket:send("close")
+  show(socket:receive())
+  print(socket:is_open())
+  print(socket:close_code() or 0)
+  local _, sent = pcall(send, socket)
+  print(sent or "")
+
+  -- The connection is lost, without a close message.
+  local cut = websocket.connect(server .. "/ws")
+  cut:send("cut")
+  show(cut:receive())
+  print(cut:close_code() or 0)
+
+  local ours = websocket.connect(server .. "/ws", { ["X-Test"] = "yes" })
+  ours:close(4000)
+  ours:close()
+  print(ours:close_code() or 0)
+  show(ours:receive())
+
+  local _, _, refused = pcall(websocket.connect, server .. "/unknown", nil, nil)
+  print((refused or ""):starts_with("websocket: " .. server .. "/unknown: "))
+  local _, _, wrong = pcall(websocket.connect, "http://127.0.0.1/", nil, nil)
+  print((wrong or ""):starts_with("websocket: http://127.0.0.1/: "))
+  local fake: websocket.Socket = { handle = { unused = 1 } }
+  local _, not_real = pcall(send, fake)
+  print(not_real or "")
+
+  -- Never closed: it is freed anyway, in the middle of a message.
+  local forgotten = websocket.connect(server .. "/ws")
+  forgotten:send("wait")
+  show(forgotten:receive(0.2))
+end

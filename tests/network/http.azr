@@ -1,0 +1,48 @@
+import "std/http" as http
+
+function show(response: http.Response)
+  print(`{response.status} {response.body}`)
+end
+
+function try(server: string, path: string)
+  local ok, response, message = pcall(http.request, "GET", server .. path, nil, nil, 0.3)
+  if ok and response ~= nil then show(response) end
+  -- What follows the address comes from curl, and changes with its version.
+  local start = "http: GET " .. server .. path .. ": "
+  print(path .. " " .. string((message or ""):starts_with(start)))
+end
+
+function wrong(url: string, headers: {[string]: string}?)
+  local ok, _, message = pcall(http.get, url, headers)
+  print(message or "no error")
+end
+
+function main()
+  local server = "http://127.0.0.1:" .. program_args()[1]
+  local hello = http.get(server .. "/hello")
+  show(hello)
+  print(hello.headers["x-test"] or "missing")
+  print(hello.headers["x-empty"] or "missing")
+  print(hello.headers["content-length"] or "missing")
+  show(http.get(server .. "/echo", { ["X-Test"] = "yes" }))
+  show(http.post(server .. "/echo", "body " .. char(0) .. " end", { ["Content-Type"] = "text/plain" }))
+  show(http.post(server .. "/echo", ""))
+  show(http.request("DELETE", server .. "/echo"))
+  show(http.request("PATCH", server .. "/echo", "part"))
+  show(http.request("HEAD", server .. "/hello"))
+  show(http.get(server .. "/unknown"))
+  local redirected = http.get(server .. "/redirect")
+  show(redirected)
+  print(redirected.headers["x-test"] or "missing")
+  local bytes = http.get(server .. "/bytes").body
+  print(#bytes)
+  print(bytes:byte(256000) or -1)
+  try(server, "/file")
+  try(server, "/slow")
+  try(server, "/cut")
+  try("file://", "/etc/passwd")
+  try("http://", "a b/")
+  wrong("http://a/\r\nX: y")
+  wrong(server .. "/echo", { ["A"] = "b\r\nHost: c" })
+  wrong(server .. "/echo", { ["A: b"] = "c" })
+end

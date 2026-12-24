@@ -222,6 +222,12 @@ When compiling, `packages_check` compares each imported package with `azur.lock`
 return with `azur_rt_has_failed`: each function in progress releases its objects, as for an error.
 `is_cancelled` prevents a `pcall` from stopping this error.
 
+## Network
+
+`runtime/network.c` calls libcurl. A `Connection` starts like any object, with a counter and a
+`destroy` function: Azur sees a table of type `Handle`, frees it like the others, and `destroy`
+closes the connection. `tests/run_network.sh` starts a server in Python on this computer.
+
 ## Memory
 
 A struct, an array or a `string` created at run time is a counted object: `Object` in `runtime.c`. Its

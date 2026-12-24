@@ -1,0 +1,74 @@
+-- Role: std/websocket, a connection where both sides send messages at any time.
+-- Receives: an address ws:// or wss://.
+-- Produces: a Socket. It is closed when nothing refers to it any more.
+
+import "std/http" as http
+
+extern "curl" function azur_rt_websocket_connect(url: string, headers: {string}, timeout: float): Handle
+extern "curl" function azur_rt_websocket_is_real(handle: Handle): bool
+extern "curl" function azur_rt_websocket_error(handle: Handle): string
+extern "curl" function azur_rt_websocket_is_open(handle: Handle): bool
+extern "curl" function azur_rt_websocket_close_code(handle: Handle): int
+extern "curl" function azur_rt_websocket_send(handle: Handle, text: string): bool
+extern "curl" function azur_rt_websocket_receive(handle: Handle, timeout: float): string?
+extern "curl" function azur_rt_websocket_close(handle: Handle, code: int)
+
+-- Created by the runtime, which keeps its own data after this field.
+type Handle = { unused: int }
+
+export type Socket = { handle: Handle }
+
+-- timeout is in seconds, 30 by default.
+export function connect(url: string, headers: {[string]: string}?, timeout: float?): Socket
+  local seconds = timeout or 30.0
+  http.check_url(url, seconds)
+  local handle = azur_rt_websocket_connect(url, http.header_lines(headers), seconds)
+  if not azur_rt_websocket_is_open(handle) then
+    error(`websocket: {url}: {azur_rt_websocket_error(handle)}`)
+  end
+  return { handle = handle }
+end
+
+function real_handle(socket: Socket): Handle
+  if not azur_rt_websocket_is_real(socket.handle) then
+    error("websocket: this socket does not come from connect")
+  end
+  return socket.handle
+end
+
+export function Socket.is_open(self: Socket): bool
+  return azur_rt_websocket_is_open(real_handle(self))
+end
+
+export function Socket.send(self: Socket, text: string)
+  local handle = real_handle(self)
+  if not azur_rt_websocket_is_open(handle) or not azur_rt_websocket_send(handle, text) then
+    error("websocket: the connection is closed")
+  end
+end
+
+-- The next message. Without a timeout, waits as long as needed. nil if nothing came in time,
+-- or if the connection is closed: is_open tells which.
+export function Socket.receive(self: Socket, timeout: float?): string?
+  local seconds = timeout or -1.0
+  if timeout ~= nil and not (seconds >= 0.0 and seconds <= 1000000000.0) then
+    error(`websocket: {seconds} is not a possible timeout`)
+  end
+  return azur_rt_websocket_receive(real_handle(self), seconds)
+end
+
+-- Why the connection was closed: 1000 is a normal end, 1006 a lost connection. nil if it is
+-- open.
+export function Socket.close_code(self: Socket): int?
+  if self:is_open() then return nil end
+  return azur_rt_websocket_close_code(real_handle(self))
+end
+
+-- Does nothing if it is already closed. code is 1000 by default.
+export function Socket.close(self: Socket, code: int?)
+  local number = code or 1000
+  if number < 1000 or number > 4999 then
+    error(`websocket: {number} is not a possible code`)
+  end
+  azur_rt_websocket_close(real_handle(self), number)
+end
