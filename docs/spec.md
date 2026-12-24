@@ -341,7 +341,7 @@ v0.1 extends some of these rules to `float` and `string`: see the next section.
 
 - **Declaring a type**: `type Point = { x: int, y: int }`, only at file level, before or after its use. A type contains at least one field, and can contain itself. A trailing comma is allowed.
 - **Creating a struct**: `{ x = 1, y = 2 }`. The type comes from where the table goes: variable with a written type, field, argument or returned value. `local p = { x = 1, y = 2 }` is therefore an error. All fields are mandatory, in any order, except those of type `T?` which are then `nil`.
-- **Fields**: `p.x` reads, `p.x = 3` writes. The name of a field can be that of a function or of a type.
+- **Fields**: `p.x` reads, `p.x = 3` writes. The name of a field can be that of a function or of a type, or a keyword that Lua does not have: `type`, `as`, `import`, `export`, `extern`, `continue`, `weak`, `pcall`, `requires`, `ensures`.
 - **Reference**: `local q = p` refers to the same table. `==` and `~=` tell whether it is the same table, not whether the content is equal.
 - **`print`**: refuses a table and a `T?`.
 - **Arrays**: `{int}` is an array of `int`s. `{ 1, 2, 3 }` is understood alone from its first value, `{}` needs a type: `local t: {int} = {}`. `#t` gives its length.

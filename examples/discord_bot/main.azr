@@ -1,0 +1,12 @@
+-- Discord bot that answers /ping. Run it with:
+--   azur install
+--   DISCORD_TOKEN=... azur run main.azr
+import "pkg/discord" as discord
+
+function main()
+  local bot = discord.create()
+  bot:command("ping", "Answers pong", function(interaction)
+    interaction:reply(`Pong, {interaction.user}!`)
+  end)
+  bot:run()
+end

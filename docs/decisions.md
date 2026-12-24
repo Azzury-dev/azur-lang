@@ -200,3 +200,12 @@ So the priorities are the library and `x or value`, before the shortcuts.
 | Checked files | When opened and saved, not at each key | `azur check` reads the files on disk. |
 | Pings of a WebSocket | Answered by `network.c`, not by libcurl | With a server that sends pings without stopping, libcurl kept `receive` well after its timeout. |
 | `make valgrind` | 6 programs at a time | One per core used more than 5 GB of memory. |
+
+## v1.0-rc1
+
+| Subject | Decision | Reason |
+| --- | --- | --- |
+| Fields called `type`, `as`... | Allowed, for the keywords that Lua does not have | JSON data often has a `type`. In Lua, `end` and the others are not allowed either. |
+| Discord package | In `packages/discord`, used by its folder | It is an example of a package. To publish it, copy it into its own repository. |
+| Tests of the Discord package | An imitation of Discord on this computer, given by `DISCORD_API` | No token and no Internet in the tests. |
+| `bot.mjs` and `bot.py` | Without a Discord library | They do the same work as the Azur package, so the comparison is honest. |

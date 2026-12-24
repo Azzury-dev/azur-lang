@@ -1,0 +1,17 @@
+-- The words that Azur adds to those of Lua can name fields.
+type Message = { type: int, weak: string, import: bool, weak extern: Message? }
+
+function main()
+  local message: Message = { type = 1, weak = "w", import = true }
+  message.type += 1
+  message.extern = message
+  print(message.type)
+  print(message.weak)
+  print(message.import)
+  local data: any = { type = "a", continue = 2, as = { export = 3 }, pcall = 4 }
+  print(data.type)
+  print(data.continue)
+  print(data.as.export)
+  data.requires = type(data.pcall)
+  print(data.requires)
+end

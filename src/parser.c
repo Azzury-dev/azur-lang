@@ -137,6 +137,37 @@ static Token expect_name(Parser *parser) {
     return token;
 }
 
+// The words that Azur adds to those of Lua can still name a field: { type = 1 }, x.type. They
+// are frequent in JSON.
+static bool can_name_field(TokenKind kind) {
+    switch (kind) {
+    case TOKEN_IDENTIFIER:
+    case TOKEN_AS:
+    case TOKEN_CONTINUE:
+    case TOKEN_ENSURES:
+    case TOKEN_EXPORT:
+    case TOKEN_EXTERN:
+    case TOKEN_IMPORT:
+    case TOKEN_PCALL:
+    case TOKEN_REQUIRES:
+    case TOKEN_TYPE:
+    case TOKEN_WEAK:
+        return true;
+    default:
+        return false;
+    }
+}
+
+static Token expect_field_name(Parser *parser) {
+    Token name = parser->current;
+    if (!can_name_field(name.kind)) {
+        return expect_name(parser); // Reports the error.
+    }
+    advance(parser);
+    name.kind = TOKEN_IDENTIFIER;
+    return name;
+}
+
 // --- Depth ---
 // Two measures are needed. depth limits the parser's recursion:
 // parentheses, nested blocks. height limits the height of the tree, because
@@ -366,9 +397,8 @@ static Expression *parse_table_entry(Parser *parser) {
         key = parse_expression(parser);
         expect(parser, TOKEN_RIGHT_BRACKET);
         expect(parser, TOKEN_ASSIGN);
-    } else if (check(parser, TOKEN_IDENTIFIER) && next_kind(parser) == TOKEN_ASSIGN) {
-        name = parser->current;
-        advance(parser);
+    } else if (can_name_field(parser->current.kind) && next_kind(parser) == TOKEN_ASSIGN) {
+        name = expect_field_name(parser);
         advance(parser);
     }
     Expression *value = parse_expression(parser);
@@ -428,7 +458,7 @@ static void parse_arguments(Parser *parser, Expression *call, Expression **slot)
 
 // "." NAME. The dot is already consumed.
 static Expression *parse_field_access(Parser *parser, Expression *owner) {
-    Expression *access = ast_new_expression(EXPRESSION_FIELD, expect_name(parser));
+    Expression *access = ast_new_expression(EXPRESSION_FIELD, expect_field_name(parser));
     access->left = owner;
     return access;
 }
@@ -985,8 +1015,8 @@ static Statement *parse_block(Parser *parser) {
 
 // field = ["weak"] NAME ":" type
 static Field *parse_field(Parser *parser) {
-    bool is_weak = match(parser, TOKEN_WEAK);
-    Token name = expect_name(parser);
+    bool is_weak = next_kind(parser) != TOKEN_COLON && match(parser, TOKEN_WEAK);
+    Token name = expect_field_name(parser);
     expect(parser, TOKEN_COLON);
     Field *field = ast_new_field(name, parse_type(parser));
     field->is_weak = is_weak;

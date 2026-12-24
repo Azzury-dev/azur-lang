@@ -69,12 +69,14 @@ test: build/azur build/test_lexer
 	tests/run_format.sh build/azur
 	tests/run_packages.sh build/azur
 	tests/run_network.sh build/azur
+	tests/run_discord.sh build/azur
 	tests/run_guide.sh build/azur
 	tests/run_leaks.sh build/azur
 
 valgrind: build/azur build/test_lexer
 	tests/run_valgrind.sh
 	tests/run_network.sh build/azur valgrind --quiet --leak-check=full
+	tests/run_discord.sh build/azur valgrind --quiet --leak-check=full
 
 # Built separately: the normal .o files do not contain these checks.
 asan: $(RUNTIME) $(LIBRARY) | build

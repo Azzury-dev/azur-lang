@@ -1,0 +1,14 @@
+identify
+commands: too many requests
+commands: registered
+answer: type 4, Pong, Alice!
+heartbeats: received
+reconnect: {'close': 4000}
+resume at /resume/ from 2
+answer: type 4, Pong, Alice!
+connection cut
+resume at /resume/ from 3
+invalid session: {'close': 4000}
+identify
+commands: registered
+wrong token

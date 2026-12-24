@@ -112,5 +112,6 @@ overflows. Python programs are shorter. Details, and how to measure again:
 - [docs/spec.md](docs/spec.md): the reference.
 - [docs/architecture.md](docs/architecture.md): how the compiler works, how to change it.
 - [examples](examples): programs to try.
+- [packages/discord](packages/discord): a package, to write a Discord bot.
 
 `make test` runs the tests, which also need Python 3 and Valgrind. License: [MIT](LICENSE).

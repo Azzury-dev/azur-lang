@@ -108,7 +108,7 @@ class Handler(BaseHTTPRequestHandler):
             payload[i] ^= mask[i % 4]
         return first & 0x0F, bytes(payload)
 
-    def talk(self):
+    def accept_websocket(self):
         key = self.headers["Sec-WebSocket-Key"] + GUID
         self.close_connection = True
         self.send_response(101)
@@ -117,6 +117,9 @@ class Handler(BaseHTTPRequestHandler):
         accept = base64.b64encode(hashlib.sha1(key.encode()).digest()).decode()
         self.send_header("Sec-WebSocket-Accept", accept)
         self.end_headers()
+
+    def talk(self):
+        self.accept_websocket()
         while True:
             try:
                 kind, payload = self.read_frame()
@@ -171,7 +174,13 @@ class Server(socketserver.ThreadingTCPServer):
     daemon_threads = True
 
 
-with Server(("127.0.0.1", 0), Handler) as server:
-    with open(sys.argv[1], "w") as file:
-        file.write(str(server.server_address[1]))
-    server.serve_forever()
+def serve(handler):
+    """Writes the port in the file given on the command line, then answers forever."""
+    with Server(("127.0.0.1", 0), handler) as server:
+        with open(sys.argv[1], "w") as file:
+            file.write(str(server.server_address[1]))
+        server.serve_forever()
+
+
+if __name__ == "__main__":
+    serve(Handler)

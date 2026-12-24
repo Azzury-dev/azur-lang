@@ -1,0 +1,276 @@
+-- Role: the package discord, to write a bot that answers slash commands like /ping.
+-- Receives: commands, and the token of the bot in the variable DISCORD_TOKEN.
+-- Produces: a bot that stays connected, and connects again if the connection is lost.
+--
+-- Two connections: http sends (register the commands, answer), and a WebSocket, called the
+-- gateway, receives. Its messages are { op = kind, d = data, s = number, t = event name }.
+-- Reference: https://discord.com/developers/docs/events/gateway
+
+import "std/http" as http
+import "std/json" as json
+import "std/math" as math
+import "std/time" as time
+import "std/websocket" as websocket
+
+extern "c" function getenv(name: c_string): c_string
+
+export type Interaction = {
+  command: string,
+  user: string, -- Name of the person who wrote the command.
+  options: any, -- interaction.options.city, or nil.
+  id: string,
+  token: string, -- Allows only the answer, for 15 minutes.
+  api: string,
+}
+
+type Command = { name: string, description: string, run: (Interaction) -> () }
+
+export type Bot = {
+  token: string,
+  api: string, -- Address of Discord, that the tests replace with DISCORD_API.
+  commands: {Command},
+  -- What is needed to continue after a lost connection without missing an event.
+  session: string?,
+  session_url: string?,
+  sequence: int?, -- Number of the last event received.
+}
+
+-- A connection to the gateway.
+type Connection = { socket: websocket.Socket, interval: float, next_beat: float, is_answered: bool }
+
+-- Values of op.
+local dispatch = 0
+local heartbeat = 1
+local identify = 2
+local resume = 6
+local reconnect = 7
+local invalid_session = 9
+local hello = 10
+local heartbeat_answer = 11
+
+-- The token is only read here. It must never be printed, nor written in a file.
+export function create(): Bot
+  local token = getenv("DISCORD_TOKEN") or ""
+  if token:trim() == "" then
+    error("discord: put the token of the bot in the variable DISCORD_TOKEN")
+  end
+  local api = getenv("DISCORD_API") or "https://discord.com/api/v10"
+  return { token = token:trim(), api = api, commands = {} }
+end
+
+-- run is called each time somebody writes /name. It must answer within 3 seconds.
+export function Bot.command(self: Bot, name: string, description: string, run: (Interaction) -> ())
+  self.commands[#self.commands + 1] = { name = name, description = description, run = run }
+end
+
+-- --- Requests ---
+
+function send_request(method: string, url: string, body: string, headers: {[string]: string}): http.Response
+  return http.request(method, url, body, headers, 10.0)
+end
+
+-- The errors do not contain the address, which can hold a token. what replaces it.
+function call(what: string, method: string, url: string, data: any, token: string?): any
+  local headers: {[string]: string} = { ["Content-Type"] = "application/json", ["User-Agent"] = "DiscordBot (azur, 0.1.0)" }
+  if token ~= nil then headers["Authorization"] = "Bot " .. token end
+  local body = ""
+  if data ~= nil then body = json.encode(data) end
+  local ok, response = pcall(send_request, method, url, body, headers)
+  if response == nil then error(`discord: {what}: no answer`) end
+  if response.status == 429 then -- Too many requests: Discord says how long to wait.
+    time.sleep(to_seconds(json.decode(response.body).retry_after))
+    return call(what, method, url, data, token)
+  end
+  if response.status < 200 or response.status > 299 then
+    error(`discord: {what}: refused with status {response.status}`)
+  end
+  if response.body == "" then return nil end
+  return json.decode(response.body)
+end
+
+-- JSON has a single kind of number: 1 and 1.5 can both come.
+function to_seconds(number: any): float
+  if type(number) == "int" then
+    local whole: int = number
+    return float(whole)
+  end
+  local seconds: float = number or 1.0
+  return seconds
+end
+
+function Interaction.send(self: Interaction, data: any)
+  call("answer to /" .. self.command, "POST", `{self.api}/interactions/{self.id}/{self.token}/callback`, { type = 4, data = data })
+end
+
+-- Answers the command. Only once for each interaction.
+export function Interaction.reply(self: Interaction, text: string)
+  self:send({ content = text })
+end
+
+-- Only the person who wrote the command sees the answer.
+export function Interaction.reply_privately(self: Interaction, text: string)
+  self:send({ content = text, flags = 64 })
+end
+
+function Bot.register_commands(self: Bot, application: string)
+  local list: any = {}
+  for _, command in ipairs(self.commands) do
+    list[#list + 1] = { name = command.name, description = command.description, type = 1 }
+  end
+  call("registering the commands", "PUT", `{self.api}/applications/{application}/commands`, list, self.token)
+end
+
+-- --- Events ---
+
+function read_interaction(self: Bot, data: any): Interaction
+  local options: any = {}
+  if data.data.options ~= nil then
+    for _, option in ipairs(data.data.options) do options[option.name] = option.value end
+  end
+  -- In a server, user is in member. In a private message, it is directly there.
+  local user = data.user
+  if data.member ~= nil then user = data.member.user end
+  return {
+    command = data.data.name,
+    user = user.username,
+    options = options,
+    id = data.id,
+    token = data.token,
+    api = self.api,
+  }
+end
+
+function Bot.run_command(self: Bot, interaction: Interaction)
+  for _, command in ipairs(self.commands) do
+    if command.name == interaction.command then
+      local ok, message = pcall(command.run, interaction)
+      if not ok then print(`/{command.name} failed: {message or ""}`) end
+    end
+  end
+end
+
+function Bot.handle_event(self: Bot, name: string, data: any)
+  if name == "READY" then
+    -- First: after a failure, the next attempt must start a new session and come back here.
+    self:register_commands(data.application.id)
+    self.session = data.session_id
+    self.session_url = data.resume_gateway_url
+    print(`Connected as {data.user.username}`)
+  elseif name == "INTERACTION_CREATE" and data.type == 2 then -- 2 is a slash command.
+    self:run_command(read_interaction(self, data))
+  end
+end
+
+-- --- Gateway ---
+
+function Connection.send(self: Connection, op: int, data: any)
+  self.socket:send(json.encode({ op = op, d = data }))
+end
+
+-- Discord closes the connection if it does not receive a heartbeat at each interval. If
+-- Discord did not answer the previous one, the connection is dead.
+function Connection.beat(self: Connection, sequence: int?)
+  if not self.is_answered then error("no answer from the gateway") end
+  self.is_answered = false
+  self.next_beat = time.clock() + self.interval
+  self:send(heartbeat, sequence)
+end
+
+function Bot.start_session(self: Bot, connection: Connection)
+  if self.session ~= nil then
+    connection:send(resume, { token = self.token, session_id = self.session, seq = self.sequence })
+  else
+    -- intents = 0: slash commands come without asking for anything else.
+    connection:send(identify, {
+      token = self.token,
+      intents = 0,
+      properties = { os = "linux", browser = "azur", device = "azur" },
+    })
+  end
+end
+
+function Bot.forget_session(self: Bot)
+  self.session = nil
+  self.session_url = nil
+  self.sequence = nil
+end
+
+-- Returns false if the connection must be started again.
+function Bot.handle(self: Bot, connection: Connection, message: any): bool
+  if message.s ~= nil then self.sequence = message.s end
+  if message.op == dispatch then
+    self:handle_event(message.t, message.d)
+  elseif message.op == heartbeat then
+    connection.is_answered = true -- Discord asks for it in advance.
+    connection:beat(self.sequence)
+  elseif message.op == heartbeat_answer then
+    connection.is_answered = true
+  elseif message.op == invalid_session then
+    if message.d ~= true then self:forget_session() end
+    time.sleep(1.0 + 4.0 * math.random_float()) -- Asked by Discord.
+    return false
+  elseif message.op == reconnect then
+    return false
+  end
+  return true
+end
+
+function open_gateway(url: string): Connection
+  local socket = websocket.connect(url .. "/?v=10&encoding=json")
+  local first: any = json.decode(socket:receive(10.0) or "null")
+  if first == nil or first.op ~= hello then error("the gateway does not answer") end
+  local interval = to_seconds(first.d.heartbeat_interval) / 1000.0
+  -- The first heartbeat comes at a random time, as Discord asks.
+  local next_beat = time.clock() + interval * math.random_float()
+  return { socket = socket, interval = interval, next_beat = next_beat, is_answered = true }
+end
+
+-- These codes mean that a new attempt would fail too: wrong token, wrong intents...
+function is_final(code: int): bool
+  return code == 4004 or (code >= 4010 and code <= 4014)
+end
+
+-- Stays connected as long as possible. Returns the code of the end.
+function listen(self: Bot, url: string): int
+  local connection = open_gateway(url)
+  local socket = connection.socket
+  self:start_session(connection)
+  while socket:is_open() do
+    local message = socket:receive((connection.next_beat - time.clock()):max(0.0))
+    if message ~= nil then
+      if not self:handle(connection, json.decode(message)) then
+        socket:close(4000) -- With 1000, Discord would forget the session.
+      end
+    end
+    if socket:is_open() and time.clock() >= connection.next_beat then
+      connection:beat(self.sequence)
+    end
+  end
+  return socket:close_code() or 1006
+end
+
+function Bot.gateway_url(self: Bot): string
+  local answer = call("connection", "GET", self.api .. "/gateway/bot", nil, self.token)
+  return answer.url
+end
+
+-- Connects the bot, and only comes back with an error, if a new attempt would be useless.
+export function Bot.run(self: Bot)
+  local first_url = self:gateway_url()
+  local wait = 1.0
+  while true do
+    local start = time.clock()
+    local ok, end_code, message = pcall(listen, self, self.session_url or first_url)
+    local code = end_code or 0
+    if is_final(code) then
+      error(`discord: connection refused with code {code}, check the token of the bot`)
+    end
+    -- The reading position is refused, or the session is too old.
+    if code == 4007 or code == 4009 then self:forget_session() end
+    if not ok then self.session_url = nil end -- Perhaps this address does not exist any more.
+    if time.clock() - start > 60.0 then wait = 1.0 end -- It worked for a while.
+    print(`Connection lost ({message or string(code)}), new attempt`)
+    time.sleep(wait)
+    wait = (wait * 2.0):min(60.0)
+  end
+end

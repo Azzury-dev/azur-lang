@@ -11,7 +11,7 @@ rm -rf "$directory"
 mkdir -p "$directory"
 failures=0
 
-python3 tests/network/server.py "$directory/port" 2>"$directory/server_errors" &
+python3 -B tests/network/server.py "$directory/port" 2>"$directory/server_errors" &
 server=$!
 trap 'kill "$server" 2>/dev/null' EXIT
 tries=0
