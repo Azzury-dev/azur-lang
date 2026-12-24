@@ -88,3 +88,12 @@ ou dit le contraire.
 | `export` | Pas sur un `local` | Un module garde la maîtrise de ses variables. On peut l'ajouter plus tard sans rien casser. |
 | Méthode exportée | Suit son type partout | Sinon `joueur.arme:frapper()` obligerait à importer `arme` sans le citer. |
 | Type privé dans une fonction exportée | Permis | Sert à cacher des détails. Le refuser obligerait à tout exporter. |
+
+## v0.4
+
+| Sujet | Décision | Raison |
+| --- | --- | --- |
+| Ordre de `pairs` | L'ordre d'ajout | Le même programme affiche toujours la même chose. Lua ne promet aucun ordre, donc rien n'est cassé. |
+| Clé ajoutée pendant `pairs` | Erreur E0213, à l'exécution | En Lua, le parcours devient imprévisible. Une erreur claire vaut mieux. |
+| `#d` | Nombre de clés | Utile, et gratuit : ce nombre est déjà connu. Un transpileur Luau devra le compter avec une fonction. |
+| Clés permises | `string` et `int` | Une table comme clé se comparerait par adresse, et un `float` pose le problème de `nan`. |

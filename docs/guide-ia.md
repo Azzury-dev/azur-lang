@@ -97,7 +97,11 @@ end
 - **Tableaux** : de `1` à `#t`. Lire ailleurs arrête le programme : pas de `nil`. Un tableau
   vide demande un type : `local t: {int} = {}`. On ajoute seulement à la
   case `#t + 1` : `t[#t + 1] = v`, et on retire seulement la dernière : `t[#t] = nil`. Il n'y a
-  ni `table.insert`, ni `table.sort`, ni dictionnaire, ni `pairs`.
+  ni `table.insert`, ni `table.sort`.
+- **Dictionnaires** : `local d: {[string]: int} = {}`, clés `string` ou `int`. `d[k]` est un
+  `int?` : `local v = d[k]` puis `if v ~= nil then`. `d[k] = nil` retire, `#d` compte les clés.
+- **Parcours** : `for k, v in pairs(d) do`, dans l'ordre d'ajout, sans ajouter de clé pendant
+  ce temps, et `for i, v in ipairs(t) do`.
 - **Contrats**, facultatifs, entre la signature et le corps : `requires n > 0`, vérifié à
   l'entrée, et `ensures result >= 0`, vérifié au retour.
 - **Modules** : `import "dossier/joueur" as joueur` en haut du fichier, chemin sans `.azr` et

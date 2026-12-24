@@ -1,0 +1,22 @@
+tests/errors/dictionaries.azr:3:21: erreur E0164 : une clé de dictionnaire est un string ou un int : '{[float]: int}'
+tests/errors/dictionaries.azr:3:40: erreur E0165 : un dictionnaire ne peut pas contenir nil : une clé absente donne déjà nil : '{[string]: int?}'
+tests/errors/dictionaries.azr:3:63: erreur E0103 : type inconnu : 'Rien'
+tests/errors/dictionaries.azr:7:47: erreur E0138 : mauvais type pour une valeur de '{[string]: int}' : int attendu, string reçu
+tests/errors/dictionaries.azr:7:53: erreur E0166 : mauvais type pour une clé de '{[string]: int}' : string attendu, int reçu
+tests/errors/dictionaries.azr:7:61: erreur E0167 : clé absente, écris [clé] = valeur ou nom = valeur dans : '{[string]: int}'
+tests/errors/dictionaries.azr:8:29: erreur E0166 : mauvais type pour une clé de '{[int]: int}' : int attendu, string reçu
+tests/errors/dictionaries.azr:9:23: erreur E0137 : un tableau n'a pas de champs, seulement des valeurs : '1'
+tests/errors/dictionaries.azr:10:26: erreur E0129 : nom de champ attendu (champ = valeur) pour une table de type : 'P'
+tests/errors/dictionaries.azr:11:16: erreur E0130 : type à préciser pour cette table (local t: Nom = {...}, local t: {int} = {} ou local t: {[string]: int} = {}) : '{'
+tests/errors/dictionaries.azr:12:5: erreur E0166 : mauvais type pour une clé de '{[string]: int}' : string attendu, int reçu
+tests/errors/dictionaries.azr:13:12: erreur E0138 : mauvais type pour une valeur de '{[string]: int}' : int attendu, string reçu
+tests/errors/dictionaries.azr:14:13: erreur E0138 : mauvais type pour une valeur de '{[string]: int}' : int attendu, int? reçu (à tester avant avec ~= nil, dans une variable)
+tests/errors/dictionaries.azr:15:10: erreur E0109 : mauvais type pour l'opérateur '+' : int attendu, int? reçu (à tester avant avec ~= nil, dans une variable)
+tests/errors/dictionaries.azr:17:5: erreur E0122 : la variable d'un for ne peut pas être modifiée : 'k'
+tests/errors/dictionaries.azr:18:5: erreur E0122 : la variable d'un for ne peut pas être modifiée : 'v'
+tests/errors/dictionaries.azr:20:22: erreur E0168 : mauvais type pour 'ipairs' : tableau attendu, {[string]: int} reçu
+tests/errors/dictionaries.azr:23:18: erreur E0168 : mauvais type pour 'pairs' : dictionnaire attendu, {int} reçu
+tests/errors/dictionaries.azr:25:10: erreur E0104 : variable déjà déclarée dans ce bloc : 'k' (ligne 25)
+tests/errors/dictionaries.azr:27:21: erreur E0101 : variable inconnue : 'inconnu'
+tests/errors/dictionaries.azr:31:7: erreur E0139 : cette valeur n'a pas de cases à lire avec '[' : {[string]: int} attendu, {[string]: int}? reçu (à tester avant avec ~= nil, dans une variable)
+tests/errors/dictionaries.azr:32:9: erreur E0102 : fonction inconnue : 'pairs' (en Azur : for cle, valeur in pairs(d) do)

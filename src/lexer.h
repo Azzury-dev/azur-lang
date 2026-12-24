@@ -35,6 +35,7 @@ typedef enum {
     TOKEN_FUNCTION,
     TOKEN_IF,
     TOKEN_IMPORT,
+    TOKEN_IN,
     TOKEN_LOCAL,
     TOKEN_NIL,
     TOKEN_NOT,

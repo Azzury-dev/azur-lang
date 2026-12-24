@@ -20,7 +20,7 @@ typedef struct {
 static const Keyword keywords[] = {
     {"and", TOKEN_AND},       {"as", TOKEN_AS},
     {"break", TOKEN_BREAK},   {"export", TOKEN_EXPORT},
-    {"import", TOKEN_IMPORT},
+    {"import", TOKEN_IMPORT}, {"in", TOKEN_IN},
     {"do", TOKEN_DO},         {"for", TOKEN_FOR},
     {"else", TOKEN_ELSE},     {"elseif", TOKEN_ELSEIF},
     {"end", TOKEN_END},       {"ensures", TOKEN_ENSURES},
@@ -57,6 +57,7 @@ static const char *const token_names[TOKEN_KIND_COUNT] = {
     [TOKEN_FUNCTION] = "function",
     [TOKEN_IF] = "if",
     [TOKEN_IMPORT] = "import",
+    [TOKEN_IN] = "in",
     [TOKEN_LOCAL] = "local",
     [TOKEN_NIL] = "nil",
     [TOKEN_NOT] = "not",

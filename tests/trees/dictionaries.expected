@@ -1,0 +1,7 @@
+function f(d: {[string]: {[int]: float}}): {[int]: bool}?
+  for cle, valeur in pairs(d)
+    d[cle] = {[1] = 2.0, [(2 + 1)] = 3.0}
+  for i in ipairs({1, 2})
+  local t: {[string]: int} = {a = 1, ["b"] = 2}
+  return nil
+function main()

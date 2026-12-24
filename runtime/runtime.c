@@ -51,6 +51,29 @@ typedef struct {
     char *data;       // Les valeurs, l'une après l'autre.
 } Array;
 
+// Une clé de dictionnaire et sa valeur.
+typedef struct {
+    int64_t key;   // L'int, ou l'adresse du String.
+    int64_t value; // Assez grand pour tous les types d'Azur. Écrit par codegen.c.
+    uint64_t hash;
+    bool is_removed;
+} Entry;
+
+// Dictionnaire. entries garde l'ordre d'ajout. slots sert à trouver une clé : on commence à
+// la place que donne son hash, et on avance jusqu'à la trouver ou jusqu'à une place vide.
+// codegen.c lit directement length et additions (dictionary_layout).
+typedef struct {
+    Object object;
+    int64_t length;      // Nombre de clés présentes.
+    int64_t additions;   // Nombre de clés ajoutées depuis sa création.
+    int64_t entry_count; // Cases utilisées dans entries, clés retirées comprises.
+    int64_t capacity;    // Cases réservées : 0 ou une puissance de 2.
+    Entry *entries;
+    int64_t *slots; // 2 * capacity places : 0 si vide, sinon le rang dans entries plus 1.
+    bool has_string_keys;
+    bool has_objects; // Les valeurs sont des objets.
+} Dictionary;
+
 void azur_rt_destroy(Object *object);
 void azur_rt_release(Object *object);
 void azur_rt_drop(Object *object, Object **dead);
@@ -83,6 +106,12 @@ void azur_rt_array_append(const char *file, int64_t line, int64_t column, Array 
                           int64_t index, int64_t element_size);
 void azur_rt_array_remove(const char *file, int64_t line, int64_t column, Array *array,
                           int64_t index);
+Dictionary *azur_rt_new_dictionary(bool has_string_keys, bool has_objects);
+int64_t *azur_rt_dictionary_find(const Dictionary *dictionary, int64_t key);
+int64_t *azur_rt_dictionary_add(Dictionary *dictionary, int64_t key);
+void azur_rt_dictionary_remove(Dictionary *dictionary, int64_t key);
+Entry *azur_rt_dictionary_next(const Dictionary *dictionary, int64_t *position);
+void azur_rt_added_key(const char *file, int64_t line, int64_t column);
 
 // Appelées par prelude.azr.
 String *azur_rt_sub(const String *text, int64_t first, int64_t last);
@@ -113,6 +142,7 @@ void azur_start(void);
     "seule la dernière case peut recevoir nil (indice %" PRId64 ", longueur %" PRId64 ")"
 #define C_INT_MESSAGE "cet int ne tient pas dans un c_int (32 bits)"
 #define CONTRACT_MESSAGE "contrat non respecté : "
+#define ADDED_KEY_MESSAGE "clé ajoutée au dictionnaire pendant son parcours par pairs"
 #define STACK_MESSAGE                                                               \
     "azur: erreur E0210 : trop d'appels imbriqués, sans doute une récursion infinie\n"
 #define OUTPUT_MESSAGE "azur: erreur E0203 : écriture de la sortie impossible\n"
@@ -169,6 +199,10 @@ void azur_rt_conversion(const char *file, int64_t line, int64_t column) {
 
 void azur_rt_c_int(const char *file, int64_t line, int64_t column) {
     raise_text(file, line, column, "E0209", C_INT_MESSAGE);
+}
+
+void azur_rt_added_key(const char *file, int64_t line, int64_t column) {
+    raise_text(file, line, column, "E0213", ADDED_KEY_MESSAGE);
 }
 
 // error("...") dans le programme.
@@ -341,6 +375,163 @@ void azur_rt_array_remove(const char *file, int64_t line, int64_t column, Array 
     if (array->object.destroy == destroy_array_of_objects) {
         azur_rt_release(((Object **)array->data)[array->length]);
     }
+}
+
+// --- Dictionnaires ---
+
+static void destroy_dictionary(Object *object, Object **dead) {
+    Dictionary *dictionary = (Dictionary *)object;
+    for (int64_t i = 0; i < dictionary->entry_count; i++) {
+        const Entry *entry = &dictionary->entries[i];
+        if (entry->is_removed) {
+            continue;
+        }
+        if (dictionary->has_string_keys) {
+            azur_rt_drop((Object *)entry->key, dead);
+        }
+        if (dictionary->has_objects) {
+            azur_rt_drop((Object *)entry->value, dead);
+        }
+    }
+    free(dictionary->entries);
+    free(dictionary->slots);
+}
+
+Dictionary *azur_rt_new_dictionary(bool has_string_keys, bool has_objects) {
+    Dictionary *dictionary =
+        (Dictionary *)azur_rt_new_object(sizeof(Dictionary), destroy_dictionary);
+    // Tout le reste vaut zéro, sauf l'en-tête déjà rempli.
+    Object header = dictionary->object;
+    *dictionary = (Dictionary){.object = header,
+                               .has_string_keys = has_string_keys,
+                               .has_objects = has_objects};
+    return dictionary;
+}
+
+// Nombre qui dépend de toute la clé, pour répartir les clés dans slots.
+static uint64_t hash_key(const Dictionary *dictionary, int64_t key) {
+    uint64_t hash = 14695981039346656037u; // Méthode FNV-1a, avec ses deux constantes.
+    if (dictionary->has_string_keys) {
+        const String *text = (const String *)key;
+        for (int64_t i = 0; i < text->length; i++) {
+            hash = (hash ^ (unsigned char)text->bytes[i]) * 1099511628211u;
+        }
+    } else {
+        hash = (hash ^ (uint64_t)key) * 1099511628211u;
+    }
+    return hash ^ (hash >> 32); // slots n'utilise que les bits du bas.
+}
+
+static bool is_same_key(const Dictionary *dictionary, int64_t left, int64_t right) {
+    return left == right ||
+           (dictionary->has_string_keys &&
+            azur_rt_string_equal((const String *)left, (const String *)right));
+}
+
+// Renvoie NULL si la clé est absente.
+static Entry *find_entry(const Dictionary *dictionary, int64_t key, uint64_t hash) {
+    if (dictionary->length == 0) {
+        return NULL;
+    }
+    uint64_t mask = (uint64_t)dictionary->capacity * 2 - 1;
+    // Il y a toujours une place vide, car slots est deux fois plus grand que entries.
+    for (uint64_t slot = hash & mask; dictionary->slots[slot] != 0; slot = (slot + 1) & mask) {
+        Entry *entry = &dictionary->entries[dictionary->slots[slot] - 1];
+        if (entry->hash == hash && !entry->is_removed &&
+            is_same_key(dictionary, entry->key, key)) {
+            return entry;
+        }
+    }
+    return NULL;
+}
+
+// Range entry à la fin de entries, où il doit rester une case.
+static Entry *append_entry(Dictionary *dictionary, Entry entry) {
+    uint64_t mask = (uint64_t)dictionary->capacity * 2 - 1;
+    uint64_t slot = entry.hash & mask;
+    while (dictionary->slots[slot] != 0) {
+        slot = (slot + 1) & mask;
+    }
+    Entry *place = &dictionary->entries[dictionary->entry_count];
+    *place = entry;
+    dictionary->entry_count++;
+    dictionary->slots[slot] = dictionary->entry_count;
+    return place;
+}
+
+// Fait de la place : oublie les clés retirées, et réserve deux fois celle qui sert.
+static void grow_dictionary(Dictionary *dictionary) {
+    Entry *old = dictionary->entries;
+    int64_t old_count = dictionary->entry_count;
+    int64_t capacity = 8;
+    while (capacity < dictionary->length * 2) {
+        capacity *= 2;
+    }
+    free(dictionary->slots);
+    dictionary->capacity = capacity;
+    dictionary->entry_count = 0;
+    dictionary->entries = check_memory(calloc((size_t)capacity, sizeof(Entry)));
+    dictionary->slots = check_memory(calloc((size_t)capacity * 2, sizeof(int64_t)));
+    for (int64_t i = 0; i < old_count; i++) {
+        if (!old[i].is_removed) {
+            append_entry(dictionary, old[i]);
+        }
+    }
+    free(old);
+}
+
+// Adresse de la valeur, ou NULL si la clé est absente.
+int64_t *azur_rt_dictionary_find(const Dictionary *dictionary, int64_t key) {
+    Entry *entry = find_entry(dictionary, key, hash_key(dictionary, key));
+    return entry != NULL ? &entry->value : NULL;
+}
+
+// Adresse de la valeur, après avoir ajouté la clé si elle manque. Une nouvelle valeur
+// contient des zéros, donc nil. key reste à l'appelant : le dictionnaire la compte à part.
+int64_t *azur_rt_dictionary_add(Dictionary *dictionary, int64_t key) {
+    uint64_t hash = hash_key(dictionary, key);
+    Entry *entry = find_entry(dictionary, key, hash);
+    if (entry != NULL) {
+        return &entry->value;
+    }
+    if (dictionary->entry_count == dictionary->capacity) {
+        grow_dictionary(dictionary);
+    }
+    if (dictionary->has_string_keys && ((Object *)key)->references >= 0) {
+        ((Object *)key)->references++;
+    }
+    dictionary->length++;
+    dictionary->additions++;
+    return &append_entry(dictionary, (Entry){.key = key, .hash = hash})->value;
+}
+
+// Ne fait rien si la clé est absente, comme en Lua.
+void azur_rt_dictionary_remove(Dictionary *dictionary, int64_t key) {
+    Entry *entry = find_entry(dictionary, key, hash_key(dictionary, key));
+    if (entry == NULL) {
+        return;
+    }
+    // La case reste utilisée : un parcours en cours garde ainsi sa position.
+    entry->is_removed = true;
+    dictionary->length--;
+    if (dictionary->has_string_keys) {
+        azur_rt_release((Object *)entry->key);
+    }
+    if (dictionary->has_objects) {
+        azur_rt_release((Object *)entry->value);
+    }
+}
+
+// Pour pairs : donne la clé suivante à partir de position, qui avance, ou NULL à la fin.
+Entry *azur_rt_dictionary_next(const Dictionary *dictionary, int64_t *position) {
+    while (*position < dictionary->entry_count) {
+        Entry *entry = &dictionary->entries[*position];
+        (*position)++;
+        if (!entry->is_removed) {
+            return entry;
+        }
+    }
+    return NULL;
 }
 
 // --- Texte d'un float ---

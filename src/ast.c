@@ -98,9 +98,14 @@ static void free_expressions(Expression *expression) {
         free_expressions(expression->left);
         free_expressions(expression->right);
         free_expressions(expression->arguments);
+        free_expressions(expression->entry_key);
         free(expression);
         expression = next;
     }
+}
+
+void ast_free_expression(Expression *expression) {
+    free_expressions(expression);
 }
 
 static void free_statements(Statement *statement) {
@@ -194,6 +199,10 @@ static void print_list(const Expression *expression, FILE *output) {
         if (expression->entry_name.length > 0) {
             print_token(expression->entry_name, output);
             fputs(" = ", output);
+        } else if (expression->entry_key != NULL) {
+            fputc('[', output);
+            ast_print_expression(expression->entry_key, output);
+            fputs("] = ", output);
         }
         ast_print_expression(expression, output);
         if (expression->next != NULL) {
@@ -290,6 +299,20 @@ static void print_for_line(const Statement *statement, FILE *output) {
     fputc('\n', output);
 }
 
+static void print_for_each_line(const Statement *statement, FILE *output) {
+    fputs("for ", output);
+    print_token(statement->variable.name, output);
+    if (statement->element.name.length > 0) {
+        fputs(", ", output);
+        print_token(statement->element.name, output);
+    }
+    fputs(" in ", output);
+    print_token(statement->token, output);
+    fputc('(', output);
+    ast_print_expression(statement->value, output);
+    fputs(")\n", output);
+}
+
 static void print_pcall_line(const Statement *statement, FILE *output) {
     const Token names[] = {statement->variable.name, statement->pcall_result.name,
                            statement->pcall_message.name};
@@ -330,6 +353,9 @@ static void print_statement_line(const Statement *statement, FILE *output) {
         break;
     case STATEMENT_FOR:
         print_for_line(statement, output);
+        return;
+    case STATEMENT_FOR_EACH:
+        print_for_each_line(statement, output);
         return;
     case STATEMENT_BREAK:
         fputs("break", output);

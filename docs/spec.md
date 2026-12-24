@@ -397,6 +397,17 @@ La v0.1 étend certaines de ces règles à `float` et `string` : voir la section
 - **`main`** : seule celle du fichier donné à `azur` est lancée. `azur check` accepte un fichier sans `main` s’il a un `export`.
 - **Mots-clés ajoutés** : `pcall`, `requires`, `ensures`, `import`, `export` et `as`. **Nom réservé ajouté** : `error`.
 
+### Détails de la v0.4
+
+- **Dictionnaires** : `{[string]: int}`. Une clé est un `string` ou un `int`. Une valeur ne peut pas être un `T?`.
+- **Créer** : `local d: {[string]: int} = {}` ou `{ bob = 3, ["Léa B"] = 5 }`. Comme en Lua, `bob = 3` a pour clé le texte `"bob"`. Le type doit être écrit, ou venir de l’endroit où va la table.
+- **Lire** : `d[k]` est un `T?`, `nil` si la clé est absente. Pour s’en servir, copie-le dans une variable et teste-la.
+- **Modifier** : `d[k] = v` ajoute ou remplace. `d[k] = nil` retire, et ne fait rien si la clé est absente.
+- **`#d`** : nombre de clés. En Lua, `#` ne sait pas le faire.
+- **Parcourir** : `for clé, valeur in pairs(d) do`, dans l’ordre d’ajout, et `for i, valeur in ipairs(t) do` pour un tableau. La deuxième variable est facultative. `pairs` et `ipairs` n’existent que dans un `for`.
+- **Modifier pendant `pairs`** : remplacer une valeur et retirer une clé sont permis. Ajouter une clé provoque l’erreur E0213.
+- **Mot-clé ajouté** : `in`.
+
 ### Test comparatif à la v0.2
 
 Cinq petits programmes sont écrits en Azur, Python, JavaScript et Rust. Trois mesures décident de la suite : la vitesse, la longueur du code et le nombre d’essais de l’IA avant un programme correct. Si Azur ne gagne sur aucune, le projet s’arrête ou change d’objectif.

@@ -70,7 +70,7 @@ typedef enum {
     EXPRESSION_METHOD_CALL, // token : le nom ; arguments (d'abord la table avant :)
     EXPRESSION_TABLE,    // token : { ; arguments (les valeurs)
     EXPRESSION_FIELD,    // token : le nom du champ ; left (la table)
-    EXPRESSION_INDEX,    // token : [ ; left (le tableau), right (l'indice)
+    EXPRESSION_INDEX,    // token : [ ; left (tableau ou dictionnaire), right (indice ou clé)
 } ExpressionKind;
 
 typedef struct Function Function;
@@ -83,7 +83,9 @@ struct Expression {
     Expression *arguments;
     Expression *next; // Argument suivant du même appel, ou valeur suivante.
     Token module; // Pour l'appel joueur.creer() : joueur. Sinon longueur 0.
-    Token entry_name; // Dans une table, champ qui reçoit cette valeur.
+    // Dans une table, ce qui précède cette valeur : nom = ou [clé] =, ou rien.
+    Token entry_name;
+    Expression *entry_key;
     const Type *type;   // [checker]
     const Type *converted; // [checker] Le T? que devient cette valeur, ou NULL.
     Variable *variable; // [checker] Pour EXPRESSION_VARIABLE.
@@ -102,6 +104,7 @@ typedef enum {
     STATEMENT_IF,     // token : if ou elseif ; value (condition), body, else_body
     STATEMENT_WHILE,  // token : while ; value (condition), body
     STATEMENT_FOR,    // token : le compteur ; value (début), limit, step, body
+    STATEMENT_FOR_EACH, // token : pairs ou ipairs ; value (la table), body, variable, element
     STATEMENT_BREAK,  // token : break
     STATEMENT_RETURN, // token : return ; value, ou NULL sans valeur
 } StatementKind;
@@ -123,6 +126,8 @@ struct Statement {
     Variable variable; // [checker] Celle que déclare un local ou un for, ou le ok d'un pcall.
     Variable pcall_result;  // Une variable sans nom n'est pas demandée par l'auteur.
     Variable pcall_message;
+    Variable element;    // Deuxième variable d'un for ... in, si elle est écrite.
+    Variable collection; // [checker] Variable cachée : la table que parcourt ce for.
 };
 
 typedef struct Parameter Parameter;
@@ -205,6 +210,9 @@ Import *ast_new_import(Token path, Token name);
 Module *ast_new_module(Program *program, char *file, char *source, Module *next);
 Module *ast_main_module(const Program *program);
 Field *ast_new_field(Token name, Type *type);
+
+// Pour une expression qui n'est encore rangée nulle part. NULL est permis.
+void ast_free_expression(Expression *expression);
 
 // Accepte un arbre incomplet, comme celui d'un programme fautif.
 void ast_free_program(Program *program);

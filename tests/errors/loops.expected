@@ -1,7 +1,7 @@
 tests/errors/loops.azr:2:3: erreur E0121 : 'break' en dehors d'une boucle : 'break'
 tests/errors/loops.azr:6:11: erreur E0123 : mauvais type pour une borne ou le pas de 'i' : int attendu, bool reçu
 tests/errors/loops.azr:6:20: erreur E0123 : mauvais type pour une borne ou le pas de 'i' : int attendu, bool reçu
-tests/errors/loops.azr:7:5: erreur E0122 : le compteur d'un for ne peut pas être modifié : 'i'
+tests/errors/loops.azr:7:5: erreur E0122 : la variable d'un for ne peut pas être modifiée : 'i'
 tests/errors/loops.azr:9:9: erreur E0101 : variable inconnue : 'i'
 tests/errors/loops.azr:11:5: erreur E0121 : 'break' en dehors d'une boucle : 'break'
 tests/errors/loops.azr:13:11: erreur E0101 : variable inconnue : 'i'

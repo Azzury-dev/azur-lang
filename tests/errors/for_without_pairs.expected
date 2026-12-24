@@ -1,0 +1,1 @@
+tests/errors/for_without_pairs.azr:2:12: erreur E0026 : écris for i = début, fin do, ou for clé, valeur in pairs(d) do, ou for i, valeur in ipairs(t) do : '=' ou 'in' attendu avant 'b'

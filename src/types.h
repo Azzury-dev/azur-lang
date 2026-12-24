@@ -25,6 +25,7 @@ typedef enum {
     TYPE_NIL,      // La valeur nil, avant qu'on sache quel T? elle devient.
     TYPE_OPTIONAL, // T? : element, ou nil.
     TYPE_ARRAY,    // {T} : tableau d'elements.
+    TYPE_DICTIONARY, // {[K]: T} : des key, chacune avec son element.
     TYPE_STRUCT, // Table avec des champs, déclarée par « type ».
 } TypeKind;
 
@@ -54,7 +55,8 @@ struct Type {
     const char *name; // Tel qu'on l'écrit en Azur, pour les messages.
     Token token;      // Où il est écrit, pour la position des erreurs.
     Token module;     // Pour joueur.Joueur : joueur. Sinon longueur 0.
-    Type *element;    // Pour TYPE_OPTIONAL et TYPE_ARRAY.
+    Type *element;    // Pour TYPE_OPTIONAL, TYPE_ARRAY et TYPE_DICTIONARY.
+    Type *key;        // Pour TYPE_DICTIONARY.
     Structure *structure; // [checker] Pour TYPE_STRUCT.
     Type *next;       // Type suivant dans la TypeList.
 };
@@ -83,6 +85,9 @@ Type *types_new_optional(TypeList *list, Type *element, Token token);
 
 // element entre accolades.
 Type *types_new_array(TypeList *list, Type *element, Token token);
+
+// key entre crochets, puis element, le tout entre accolades.
+Type *types_new_dictionary(TypeList *list, Type *key, Type *element, Token token);
 
 void types_free(TypeList *list);
 

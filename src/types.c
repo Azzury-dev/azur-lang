@@ -67,6 +67,16 @@ Type *types_new_array(TypeList *list, Type *element, Token token) {
     return new_derived(list, TYPE_ARRAY, element, token, "{", "}");
 }
 
+Type *types_new_dictionary(TypeList *list, Type *key, Type *element, Token token) {
+    size_t size = strlen("{[]: }") + strlen(key->name) + strlen(element->name) + 1;
+    char *text = allocate(size);
+    snprintf(text, size, "{[%s]: %s}", key->name, element->name);
+    Type *type = new_type(list, TYPE_DICTIONARY, text, token);
+    type->key = key;
+    type->element = element;
+    return type;
+}
+
 void types_free(TypeList *list) {
     while (list->first != NULL) {
         Type *next = list->first->next;
@@ -78,6 +88,9 @@ void types_free(TypeList *list) {
 
 bool same_type(const Type *left, const Type *right) {
     if (left->kind != right->kind) {
+        return false;
+    }
+    if (left->key != NULL && !same_type(left->key, right->key)) {
         return false;
     }
     if (left->element != NULL) {

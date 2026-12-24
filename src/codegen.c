@@ -55,6 +55,7 @@ typedef struct {
     LLVMTypeRef nothing_type;
     LLVMTypeRef object_type; // Adresse d'un objet compté.
     LLVMTypeRef array_layout; // Array dans runtime.c.
+    LLVMTypeRef dictionary_layout; // Début de Dictionary dans runtime.c.
     LLVMValueRef function;  // Fonction en cours de traduction.
     Function *source;       // La même dans l'arbre.
     bool checks_contracts;  // Faux avec --release.
@@ -86,6 +87,12 @@ typedef struct {
     LLVMValueRef new_array;
     LLVMValueRef array_append;
     LLVMValueRef array_remove;
+    LLVMValueRef new_dictionary;
+    LLVMValueRef dictionary_find;
+    LLVMValueRef dictionary_add;
+    LLVMValueRef dictionary_remove;
+    LLVMValueRef dictionary_next;
+    LLVMValueRef added_key_error;
     LLVMValueRef overflow_error;
     LLVMValueRef division_error;
     LLVMValueRef step_error;
@@ -107,7 +114,7 @@ static bool is_counted(const Type *type) {
         return is_counted(type->element);
     }
     return type->kind == TYPE_STRING || type->kind == TYPE_STRUCT ||
-           type->kind == TYPE_ARRAY;
+           type->kind == TYPE_ARRAY || type->kind == TYPE_DICTIONARY;
 }
 
 // Un T? compté est l'adresse de l'objet, ou l'adresse nulle pour nil. Les autres ont
@@ -128,6 +135,7 @@ static LLVMTypeRef llvm_type(const Codegen *codegen, const Type *type) {
     case TYPE_STRING:
     case TYPE_STRUCT:
     case TYPE_ARRAY:
+    case TYPE_DICTIONARY:
         return codegen->object_type;
     case TYPE_OPTIONAL:
         return is_counted(type)
@@ -280,6 +288,19 @@ static void let_go(Codegen *codegen) {
     Held *held = codegen->held;
     codegen->held = held->previous;
     free(held);
+}
+
+// Range value, que l'on possède, à la place de l'ancienne valeur.
+static void replace_value(Codegen *codegen, const Type *type, LLVMValueRef address,
+                          LLVMValueRef value) {
+    if (!is_counted(type)) {
+        LLVMBuildStore(codegen->builder, value, address);
+        return;
+    }
+    LLVMValueRef old = LLVMBuildLoad2(codegen->builder, codegen->object_type,
+                                      address, "old");
+    LLVMBuildStore(codegen->builder, value, address);
+    release(codegen, old);
 }
 
 // Texte du C, terminé par un '\0', pour les fonctions de runtime.c.
@@ -628,7 +649,7 @@ static bool contains_call(const Expression *expression) {
     }
     for (const Expression *argument = expression->arguments; argument != NULL;
          argument = argument->next) {
-        if (contains_call(argument)) {
+        if (contains_call(argument) || contains_call(argument->entry_key)) {
             return true;
         }
     }
@@ -687,16 +708,13 @@ static LLVMValueRef generate_owned(Codegen *codegen, const Expression *expressio
 
 // Un texte écrit dans le code est une constante du programme, de même forme que les
 // objets de runtime.c (String). Son compteur négatif dit de ne jamais y toucher.
-static LLVMValueRef generate_string(Codegen *codegen, Token token) {
-    char *text = allocate(token.length);
-    size_t length = decode_string(token, text);
+static LLVMValueRef string_constant(Codegen *codegen, const char *text, size_t length) {
     LLVMValueRef fields[] = {
         int_constant(codegen, -1),
         LLVMConstNull(codegen->object_type),
         int_constant(codegen, (int64_t)length),
         LLVMConstStringInContext2(codegen->context, text, length, false),
     };
-    free(text);
 
     LLVMValueRef object = LLVMConstStructInContext(codegen->context, fields, 4, false);
     LLVMValueRef global = LLVMAddGlobal(codegen->module, LLVMTypeOf(object), ".text");
@@ -704,6 +722,14 @@ static LLVMValueRef generate_string(Codegen *codegen, Token token) {
     LLVMSetGlobalConstant(global, true);
     LLVMSetLinkage(global, LLVMPrivateLinkage);
     return global;
+}
+
+static LLVMValueRef generate_string(Codegen *codegen, Token token) {
+    char *text = allocate(token.length);
+    size_t length = decode_string(token, text);
+    LLVMValueRef constant = string_constant(codegen, text, length);
+    free(text);
+    return constant;
 }
 
 // and et or : la partie droite a son propre bloc, sauté si la gauche suffit.
@@ -1032,14 +1058,143 @@ static LLVMValueRef generate_array(Codegen *codegen, const Expression *table) {
     return array;
 }
 
+// --- Dictionnaires ---
+
+// Rang des champs lus dans Dictionary (runtime.c), après l'en-tête.
+enum { DICTIONARY_LENGTH = HEADER_FIELDS, DICTIONARY_ADDITIONS, DICTIONARY_FIELDS };
+
+static LLVMValueRef load_dictionary_field(const Codegen *codegen, LLVMValueRef dictionary,
+                                          unsigned field) {
+    LLVMValueRef address = LLVMBuildStructGEP2(codegen->builder, codegen->dictionary_layout,
+                                               dictionary, field, "dictionary_field");
+    return LLVMBuildLoad2(codegen->builder, codegen->int_type, address, "dictionary_field");
+}
+
+// runtime.c reçoit toutes les clés comme un int : pour un string, c'est son adresse.
+static LLVMValueRef key_to_int(const Codegen *codegen, const Type *dictionary,
+                               LLVMValueRef key) {
+    return is_counted(dictionary->key)
+               ? LLVMBuildPtrToInt(codegen->builder, key, codegen->int_type, "key")
+               : key;
+}
+
+// empty est le nil du type voulu, qui n'est pas compté.
+static LLVMValueRef make_optional(const Codegen *codegen, LLVMValueRef empty,
+                                  LLVMValueRef value) {
+    LLVMValueRef exists = LLVMConstInt(codegen->bool_type, true, false);
+    LLVMValueRef optional =
+        LLVMBuildInsertValue(codegen->builder, empty, exists, 0, "optional");
+    return LLVMBuildInsertValue(codegen->builder, optional, value, 1, "optional");
+}
+
+// Lit la valeur rangée à address, ou donne nil si address est nulle.
+static LLVMValueRef load_optional(Codegen *codegen, const Type *optional,
+                                  LLVMValueRef address, bool lend) {
+    LLVMBuilderRef builder = codegen->builder;
+    LLVMValueRef empty = LLVMConstNull(llvm_type(codegen, optional));
+    LLVMBasicBlockRef start = current_block(codegen);
+    LLVMBasicBlockRef found = new_block(codegen, "found");
+    LLVMBasicBlockRef end = new_block(codegen, "end_find");
+    LLVMBuildCondBr(builder, LLVMBuildIsNull(builder, address, "is_absent"), end, found);
+
+    continue_in(codegen, found);
+    LLVMValueRef value =
+        LLVMBuildLoad2(builder, llvm_type(codegen, optional->element), address, "value");
+    if (!is_counted(optional)) {
+        value = make_optional(codegen, empty, value);
+    } else if (!lend) {
+        retain(codegen, value);
+    }
+    LLVMBuildBr(builder, end);
+
+    continue_in(codegen, end);
+    LLVMValueRef result = LLVMBuildPhi(builder, llvm_type(codegen, optional), "value");
+    LLVMAddIncoming(result, (LLVMValueRef[]){empty, value},
+                    (LLVMBasicBlockRef[]){start, found}, 2);
+    return result;
+}
+
+// d[clé] : la valeur, ou nil.
+static LLVMValueRef generate_lookup(Codegen *codegen, const Expression *access, bool lend) {
+    const Type *type = access->left->type;
+    Operand dictionary =
+        generate_operand(codegen, access->left, !contains_call(access->right));
+    Operand key = generate_operand(codegen, access->right, true);
+    LLVMValueRef arguments[] = {dictionary.value, key_to_int(codegen, type, key.value)};
+    LLVMValueRef address = call_function(codegen, codegen->dictionary_find, arguments, 2);
+    LLVMValueRef value = load_optional(codegen, access->type, address, lend);
+    release_operand(codegen, key);
+    release_operand(codegen, dictionary);
+    return value;
+}
+
+// Range value, que l'on possède. key reste à l'appelant.
+static void set_entry(Codegen *codegen, const Type *type, LLVMValueRef dictionary,
+                      LLVMValueRef key, LLVMValueRef value) {
+    LLVMValueRef arguments[] = {dictionary, key_to_int(codegen, type, key)};
+    LLVMValueRef address = call_function(codegen, codegen->dictionary_add, arguments, 2);
+    replace_value(codegen, type->element, address, value);
+}
+
+// La clé est possédée si elle est comptée.
+static LLVMValueRef generate_key(Codegen *codegen, const Expression *entry) {
+    if (entry->entry_key != NULL) {
+        return generate_owned(codegen, entry->entry_key);
+    }
+    return string_constant(codegen, entry->entry_name.start, entry->entry_name.length);
+}
+
+// Même principe que generate_entries : tout est calculé avant de créer le dictionnaire.
+static LLVMValueRef generate_dictionary(Codegen *codegen, const Expression *table) {
+    const Type *type = table->type;
+    bool has_string_keys = is_counted(type->key);
+    bool has_objects = is_counted(type->element);
+    unsigned length = count_expressions(table->arguments);
+    LLVMValueRef *keys = allocate(length * sizeof(LLVMValueRef));
+    LLVMValueRef *values = allocate(length * sizeof(LLVMValueRef));
+    unsigned index = 0;
+    for (const Expression *entry = table->arguments; entry != NULL; entry = entry->next) {
+        keys[index] = generate_key(codegen, entry);
+        if (has_string_keys) {
+            hold(codegen, keys[index]);
+        }
+        values[index] = generate_owned(codegen, entry);
+        if (has_objects) {
+            hold(codegen, values[index]);
+        }
+        index++;
+    }
+    for (unsigned held = length * (has_string_keys + has_objects); held > 0; held--) {
+        let_go(codegen);
+    }
+
+    LLVMValueRef arguments[] = {LLVMConstInt(codegen->bool_type, has_string_keys, false),
+                                LLVMConstInt(codegen->bool_type, has_objects, false)};
+    LLVMValueRef dictionary =
+        call_function(codegen, codegen->new_dictionary, arguments, 2);
+    for (unsigned i = 0; i < length; i++) {
+        set_entry(codegen, type, dictionary, keys[i], values[i]);
+        if (has_string_keys) {
+            release(codegen, keys[i]);
+        }
+    }
+    free(keys);
+    free(values);
+    return dictionary;
+}
+
 // --- Longueur, opérateurs unaires et appels ---
 
 static LLVMValueRef generate_length(Codegen *codegen, const Expression *measured) {
     Operand operand = generate_operand(codegen, measured, true);
-    LLVMValueRef length =
-        measured->type->kind == TYPE_ARRAY
-            ? load_array_field(codegen, operand.value, ARRAY_LENGTH)
-            : call_function(codegen, codegen->string_length, &operand.value, 1);
+    LLVMValueRef length;
+    if (measured->type->kind == TYPE_ARRAY) {
+        length = load_array_field(codegen, operand.value, ARRAY_LENGTH);
+    } else if (measured->type->kind == TYPE_DICTIONARY) {
+        length = load_dictionary_field(codegen, operand.value, DICTIONARY_LENGTH);
+    } else {
+        length = call_function(codegen, codegen->string_length, &operand.value, 1);
+    }
     release_operand(codegen, operand);
     return length;
 }
@@ -1257,6 +1412,9 @@ static LLVMValueRef generate_variable(Codegen *codegen, const Expression *expres
 
 // Champ, case ou local de fichier.
 static LLVMValueRef generate_access(Codegen *codegen, const Expression *access, bool lend) {
+    if (access->kind == EXPRESSION_INDEX && access->left->type->kind == TYPE_DICTIONARY) {
+        return generate_lookup(codegen, access, lend);
+    }
     if (access->kind == EXPRESSION_INDEX) {
         return generate_index(codegen, access, lend);
     }
@@ -1315,13 +1473,19 @@ static LLVMValueRef convert_to_optional(Codegen *codegen, const Expression *expr
         return value; // Déjà une adresse, nulle pour nil.
     }
     LLVMValueRef empty = LLVMConstNull(llvm_type(codegen, expression->converted));
-    if (expression->kind == EXPRESSION_NIL) {
-        return empty;
+    return expression->kind == EXPRESSION_NIL ? empty
+                                              : make_optional(codegen, empty, value);
+}
+
+static LLVMValueRef generate_table(Codegen *codegen, const Expression *table) {
+    switch (table->type->kind) {
+    case TYPE_ARRAY:
+        return generate_array(codegen, table);
+    case TYPE_DICTIONARY:
+        return generate_dictionary(codegen, table);
+    default:
+        return generate_struct(codegen, table);
     }
-    LLVMValueRef exists = LLVMConstInt(codegen->bool_type, true, false);
-    LLVMValueRef optional =
-        LLVMBuildInsertValue(codegen->builder, empty, exists, 0, "optional");
-    return LLVMBuildInsertValue(codegen->builder, optional, value, 1, "optional");
 }
 
 static LLVMValueRef generate_unconverted(Codegen *codegen, const Expression *expression) {
@@ -1348,8 +1512,7 @@ static LLVMValueRef generate_unconverted(Codegen *codegen, const Expression *exp
     case EXPRESSION_METHOD_CALL:
         return generate_call(codegen, expression);
     case EXPRESSION_TABLE:
-        return expression->type->kind == TYPE_ARRAY ? generate_array(codegen, expression)
-                                                    : generate_struct(codegen, expression);
+        return generate_table(codegen, expression);
     case EXPRESSION_FIELD:
     case EXPRESSION_INDEX:
         return generate_access(codegen, expression, false);
@@ -1405,19 +1568,36 @@ static void generate_if(Codegen *codegen, Statement *statement) {
     continue_in(codegen, end);
 }
 
-// Traduit le corps d'une boucle, puis saute à next.
-static void generate_loop_body(Codegen *codegen, Statement *body,
-                               LLVMBasicBlockRef next, LLVMBasicBlockRef end) {
-    LLVMBasicBlockRef outer_end = codegen->loop_end;
-    Variable *outer_variables = codegen->loop_variables;
+// Ce qu'un break doit savoir de la boucle où il se trouve.
+typedef struct {
+    LLVMBasicBlockRef end;
+    Variable *variables;
+} Loop;
+
+// Début du corps d'une boucle. Renvoie la boucle extérieure, à rendre à leave_loop.
+static Loop enter_loop(Codegen *codegen, LLVMBasicBlockRef end) {
+    Loop outer = {codegen->loop_end, codegen->loop_variables};
     codegen->loop_end = end;
     codegen->loop_variables = codegen->variables;
-    generate_block(codegen, body);
+    return outer;
+}
+
+// Fin du corps : libère les variables créées depuis enter_loop, puis saute à next.
+static void leave_loop(Codegen *codegen, Loop outer, LLVMBasicBlockRef next) {
     if (!block_is_finished(codegen)) {
+        release_variables(codegen, codegen->loop_variables);
         LLVMBuildBr(codegen->builder, next);
     }
-    codegen->loop_end = outer_end;
-    codegen->loop_variables = outer_variables;
+    codegen->variables = codegen->loop_variables;
+    codegen->loop_end = outer.end;
+    codegen->loop_variables = outer.variables;
+}
+
+static void generate_loop_body(Codegen *codegen, Statement *body,
+                               LLVMBasicBlockRef next, LLVMBasicBlockRef end) {
+    Loop outer = enter_loop(codegen, end);
+    generate_block(codegen, body);
+    leave_loop(codegen, outer, next);
 }
 
 static void generate_while(Codegen *codegen, Statement *statement) {
@@ -1433,6 +1613,97 @@ static void generate_while(Codegen *codegen, Statement *statement) {
     continue_in(codegen, body);
     generate_loop_body(codegen, statement->body, condition_block, end);
     continue_in(codegen, end);
+}
+
+// Début du corps d'un for ... in : crée ses variables. address contient leur valeur.
+static void create_loop_variable(Codegen *codegen, Variable *variable, LLVMValueRef address) {
+    if (variable->name.length == 0) {
+        return; // L'auteur ne l'a pas demandée.
+    }
+    LLVMValueRef value = LLVMBuildLoad2(
+        codegen->builder, llvm_type(codegen, variable->type), address, "value");
+    if (is_counted(variable->type)) {
+        retain(codegen, value); // Le corps peut retirer cette valeur de la table.
+    }
+    create_variable(codegen, variable, value);
+}
+
+static void generate_each_body(Codegen *codegen, Statement *statement, LLVMValueRef first,
+                               LLVMValueRef second, LLVMBasicBlockRef next,
+                               LLVMBasicBlockRef end) {
+    Loop outer = enter_loop(codegen, end);
+    create_loop_variable(codegen, &statement->variable, first);
+    create_loop_variable(codegen, &statement->element, second);
+    generate_block(codegen, statement->body);
+    leave_loop(codegen, outer, next);
+}
+
+// for i, valeur in ipairs(t). La longueur est relue à chaque tour : le corps peut ajouter ou
+// retirer des cases.
+static void generate_ipairs(Codegen *codegen, Statement *statement, LLVMBasicBlockRef end) {
+    LLVMBuilderRef builder = codegen->builder;
+    LLVMValueRef position =
+        create_slot(codegen, codegen->int_type, int_constant(codegen, 0), "position");
+    LLVMBasicBlockRef next = new_block(codegen, "next");
+    LLVMBasicBlockRef body = new_block(codegen, "body");
+    LLVMBuildBr(builder, next);
+
+    continue_in(codegen, next);
+    LLVMValueRef array = LLVMBuildLoad2(builder, codegen->object_type,
+                                        statement->collection.storage, "array");
+    LLVMValueRef index = LLVMBuildLoad2(builder, codegen->int_type, position, "index");
+    index = LLVMBuildAdd(builder, index, int_constant(codegen, 1), "index");
+    LLVMBuildStore(builder, index, position);
+    LLVMBuildCondBr(builder, is_outside(codegen, array, index), end, body);
+
+    continue_in(codegen, body);
+    LLVMValueRef element =
+        element_address(codegen, statement->collection.type, array, index);
+    generate_each_body(codegen, statement, position, element, next, end);
+}
+
+// for clé, valeur in pairs(d). Ajouter une clé pourrait changer toutes les positions :
+// c'est une erreur, comme en Lua où le résultat est imprévisible.
+static void generate_pairs(Codegen *codegen, Statement *statement, LLVMBasicBlockRef end) {
+    LLVMBuilderRef builder = codegen->builder;
+    LLVMValueRef dictionary = LLVMBuildLoad2(builder, codegen->object_type,
+                                             statement->collection.storage, "dictionary");
+    LLVMValueRef before = load_dictionary_field(codegen, dictionary, DICTIONARY_ADDITIONS);
+    LLVMValueRef position =
+        create_slot(codegen, codegen->int_type, int_constant(codegen, 0), "position");
+    LLVMBasicBlockRef next = new_block(codegen, "next");
+    LLVMBasicBlockRef body = new_block(codegen, "body");
+    LLVMBuildBr(builder, next);
+
+    continue_in(codegen, next);
+    LLVMValueRef now = load_dictionary_field(codegen, dictionary, DICTIONARY_ADDITIONS);
+    fail_if(codegen, compare(codegen, LLVMIntNE, before, now), codegen->added_key_error,
+            statement->token);
+    LLVMValueRef arguments[] = {dictionary, position};
+    LLVMValueRef entry = call_function(codegen, codegen->dictionary_next, arguments, 2);
+    LLVMBuildCondBr(builder, LLVMBuildIsNull(builder, entry, "is_end"), end, body);
+
+    // Entry commence par la clé, suivie de la valeur : 8 octets chacune.
+    continue_in(codegen, body);
+    LLVMValueRef one = int_constant(codegen, 1);
+    LLVMValueRef value = LLVMBuildGEP2(builder, codegen->int_type, entry, &one, 1, "value");
+    generate_each_body(codegen, statement, entry, value, next, end);
+}
+
+static void generate_for_each(Codegen *codegen, Statement *statement) {
+    Variable *outer = codegen->variables;
+    // Une variable cachée garde la table en vie, et la rend même après une erreur.
+    create_variable(codegen, &statement->collection,
+                    generate_owned(codegen, statement->value));
+    LLVMBasicBlockRef end = new_block(codegen, "end_for");
+    if (statement->collection.type->kind == TYPE_ARRAY) {
+        generate_ipairs(codegen, statement, end);
+    } else {
+        generate_pairs(codegen, statement, end);
+    }
+    continue_in(codegen, end);
+    release_variables(codegen, outer);
+    codegen->variables = outer;
 }
 
 // Bornes d'un for, calculées une seule fois avant la boucle.
@@ -1568,19 +1839,6 @@ static void generate_break(Codegen *codegen) {
     LLVMBuildBr(codegen->builder, codegen->loop_end);
 }
 
-// Range value, que l'on possède, à la place de l'ancienne valeur.
-static void replace_value(Codegen *codegen, const Type *type, LLVMValueRef address,
-                          LLVMValueRef value) {
-    if (!is_counted(type)) {
-        LLVMBuildStore(codegen->builder, value, address);
-        return;
-    }
-    LLVMValueRef old = LLVMBuildLoad2(codegen->builder, codegen->object_type,
-                                      address, "old");
-    LLVMBuildStore(codegen->builder, value, address);
-    release(codegen, old);
-}
-
 static void generate_assign_field(Codegen *codegen, const Expression *place,
                                   const Expression *new_value) {
     Operand owner = generate_operand(codegen, place->left, !contains_call(new_value));
@@ -1634,6 +1892,25 @@ static void generate_assign_index(Codegen *codegen, const Expression *place,
     release_operand(codegen, array);
 }
 
+// d[clé] = valeur, ou d[clé] = nil pour retirer la clé.
+static void generate_assign_entry(Codegen *codegen, const Expression *place,
+                                  const Expression *new_value) {
+    const Type *type = place->left->type;
+    bool calls = contains_call(new_value);
+    Operand dictionary =
+        generate_operand(codegen, place->left, !calls && !contains_call(place->right));
+    Operand key = generate_operand(codegen, place->right, !calls);
+    if (new_value->kind == EXPRESSION_NIL) {
+        LLVMValueRef arguments[] = {dictionary.value, key_to_int(codegen, type, key.value)};
+        call_function(codegen, codegen->dictionary_remove, arguments, 2);
+    } else {
+        set_entry(codegen, type, dictionary.value, key.value,
+                  generate_owned(codegen, new_value));
+    }
+    release_operand(codegen, key);
+    release_operand(codegen, dictionary);
+}
+
 static void generate_assign(Codegen *codegen, const Statement *statement) {
     const Expression *place = statement->place;
     if (place->kind == EXPRESSION_VARIABLE) {
@@ -1641,6 +1918,8 @@ static void generate_assign(Codegen *codegen, const Statement *statement) {
                       generate_owned(codegen, statement->value));
     } else if (place->kind == EXPRESSION_FIELD) {
         generate_assign_field(codegen, place, statement->value);
+    } else if (place->left->type->kind == TYPE_DICTIONARY) {
+        generate_assign_entry(codegen, place, statement->value);
     } else {
         generate_assign_index(codegen, place, statement->value);
     }
@@ -1710,6 +1989,9 @@ static void generate_statement(Codegen *codegen, Statement *statement) {
         break;
     case STATEMENT_FOR:
         generate_for(codegen, statement);
+        break;
+    case STATEMENT_FOR_EACH:
+        generate_for_each(codegen, statement);
         break;
     case STATEMENT_BREAK:
         generate_break(codegen);
@@ -1950,6 +2232,30 @@ static void declare_array_functions(Codegen *codegen) {
     codegen->outside_error = declare_with_position(codegen, "azur_rt_outside", outside, 2);
 }
 
+static void declare_dictionary_functions(Codegen *codegen) {
+    LLVMTypeRef integer = codegen->int_type;
+    LLVMTypeRef object = codegen->object_type;
+    LLVMTypeRef address = LLVMPointerTypeInContext(codegen->context, 0);
+    LLVMTypeRef fields[DICTIONARY_FIELDS] = {integer, object, integer, integer};
+    codegen->dictionary_layout =
+        LLVMStructTypeInContext(codegen->context, fields, DICTIONARY_FIELDS, false);
+
+    LLVMTypeRef creation[] = {codegen->bool_type, codegen->bool_type};
+    LLVMTypeRef with_key[] = {object, integer};
+    LLVMTypeRef with_position[] = {object, address};
+    codegen->new_dictionary =
+        declare_runtime_function(codegen, "azur_rt_new_dictionary", object, creation, 2);
+    codegen->dictionary_find =
+        declare_runtime_function(codegen, "azur_rt_dictionary_find", address, with_key, 2);
+    codegen->dictionary_add =
+        declare_runtime_function(codegen, "azur_rt_dictionary_add", address, with_key, 2);
+    codegen->dictionary_remove = declare_runtime_function(
+        codegen, "azur_rt_dictionary_remove", codegen->nothing_type, with_key, 2);
+    codegen->dictionary_next = declare_runtime_function(
+        codegen, "azur_rt_dictionary_next", address, with_position, 2);
+    codegen->added_key_error = declare_error(codegen, "azur_rt_added_key");
+}
+
 static void declare_string_functions(Codegen *codegen) {
     LLVMTypeRef string = codegen->object_type;
     LLVMTypeRef two_strings[] = {string, string};
@@ -2008,6 +2314,7 @@ static void declare_runtime(Codegen *codegen) {
     declare_object_functions(codegen);
     declare_string_functions(codegen);
     declare_array_functions(codegen);
+    declare_dictionary_functions(codegen);
 
     codegen->overflow_error = declare_error(codegen, "azur_rt_overflow");
     codegen->division_error = declare_error(codegen, "azur_rt_division_by_zero");

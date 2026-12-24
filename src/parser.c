@@ -164,6 +164,7 @@ static void update_height(Parser *parser, Expression *expression) {
     for (const Expression *argument = expression->arguments; argument != NULL;
          argument = argument->next) {
         height = max_height(height, argument);
+        height = max_height(height, argument->entry_key);
     }
 
     expression->height = height + 1;
@@ -204,15 +205,33 @@ static Token expect_new_name(Parser *parser) {
 
 // --- Types ---
 
-// type = ([NOM "."] NOM | "{" type "}") ["?"]
+static Type *parse_type(Parser *parser);
+
+// "{" type "}" ou "{" "[" type "]" ":" type "}"
+static Type *parse_table_type(Parser *parser) {
+    Token token = parser->current;
+    expect(parser, TOKEN_LEFT_BRACE);
+    Type *type;
+    if (match(parser, TOKEN_LEFT_BRACKET)) {
+        Type *key = parse_type(parser);
+        expect(parser, TOKEN_RIGHT_BRACKET);
+        expect(parser, TOKEN_COLON);
+        type = types_new_dictionary(parser->types, key, parse_type(parser), token);
+    } else {
+        type = types_new_array(parser->types, parse_type(parser), token);
+    }
+    expect(parser, TOKEN_RIGHT_BRACE);
+    return type;
+}
+
+// type = ([NOM "."] NOM | type de table) ["?"]
 static Type *parse_type(Parser *parser) {
     Token token = parser->current;
     Type *type;
 
     enter_level(parser);
-    if (match(parser, TOKEN_LEFT_BRACE)) {
-        type = types_new_array(parser->types, parse_type(parser), token);
-        expect(parser, TOKEN_RIGHT_BRACE);
+    if (check(parser, TOKEN_LEFT_BRACE)) {
+        type = parse_table_type(parser);
     } else {
         if (!match(parser, TOKEN_IDENTIFIER)) {
             report_syntax_error(parser, DIAG_EXPECTED_TYPE);
@@ -280,15 +299,23 @@ static TokenKind next_kind(const Parser *parser) {
 // valeur = [NOM "="] expression
 static Expression *parse_table_entry(Parser *parser) {
     Token name = {0};
-    if (check(parser, TOKEN_IDENTIFIER) && next_kind(parser) == TOKEN_ASSIGN) {
+    Expression *key = NULL;
+    if (match(parser, TOKEN_LEFT_BRACKET)) {
+        key = parse_expression(parser);
+        expect(parser, TOKEN_RIGHT_BRACKET);
+        expect(parser, TOKEN_ASSIGN);
+    } else if (check(parser, TOKEN_IDENTIFIER) && next_kind(parser) == TOKEN_ASSIGN) {
         name = parser->current;
         advance(parser);
         advance(parser);
     }
     Expression *value = parse_expression(parser);
-    if (value != NULL) {
-        value->entry_name = name;
+    if (value == NULL) {
+        ast_free_expression(key);
+        return NULL;
     }
+    value->entry_name = name;
+    value->entry_key = key;
     return value;
 }
 
@@ -620,11 +647,44 @@ static Statement *parse_while(Parser *parser) {
     return statement;
 }
 
+static bool is_iterator(Token name) {
+    return name.kind == TOKEN_IDENTIFIER &&
+           ((name.length == strlen("pairs") && memcmp(name.start, "pairs", name.length) == 0) ||
+            (name.length == strlen("ipairs") && memcmp(name.start, "ipairs", name.length) == 0));
+}
+
+// Suite de « for first ».
+// pour_chaque = "for" NOM ["," NOM] "in" ("pairs" | "ipairs") "(" expression ")" "do" bloc "end"
+static Statement *parse_for_each(Parser *parser, Token opener, Token first) {
+    Token second = {0};
+    if (match(parser, TOKEN_COMMA)) {
+        second = expect_new_name(parser);
+    }
+    expect(parser, TOKEN_IN);
+    Statement *statement = ast_new_statement(STATEMENT_FOR_EACH, parser->current);
+    statement->variable.name = first;
+    statement->element.name = second;
+    if (!is_iterator(parser->current)) {
+        report_syntax_error(parser, DIAG_FOR_IN);
+    }
+    advance(parser);
+    expect(parser, TOKEN_LEFT_PAREN);
+    statement->value = parse_expression(parser);
+    expect(parser, TOKEN_RIGHT_PAREN);
+    expect(parser, TOKEN_DO);
+    statement->body = parse_block(parser);
+    expect_end(parser, opener);
+    return statement;
+}
+
 // for = "for" NOM "=" expression "," expression ["," expression] "do" bloc "end"
 static Statement *parse_for(Parser *parser) {
     Token opener = parser->current;
     advance(parser);
     Token name = expect_new_name(parser);
+    if (check(parser, TOKEN_COMMA) || check(parser, TOKEN_IN)) {
+        return parse_for_each(parser, opener, name);
+    }
     Statement *statement = ast_new_statement(STATEMENT_FOR, name);
 
     if (!match(parser, TOKEN_ASSIGN)) {

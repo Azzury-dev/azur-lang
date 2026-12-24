@@ -115,6 +115,16 @@ sur un petit programme en lisant `codegen.c`.
 - Une « erreur interne du compilateur » (E0904) est une faute de `codegen.c`, pas
   du programme Azur.
 
+## Les dictionnaires
+
+`Dictionary` (`runtime.c`) garde ses clés et valeurs dans `entries`, par ordre d'ajout. `slots`
+dit où trouver une clé dans `entries`. Retirer une clé marque seulement sa case. Quand
+`entries` est plein, `grow_dictionary` recopie les cases encore utiles.
+
+`codegen.c` reçoit l'adresse d'une valeur, puis la lit ou l'écrit lui-même : `runtime.c` n'a
+pas besoin de connaître son type. `for ... in` range la table dans une variable cachée,
+`statement->collection`, qui la garde en vie pendant la boucle.
+
 ## Les modules
 
 - `load_import` (`modules.c`) charge un fichier juste avant celui qui l'importe.

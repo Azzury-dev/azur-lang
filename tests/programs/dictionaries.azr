@@ -1,0 +1,185 @@
+type Joueur = { nom: string, pv: int }
+
+local scores: {[string]: int} = { Bob = 3, ["Lé" .. "a"] = 5 }
+
+function neuf(n: int): string
+  return "n" .. string(n)
+end
+
+function trace(texte: string): string
+  print("calcul de " .. texte)
+  return texte
+end
+
+-- Un return et un break au milieu d'un parcours rendent la clé, la valeur et la table.
+function premier(d: {[string]: Joueur}, pv: int): string?
+  for nom, joueur in pairs(d) do
+    if joueur.pv == pv then
+      return nom .. joueur.nom
+    end
+  end
+  return nil
+end
+
+function compter(texte: string): {[string]: int}
+  local nombres: {[string]: int} = {}
+  for _, mot in ipairs(texte:split(" ")) do
+    local avant = nombres[mot]
+    if avant == nil then
+      nombres[mot] = 1
+    else
+      nombres[mot] = avant + 1
+    end
+  end
+  return nombres
+end
+
+function rate(n: int): string
+  if n > 0 then
+    error("raté " .. string(n))
+  end
+  return "bon"
+end
+
+function pendant_parcours(n: int): int
+  local total = 0
+  local d: {[string]: string} = { [neuf(1)] = neuf(2), [neuf(3)] = neuf(4) }
+  for cle, valeur in pairs(d) do
+    local ici = cle .. valeur
+    if #rate(n) > 0 then
+      total = total + #ici
+    end
+  end
+  return total
+end
+
+function table_ratee(n: int): {[string]: string}
+  return { [neuf(1)] = neuf(2), [rate(0) .. "!"] = rate(n) }
+end
+
+function cle_ratee(n: int)
+  local d: {[string]: string} = {}
+  d[rate(n)] = neuf(1)
+end
+
+function valeur_ratee(n: int)
+  local d: {[string]: {string}} = {}
+  d[neuf(1)] = { neuf(2), rate(n) }
+end
+
+function ajoute(d: {[int]: string})
+  for cle, valeur in pairs(d) do
+    d[cle + 100] = valeur .. "!"
+  end
+end
+
+function main()
+  -- Lecture, ajout, remplacement, retrait.
+  scores["Zoé"] = 7
+  scores["Bob"] = 4
+  local bob = scores["Bob"]
+  if bob ~= nil then
+    print(bob + 1)
+  end
+  print(scores["absent"] == nil)
+  scores["Bob"] = nil
+  scores["absent"] = nil
+  print(#scores)
+  scores["Bob"] = 9
+  for nom, score in pairs(scores) do
+    print(nom .. " " .. string(score))
+  end
+
+  -- Clés int, valeurs de chaque genre.
+  local carres: {[int]: float} = { [-1] = 1.5, [0] = 0.0 }
+  carres[9223372036854775807] = 2.5
+  local dernier = carres[9223372036854775807]
+  if dernier ~= nil then
+    print(dernier)
+  end
+  local vus: {[int]: bool} = {}
+  for i = 1, 1000 do
+    vus[i * i] = i % 2 == 0
+  end
+  local pairs_vus = 0
+  for _, est_pair in pairs(vus) do
+    if est_pair then
+      pairs_vus = pairs_vus + 1
+    end
+  end
+  print(pairs_vus)
+
+  -- Retirer pendant le parcours est permis.
+  for cle in pairs(vus) do
+    if cle > 25 then
+      vus[cle] = nil
+    end
+  end
+  print(#vus)
+  for cle, est_pair in pairs(vus) do
+    print(string(cle) .. " " .. string(est_pair))
+  end
+
+  -- Des tables dedans.
+  local joueurs: {[string]: Joueur} = {}
+  for i = 1, 3 do
+    joueurs[neuf(i)] = { nom = "J" .. string(i), pv = i * 10 }
+  end
+  local trouve = premier(joueurs, 20)
+  if trouve ~= nil then
+    print(trouve)
+  end
+  print(premier(joueurs, 5) == nil)
+  local listes: {[string]: {[int]: {string}}} = { a = { [1] = { "x", "y" } } }
+  local a = listes["a"]
+  if a ~= nil then
+    local un = a[1]
+    if un ~= nil then
+      print(un[2])
+    end
+  end
+
+  local nombres = compter("le chat et le chien et le rat")
+  for mot, nombre in pairs(nombres) do
+    print(mot .. " " .. string(nombre))
+  end
+
+  -- La table est parcourue même si sa variable change.
+  local t = { "a", "b" }
+  for i, texte in ipairs(t) do
+    print(string(i) .. texte)
+    if i == 1 then
+      t[#t + 1] = "c"
+    end
+  end
+  for cle, valeur in pairs(nombres) do
+    nombres = {}
+    if valeur == 2 then
+      print(cle)
+      break
+    end
+  end
+  print(#nombres)
+
+  -- Comme en Lua : clé, valeur, clé, valeur. La dernière gagne.
+  local ordre: {[string]: string} = { [trace("k1")] = trace("v1"), [trace("k1")] = trace("v2") }
+  local v = ordre["k1"]
+  if v ~= nil then
+    print(v .. string(#ordre))
+  end
+
+  -- Erreurs au milieu.
+  local ok, r, m = pcall(pendant_parcours, 1)
+  if not ok then print(m) end
+  local ok2, r2, m2 = pcall(table_ratee, 2)
+  if not ok2 then print(m2) end
+  local ok3, m3 = pcall(cle_ratee, 3)
+  if not ok3 then print(m3) end
+  local ok4, m4 = pcall(valeur_ratee, 4)
+  if not ok4 then print(m4) end
+  local par_int: {[int]: string} = { [1] = neuf(1) }
+  local ok5, m5 = pcall(ajoute, par_int)
+  if not ok5 then print(m5) end
+  print(#par_int)
+  print(pendant_parcours(0))
+end

@@ -5,7 +5,7 @@ tests/errors/strings.azr:5:18: erreur E0109 : mauvais type pour l'opérateur '+'
 tests/errors/strings.azr:6:14: erreur E0109 : mauvais type pour l'opérateur '<' : int attendu, string reçu
 tests/errors/strings.azr:6:18: erreur E0109 : mauvais type pour l'opérateur '<' : int attendu, string reçu
 tests/errors/strings.azr:7:19: erreur E0109 : mauvais type pour l'opérateur '==' : string attendu, int reçu
-tests/errors/strings.azr:8:15: erreur E0109 : mauvais type pour l'opérateur '#' : string ou tableau attendu, int reçu
+tests/errors/strings.azr:8:15: erreur E0109 : mauvais type pour l'opérateur '#' : string, tableau ou dictionnaire attendu, int reçu
 tests/errors/strings.azr:9:15: erreur E0109 : mauvais type pour l'opérateur '-' : int attendu, string reçu
 tests/errors/strings.azr:10:19: erreur E0111 : mauvais type pour la variable 'r8' : int attendu, string reçu
 tests/errors/strings.azr:11:7: erreur E0111 : mauvais type pour la variable 's' : string attendu, int reçu
