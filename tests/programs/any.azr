@@ -1,0 +1,167 @@
+type Boite = { contenu: any, nom: string }
+
+local global: any = "au début"
+
+function neuf(n: int): string
+  return "n" .. string(n)
+end
+
+function identite(x: any): any
+  return x
+end
+
+function double(x: any): any
+  if type(x) == "int" then
+    return x * 2
+  elseif type(x) == "float" then
+    return x * 2.0
+  elseif type(x) == "string" then
+    return x .. x
+  end
+  return nil
+end
+
+function peut(n: int): int?
+  if n > 0 then
+    return n
+  end
+  return nil
+end
+
+-- Parcourt une table de n'importe quelle profondeur, comme du JSON.
+function decrire(x: any, marge: string)
+  if type(x) ~= "table" then
+    print(marge .. string(x))
+    return
+  end
+  for cle, valeur in pairs(x) do
+    if type(valeur) == "table" then
+      print(marge .. string(cle) .. " :")
+      decrire(valeur, marge .. "  ")
+    else
+      print(marge .. string(cle) .. " = " .. string(valeur))
+    end
+  end
+end
+
+function vers_int(x: any): int
+  local avant = neuf(1)
+  local n: int = x
+  return n + #avant
+end
+
+function vers_texte(x: any): string
+  return neuf(1) .. x .. neuf(2)
+end
+
+function vers_table(x: any): any
+  return { neuf(1), x.nom, neuf(2) }
+end
+
+function mauvaise_cle(x: any): any
+  local t: any = {}
+  t[x] = neuf(1)
+  return t
+end
+
+function vers_option(x: any): int?
+  return x
+end
+
+function main()
+  -- Chaque genre de valeur, dans les deux sens.
+  local x: any = 5
+  local n: int = x
+  print(n + x)
+  x = 2.5
+  local f: float = x
+  print(f + x)
+  x = "te" .. "xte"
+  print(x .. "!")
+  print(#x)
+  x = true
+  if x then
+    print(x)
+  end
+  x = nil
+  print(x)
+  print(x == nil)
+  x = peut(3)
+  print(x)
+  x = peut(0)
+  print(x)
+  print(double(21))
+  print(double(1.5))
+  print(double("ab"))
+  print(double(false))
+
+  -- Comparaisons.
+  local a: any = 1
+  local b: any = 1.0
+  print(a == b)
+  print(a == 1)
+  print(a ~= "1")
+  print(identite("a" .. "b") == "ab")
+
+  -- Tables.
+  local json: any = { nom = "Bob", age = 30, tags = { "a", "b", neuf(3) }, [7] = 1.5, vide = nil }
+  print(json.nom .. " " .. string(json.tags[3]))
+  json.age = json.age + 1
+  json.tags[#json.tags + 1] = { x = 1 }
+  json.tags[1] = nil
+  json["nou" .. "veau"] = false
+  decrire(json, "")
+  print(json.absent)
+  local autre = json
+  autre.nom = "Léa"
+  print(json.nom)
+  print(autre == json)
+  local cle: any = "nom"
+  print(json[cle])
+  json[cle] = nil
+  print(json.nom == nil)
+  for i, valeur in ipairs({ 1 }) do
+    print(i + valeur)
+  end
+  local liste: any = { "x", "y", nil, "z" }
+  for i, valeur in ipairs(liste) do
+    print(string(i) .. valeur)
+  end
+  for i in ipairs(liste) do
+    print(i)
+  end
+
+  -- Dans des tables typées.
+  local boite: Boite = { contenu = { 1, 2 }, nom = "b" }
+  boite.contenu[3] = boite.nom
+  print(#boite.contenu)
+  boite.contenu = 4
+  print(boite.contenu)
+  local anys: {any} = { 1, "deux", nil }
+  print(#anys)
+  print(anys[2])
+  local d: {[string]: any} = { un = 1 }
+  d["deux"] = "2"
+  d["un"] = identite(nil)
+  print(#d)
+  print(d["un"] == nil)
+  global = global .. "?"
+  print(global)
+
+  -- Contrôles à l'exécution, avec des objets à rendre.
+  local o1, r1, m1 = pcall(vers_int, neuf(5))
+  if not o1 then print(m1) end
+  local o2, r2, m2 = pcall(vers_texte, nil)
+  if not o2 then print(m2) end
+  local o3, r3, m3 = pcall(vers_table, neuf(5))
+  if not o3 then print(m3) end
+  local o4, r4, m4 = pcall(mauvaise_cle, 1.5)
+  if not o4 then print(m4) end
+  local o5, r5, m5 = pcall(vers_option, 1.5)
+  if not o5 then print(m5) end
+  local o6, r6 = pcall(vers_option, nil)
+  print(o6 and r6 == nil)
+  local o7, r7, m7 = pcall(double, "z")
+  print(r7)
+  print(vers_int(40))
+end

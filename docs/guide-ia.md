@@ -102,6 +102,9 @@ end
   `int?` : `local v = d[k]` puis `if v ~= nil then`. `d[k] = nil` retire, `#d` compte les clés.
 - **Parcours** : `for k, v in pairs(d) do`, dans l'ordre d'ajout, sans ajouter de clé pendant
   ce temps, et `for i, v in ipairs(t) do`.
+- **`any`** : `local j: any = { nom = "Bob", tags = { "a" } }`, puis `j.nom`, `j.tags[1]`. Mets une
+  valeur dans une variable typée pour t'en servir : `local s: string = j.nom` s'arrête si le
+  type est faux. `type(x)` donne `"int"`, `"float"`, `"string"`, `"bool"`, `"table"` ou `"nil"`.
 - **Contrats**, facultatifs, entre la signature et le corps : `requires n > 0`, vérifié à
   l'entrée, et `ensures result >= 0`, vérifié au retour.
 - **Modules** : `import "dossier/joueur" as joueur` en haut du fichier, chemin sans `.azr` et

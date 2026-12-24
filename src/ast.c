@@ -89,6 +89,10 @@ Field *ast_new_field(Token name, Type *type) {
     return field;
 }
 
+const Type *ast_value_type(const Expression *expression) {
+    return expression->converted != NULL ? expression->converted : expression->type;
+}
+
 // --- Libération ---
 // Dans chaque boucle, next est lu avant free : après, le nœud n'existe plus.
 

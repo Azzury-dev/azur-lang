@@ -114,6 +114,7 @@ static const BuiltinName builtin_names[] = {
     {{.start = "float", .length = 5}, BUILTIN_FLOAT},
     {{.start = "string", .length = 6}, BUILTIN_STRING},
     {{.start = "error", .length = 5}, BUILTIN_ERROR},
+    {{.start = "type", .length = 4}, BUILTIN_TYPE},
 };
 static const size_t builtin_count = sizeof(builtin_names) / sizeof(builtin_names[0]);
 
@@ -325,6 +326,7 @@ static const BasicType basic_types[] = {
     {{.start = "float", .length = 5}, TYPE_FLOAT},
     {{.start = "bool", .length = 4}, TYPE_BOOL},
     {{.start = "string", .length = 6}, TYPE_STRING},
+    {{.start = "any", .length = 3}, TYPE_ANY},
     {{.start = "c_int", .length = 5}, TYPE_C_INT},
     {{.start = "c_string", .length = 8}, TYPE_C_STRING},
 };
@@ -409,7 +411,12 @@ static void resolve_derived(Checker *checker, Type *type) {
         diagnostic_report_source(error_at(checker, type->token),
                                  optional_element_error(type->kind), type_text(type));
     }
-    if (element == TYPE_OPTIONAL || element == TYPE_UNKNOWN) {
+    bool is_optional_any = type->kind == TYPE_OPTIONAL && element == TYPE_ANY;
+    if (is_optional_any) {
+        diagnostic_report_source(error_at(checker, type->token), DIAG_OPTIONAL_ANY,
+                                 type_text(type));
+    }
+    if (element == TYPE_OPTIONAL || element == TYPE_UNKNOWN || is_optional_any) {
         type->kind = TYPE_UNKNOWN;
     }
 }
@@ -460,10 +467,29 @@ static const Type *resolve_type(Checker *checker, Type *type) {
     return type;
 }
 
+// Un any peut-il contenir une valeur de ce type ?
+static bool fits_in_any(const Type *type) {
+    switch (type->kind) {
+    case TYPE_INT:
+    case TYPE_FLOAT:
+    case TYPE_BOOL:
+    case TYPE_STRING:
+    case TYPE_NIL:
+        return true;
+    case TYPE_OPTIONAL:
+        return fits_in_any(type->element);
+    case TYPE_DICTIONARY:
+        return type->key->kind == TYPE_ANY; // Seulement type_any_table.
+    default:
+        return false;
+    }
+}
+
 // Vérifie le type d'une expression déjà analysée. kind et subject disent à quoi
 // elle sert : opérande de '+', argument de 'f'... Renvoie false si le type est
 // faux, ou inconnu à cause d'une erreur déjà signalée. Un T ou nil est accepté à la
-// place d'un T? : on note alors la conversion à faire.
+// place d'un T?, et un any à la place d'un type simple ou l'inverse : on note alors la
+// conversion à faire.
 static bool expect_type(Checker *checker, Expression *value, const Type *expected,
                         DiagnosticKind kind, Token subject) {
     if (value->type->kind == TYPE_UNKNOWN || expected->kind == TYPE_UNKNOWN) {
@@ -471,6 +497,12 @@ static bool expect_type(Checker *checker, Expression *value, const Type *expecte
     }
     if (expected->kind == TYPE_OPTIONAL &&
         (value->type->kind == TYPE_NIL || same_type(value->type, expected->element))) {
+        value->converted = expected;
+        return true;
+    }
+    // Vers any, ou depuis any avec un contrôle à l'exécution.
+    if ((expected->kind == TYPE_ANY && fits_in_any(value->type)) ||
+        (value->type->kind == TYPE_ANY && fits_in_any(expected))) {
         value->converted = expected;
         return true;
     }
@@ -564,10 +596,10 @@ static void check_arguments(Checker *checker, Expression *call,
 static bool is_printable(const Type *type) {
     return type->kind == TYPE_INT || type->kind == TYPE_FLOAT ||
            type->kind == TYPE_BOOL || type->kind == TYPE_STRING ||
-           type->kind == TYPE_UNKNOWN;
+           type->kind == TYPE_ANY || type->kind == TYPE_UNKNOWN;
 }
 
-// print, int, float, string et error ont toutes un seul argument. Les autres fonctions fournies
+// print, int, float, string, error et type ont toutes un seul argument. Les autres fonctions fournies
 // sont dans prelude.azr.
 static const Type *check_builtin_call(Checker *checker, const Expression *call) {
     bool valid = expect_argument_count(checker, call, 1, 1);
@@ -604,6 +636,11 @@ static const Type *check_builtin_call(Checker *checker, const Expression *call) 
             expect_type(checker, argument, &type_string, DIAG_WRONG_ARGUMENT, call->token);
         }
         break;
+    case BUILTIN_TYPE:
+        if (valid) {
+            expect_type(checker, argument, &type_any, DIAG_WRONG_ARGUMENT, call->token);
+        }
+        return &type_string;
     case BUILTIN_NONE:
         break;
     }
@@ -861,6 +898,28 @@ static const Type *infer_array(Checker *checker, const Expression *table) {
     return element->kind == TYPE_UNKNOWN ? &type_unknown : array;
 }
 
+// Clé d'une table any : un string, un int, ou un any contrôlé à l'exécution.
+static void check_any_key(Checker *checker, Expression *key, bool accepts_any) {
+    TypeKind kind = check_value(checker, key)->kind;
+    if (kind != TYPE_STRING && kind != TYPE_INT && kind != TYPE_UNKNOWN &&
+        (kind != TYPE_ANY || !accepts_any)) {
+        diagnostic_report_type(error_at(checker, key->token), DIAG_WRONG_KEY,
+                               type_text(&type_any), "string ou int", key->type->name);
+    }
+}
+
+// Table écrite là où un any est attendu. Une valeur sans clé reçoit 1, puis 2...
+static void check_any_table(Checker *checker, Expression *entry) {
+    const Token name = {.start = type_any.name, .length = strlen(type_any.name)};
+    for (; entry != NULL; entry = entry->next) {
+        if (entry->entry_key != NULL) {
+            check_any_key(checker, entry->entry_key, false);
+        }
+        check_value_as(checker, entry, &type_any);
+        expect_type(checker, entry, &type_any, DIAG_WRONG_ELEMENT, name);
+    }
+}
+
 // Une table seule ne dit pas toujours son type : c'est expected, le type de l'endroit
 // où elle va, qui le donne. NULL s'il est inconnu.
 static const Type *check_table(Checker *checker, const Expression *table,
@@ -875,6 +934,10 @@ static const Type *check_table(Checker *checker, const Expression *table,
     if (expected != NULL && expected->kind == TYPE_ARRAY) {
         check_elements(checker, expected, table->arguments);
         return expected;
+    }
+    if (expected != NULL && expected->kind == TYPE_ANY) {
+        check_any_table(checker, table->arguments);
+        return &type_any_table;
     }
     if (expected != NULL && expected->kind == TYPE_DICTIONARY) {
         check_dictionary_entries(checker, expected, table->arguments);
@@ -898,8 +961,17 @@ static const Type *check_table(Checker *checker, const Expression *table,
     return &type_unknown;
 }
 
+// x.nom ou x[clé], où x est un any : il doit contenir une table à l'exécution.
+static const Type *use_any_as_table(const Expression *access) {
+    access->left->converted = &type_any_table;
+    return &type_any;
+}
+
 static const Type *check_field(Checker *checker, Expression *access) {
     const Type *owner = check_value(checker, access->left);
+    if (owner->kind == TYPE_ANY) {
+        return use_any_as_table(access);
+    }
     if (owner->kind == TYPE_UNKNOWN) {
         return &type_unknown;
     }
@@ -923,8 +995,15 @@ static const Type *check_field(Checker *checker, Expression *access) {
 
 static const Type *check_index(Checker *checker, const Expression *access) {
     const Type *owner = check_value(checker, access->left);
+    if (owner->kind == TYPE_ANY) {
+        check_any_key(checker, access->right, true);
+        return use_any_as_table(access);
+    }
     if (owner->kind == TYPE_DICTIONARY) {
         check_key(checker, owner, access->right);
+        if (owner->element->kind == TYPE_ANY) {
+            return owner->element; // Peut déjà valoir nil.
+        }
         // Une clé peut être absente. element est déjà résolu : personne ne le modifiera.
         return types_new_optional(checker->types, owner->element, access->token);
     }
@@ -1076,12 +1155,18 @@ static const Type *unary_result(Checker *checker, const Expression *unary) {
     if (unary->token.kind == TOKEN_HASH) {
         TypeKind measured = unary->right->type->kind;
         if (measured != TYPE_STRING && measured != TYPE_ARRAY &&
-            measured != TYPE_DICTIONARY && measured != TYPE_UNKNOWN) {
+            measured != TYPE_DICTIONARY && measured != TYPE_ANY &&
+            measured != TYPE_UNKNOWN) {
             diagnostic_report_type(error_at(checker, unary->right->token),
                                    DIAG_WRONG_OPERAND, token_text(unary->token),
                                    "string, tableau ou dictionnaire", unary->right->type->name);
         }
         return &type_int;
+    }
+    if (unary->token.kind == TOKEN_MINUS && unary->right->type->kind == TYPE_ANY) {
+        diagnostic_report_source(error_at(checker, unary->token), DIAG_UNKNOWN_ANY,
+                                 token_text(unary->token));
+        return &type_unknown;
     }
     const Type *type = unary->token.kind == TOKEN_NOT ? &type_bool
                                                : number_type(unary->right->type);
@@ -1112,7 +1197,7 @@ static const Type *nil_comparison_result(Checker *checker, const Expression *bin
     if (compared->type->kind == TYPE_UNKNOWN) {
         return &type_unknown;
     }
-    if (compared->type->kind != TYPE_OPTIONAL) {
+    if (compared->type->kind != TYPE_OPTIONAL && compared->type->kind != TYPE_ANY) {
         diagnostic_report_type(error_at(checker, compared->token), DIAG_WRONG_OPERAND,
                                token_text(binary->token), "type avec '?'",
                                compared->type->name);
@@ -1130,13 +1215,38 @@ static const Type *equality_result(Checker *checker, const Expression *binary) {
         return nil_comparison_result(checker, binary, binary->right);
     }
     const Type *type = binary->left->type;
+    if (type->kind == TYPE_ANY || binary->right->type->kind == TYPE_ANY) {
+        return expect_operands(checker, binary, &type_any, &type_bool);
+    }
     if (type->kind == TYPE_OPTIONAL) {
         type = type->element;
     }
     return expect_operands(checker, binary, type, &type_bool);
 }
 
+// Entre deux any, + peut concerner des int ou des float : le type du résultat est inconnu.
+static bool has_unknown_numbers(const Expression *binary) {
+    switch (binary->token.kind) {
+    case TOKEN_PLUS:
+    case TOKEN_MINUS:
+    case TOKEN_STAR:
+    case TOKEN_SLASH:
+    case TOKEN_LESS:
+    case TOKEN_LESS_EQUAL:
+    case TOKEN_GREATER:
+    case TOKEN_GREATER_EQUAL:
+        return binary->left->type->kind == TYPE_ANY && binary->right->type->kind == TYPE_ANY;
+    default:
+        return false;
+    }
+}
+
 static const Type *binary_result(Checker *checker, const Expression *binary) {
+    if (has_unknown_numbers(binary)) {
+        diagnostic_report_source(error_at(checker, binary->token), DIAG_UNKNOWN_ANY,
+                                 token_text(binary->token));
+        return &type_unknown;
+    }
     // Le côté gauche décide du type attendu, sauf s'il n'est pas un nombre.
     TypeKind left = binary->left->type->kind;
     bool left_is_number = left == TYPE_INT || left == TYPE_FLOAT;
@@ -1344,7 +1454,7 @@ static void declare_pcall_variable(Checker *checker, Variable *variable, const T
 // Le T? qui contient le résultat d'un pcall.
 static const Type *pcall_result_type(Checker *checker, const Expression *call) {
     const Type *type = call->type;
-    if (type->kind == TYPE_OPTIONAL || type->kind == TYPE_UNKNOWN) {
+    if (type->kind == TYPE_OPTIONAL || type->kind == TYPE_ANY || type->kind == TYPE_UNKNOWN) {
         return type;
     }
     // type est déjà résolu : personne ne le modifiera malgré la conversion.
@@ -1397,7 +1507,7 @@ static void check_assign_inside(Checker *checker, Statement *statement) {
         expect_type(checker, statement->value, type, DIAG_WRONG_FIELD_VALUE, place->token);
     } else if (statement->value->kind != EXPRESSION_NIL && type->kind != TYPE_UNKNOWN) {
         // nil est permis : t[#t] = nil retire la dernière case, d[k] = nil retire k.
-        const Type *table = place->left->type;
+        const Type *table = ast_value_type(place->left);
         expect_type(checker, statement->value, table->element, DIAG_WRONG_ELEMENT,
                     (Token){.start = table->name, .length = strlen(table->name)});
     }
@@ -1534,10 +1644,34 @@ static void check_for(Checker *checker, Statement *statement) {
     leave_block(checker);
 }
 
+// table est le type de ce que l'on parcourt, first celui de la première variable.
+static void check_each_body(Checker *checker, Statement *statement, const Type *table,
+                            const Type *first) {
+    forget_assigned(checker, statement->body);
+    enter_block(checker);
+    // Sans nom, personne ne peut la modifier : la table reste en vie toute la boucle.
+    declare_variable(checker, &statement->collection, (Token){0}, table);
+    enter_block(checker);
+    declare_loop_variable(checker, &statement->variable, first);
+    if (statement->element.name.length > 0) {
+        declare_loop_variable(checker, &statement->element,
+                              table->kind == TYPE_UNKNOWN ? table : table->element);
+    }
+    check_loop_body(checker, statement->body);
+    leave_block(checker);
+    leave_block(checker);
+}
+
 // for clé, valeur in pairs(d), ou for indice, valeur in ipairs(t).
 static void check_for_each(Checker *checker, Statement *statement) {
     const Type *type = check_value(checker, statement->value);
     bool wants_dictionary = statement->token.length == strlen("pairs");
+    if (type->kind == TYPE_ANY) {
+        statement->value->converted = &type_any_table;
+        check_each_body(checker, statement, &type_any_table,
+                        wants_dictionary ? &type_any : &type_int);
+        return;
+    }
     if (type->kind != (wants_dictionary ? TYPE_DICTIONARY : TYPE_ARRAY)) {
         if (type->kind != TYPE_UNKNOWN) {
             diagnostic_report_type(error_at(checker, statement->value->token),
@@ -1546,22 +1680,10 @@ static void check_for_each(Checker *checker, Statement *statement) {
         }
         type = &type_unknown;
     }
-    bool is_valid = type->kind != TYPE_UNKNOWN;
-    const Type *first = is_valid && wants_dictionary ? type->key : &type_int;
-
-    forget_assigned(checker, statement->body);
-    enter_block(checker);
-    // Sans nom, personne ne peut la modifier : la table reste en vie toute la boucle.
-    declare_variable(checker, &statement->collection, (Token){0}, type);
-    enter_block(checker);
-    declare_loop_variable(checker, &statement->variable, is_valid ? first : &type_unknown);
-    if (statement->element.name.length > 0) {
-        declare_loop_variable(checker, &statement->element,
-                              is_valid ? type->element : &type_unknown);
-    }
-    check_loop_body(checker, statement->body);
-    leave_block(checker);
-    leave_block(checker);
+    const Type *first = type->kind == TYPE_UNKNOWN ? type
+                        : wants_dictionary         ? type->key
+                                                   : &type_int;
+    check_each_body(checker, statement, type, first);
 }
 
 static void check_break(Checker *checker, const Statement *statement) {

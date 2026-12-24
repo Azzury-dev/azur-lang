@@ -27,6 +27,7 @@ typedef enum {
     BUILTIN_FLOAT, // float(n) : conversion
     BUILTIN_STRING, // string(x) : conversion
     BUILTIN_ERROR,  // error(message)
+    BUILTIN_TYPE,   // type(x) : nom du type que contient un any
 } Builtin;
 
 // Une variable déclarée par un local ou un paramètre. Elle est rangée dans le
@@ -87,7 +88,8 @@ struct Expression {
     Token entry_name;
     Expression *entry_key;
     const Type *type;   // [checker]
-    const Type *converted; // [checker] Le T? que devient cette valeur, ou NULL.
+    const Type *converted; // [checker] Type que doit prendre cette valeur, ou NULL. Voir
+                           // ast_value_type.
     Variable *variable; // [checker] Pour EXPRESSION_VARIABLE.
     Builtin builtin;    // [checker] Pour EXPRESSION_CALL.
     const Function *function; // [checker] Celle qu'appelle ce nœud, sauf si builtin.
@@ -213,6 +215,9 @@ Field *ast_new_field(Token name, Type *type);
 
 // Pour une expression qui n'est encore rangée nulle part. NULL est permis.
 void ast_free_expression(Expression *expression);
+
+// Type de la valeur d'une expression vérifiée, après sa conversion s'il y en a une.
+const Type *ast_value_type(const Expression *expression);
 
 // Accepte un arbre incomplet, comme celui d'un programme fautif.
 void ast_free_program(Program *program);

@@ -1,0 +1,28 @@
+type P = { x: int }
+
+function f(a: any?, b: any, c: any)
+  print(b + c)
+  print(b < c)
+  print(-b)
+  print(b .. 1)
+  print(b:sub(1, 2))
+  local t: {int} = b
+  local u: any = t
+  local p: P = { x = 1 }
+  b = p
+  b.x = p
+  b[1.5] = 2
+  b[p] = 2
+  local v: any = { [b] = 1, x = p }
+  for k, w in pairs(b) do
+    k = 1
+  end
+  print(type(p))
+  print(type())
+  local s: string = 5 .. b
+end
+
+extern "m" function g(x: any): any
+
+function main()
+end

@@ -408,6 +408,13 @@ La v0.1 étend certaines de ces règles à `float` et `string` : voir la section
 - **Modifier pendant `pairs`** : remplacer une valeur et retirer une clé sont permis. Ajouter une clé provoque l’erreur E0213.
 - **`weak`** : devant un champ de type `T?`, où `T` est une struct : `weak parent: Noeud?`. Le champ ne garde pas la struct en vie, et vaut `nil` dès qu’elle est libérée. Il se lit et se modifie comme un autre champ.
 - **Limite de `weak`** : ni variable, ni case de tableau, ni valeur de dictionnaire. Une table rangée seulement dans un champ `weak` est libérée aussitôt.
+- **`any`** : contient un `int`, un `float`, un `bool`, un `string`, `nil`, ou une table écrite là où un `any` est attendu : `local j: any = { nom = "Bob", tags = { "a", "b" } }`. Ni struct, ni tableau, ni dictionnaire typé. `any?` est refusé, car un `any` peut déjà valoir `nil`.
+- **Sortir une valeur d’un `any`** : il suffit de la mettre là où un type est attendu, comme `local n: int = x`, un argument ou `if x then`. Le contrôle a lieu à l’exécution : un autre type provoque l’erreur E0214. Pour un `T?`, `nil` est accepté. `int` et `float` restent différents.
+- **Opérateurs** : l’autre côté donne le type, donc `x + 1` attend un `int`. Entre deux `any`, `+ - * /` et les comparaisons d’ordre sont refusés à la compilation. `==` accepte tout, et `1 == 1.0` est vrai comme en Lua.
+- **`type(x)`** : donne `"int"`, `"float"`, `"bool"`, `"string"`, `"table"` ou `"nil"`.
+- **Table `any`** : ses clés sont des `string` ou des `int`, mélangés. `x.nom` et `x["nom"]` sont la même chose, `nil` si la clé est absente. Donner `nil` à une clé la retire. `#x` compte les clés. `pairs(x)` donne tout, `ipairs(x)` va de 1 à la première clé absente.
+- **`print` et `string`** : acceptent un `any`. Une table donne le texte `table`.
+- **`{any}` et `{[string]: any}`** : permis. Dans un dictionnaire, une valeur `nil` retire la clé.
 - **Mots-clés ajoutés** : `in` et `weak`.
 
 ### Test comparatif à la v0.2

@@ -1,0 +1,53 @@
+10
+5.0
+texte!
+5
+true
+nil
+true
+3
+nil
+42
+3.0
+abab
+nil
+true
+true
+true
+true
+Bob n3
+nom = Bob
+age = 31
+tags :
+  2 = b
+  3 = n3
+  4 :
+    x = 1
+7 = 1.5
+nouveau = false
+nil
+Léa
+true
+Léa
+true
+2
+1x
+2y
+1
+2
+3
+4
+3
+deux
+1
+true
+au début?
+mauvais type dans un any : int attendu, string reçu
+mauvais type dans un any : string attendu, nil reçu
+mauvais type dans un any : table attendu, string reçu
+mauvais type dans un any : string ou int attendu, float reçu
+mauvais type dans un any : int attendu, float reçu
+true
+zz
+42
+[code 0]

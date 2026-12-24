@@ -130,6 +130,8 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_ENTRY_WITHOUT_KEY] = {"E0167", "clé absente, écris [clé] = valeur ou nom = valeur dans"},
     [DIAG_WRONG_PAIRS] = {"E0168", "mauvais type pour"},
     [DIAG_WRONG_WEAK] = {"E0169", "weak demande une struct qui peut devenir nil, comme weak parent: Noeud?, pour le champ"},
+    [DIAG_UNKNOWN_ANY] = {"E0170", "de quel type est cet any ? Range-le d'abord dans une variable typée, comme local n: int = x, pour l'opérateur"},
+    [DIAG_OPTIONAL_ANY] = {"E0171", "un any peut déjà valoir nil, écris any sans ?"},
     [DIAG_USAGE] = {"E0901", "utilisation : azur COMMANDE fichier.azr\n"
                    "  build   crée l'exécutable (--release à la fin : optimise, sans les contrats)\n"
                    "  run     compile puis lance (la suite est donnée au programme)\n"
@@ -424,6 +426,9 @@ void diagnostic_report_type(SourcePosition position, DiagnosticKind kind,
     } else if (strncmp(actual, expected, length) == 0 &&
                strcmp(actual + length, "?") == 0) {
         fputs(" (à tester avant avec ~= nil, dans une variable)", report.stream);
+    } else if (strcmp(expected, "any") == 0) {
+        fputs(" (un any contient int, float, bool, string, nil ou une table {...} écrite sur place)",
+              report.stream);
     } else if (kind == DIAG_WRONG_OPERAND &&
                (subject.start[0] == 'o' || subject.start[0] == 'a')) { // or, and
         fputs(" (pour une valeur par défaut, utilise if)", report.stream);

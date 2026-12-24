@@ -96,6 +96,26 @@ typedef struct {
     LLVMValueRef dictionary_remove;
     LLVMValueRef dictionary_next;
     LLVMValueRef added_key_error;
+    LLVMValueRef set_any;
+    LLVMValueRef any_from_int;
+    LLVMValueRef any_from_float;
+    LLVMValueRef any_from_bool;
+    LLVMValueRef any_from_string;
+    LLVMValueRef any_from_table;
+    LLVMValueRef any_from_key;
+    LLVMValueRef any_to_int;
+    LLVMValueRef any_to_float;
+    LLVMValueRef any_to_bool;
+    LLVMValueRef any_to_string;
+    LLVMValueRef any_to_table;
+    LLVMValueRef any_length;
+    LLVMValueRef any_check_key;
+    LLVMValueRef any_is_string;
+    LLVMValueRef any_key;
+    LLVMValueRef any_equal;
+    LLVMValueRef any_type;
+    LLVMValueRef string_from_any;
+    LLVMValueRef print_any;
     LLVMValueRef overflow_error;
     LLVMValueRef division_error;
     LLVMValueRef step_error;
@@ -117,7 +137,8 @@ static bool is_counted(const Type *type) {
         return is_counted(type->element);
     }
     return type->kind == TYPE_STRING || type->kind == TYPE_STRUCT ||
-           type->kind == TYPE_ARRAY || type->kind == TYPE_DICTIONARY;
+           type->kind == TYPE_ARRAY || type->kind == TYPE_DICTIONARY ||
+           type->kind == TYPE_ANY;
 }
 
 // Un T? compté est l'adresse de l'objet, ou l'adresse nulle pour nil. Les autres ont
@@ -139,6 +160,7 @@ static LLVMTypeRef llvm_type(const Codegen *codegen, const Type *type) {
     case TYPE_STRUCT:
     case TYPE_ARRAY:
     case TYPE_DICTIONARY:
+    case TYPE_ANY:
         return codegen->object_type;
     case TYPE_OPTIONAL:
         return is_counted(type)
@@ -258,10 +280,18 @@ static void generate_counting(Codegen *codegen) {
     codegen->release = codegen->function;
 }
 
+// Vrai si cette valeur devient un any, ou l'inverse : cela crée un nouvel objet, ou en
+// extrait un.
+static bool converts_any(const Expression *expression) {
+    return expression->converted != NULL && (expression->converted->kind == TYPE_ANY ||
+                                             expression->type->kind == TYPE_ANY);
+}
+
 // Règle 1 : seule la lecture d'une variable de la fonction prête toujours son objet. Un
 // local de fichier peut être modifié par toute fonction appelée.
 static bool reads_variable(const Expression *expression) {
-    return expression->kind == EXPRESSION_VARIABLE && !expression->variable->is_global;
+    return expression->kind == EXPRESSION_VARIABLE && !expression->variable->is_global &&
+           !converts_any(expression);
 }
 
 // Libère les objets des variables déclarées depuis outer, qui reste intacte. NULL
@@ -426,8 +456,8 @@ static char *binary_name(const Function *function) {
 
 // Appelle une fonction de runtime.c qui peut signaler une erreur : ses trois premiers
 // paramètres sont le fichier, la ligne et la colonne. others contient les suivants.
-static void call_with_position(Codegen *codegen, LLVMValueRef function, Token token,
-                               LLVMValueRef *others, unsigned count) {
+static LLVMValueRef call_with_position(Codegen *codegen, LLVMValueRef function, Token token,
+                                       LLVMValueRef *others, unsigned count) {
     LLVMValueRef arguments[3 + MAX_OTHER_ARGUMENTS] = {
         codegen->file_name,
         int_constant(codegen, token.line),
@@ -436,7 +466,7 @@ static void call_with_position(Codegen *codegen, LLVMValueRef function, Token to
     for (unsigned i = 0; i < count; i++) {
         arguments[3 + i] = others[i];
     }
-    call_function(codegen, function, arguments, 3 + count);
+    return call_function(codegen, function, arguments, 3 + count);
 }
 
 // Quitte la fonction. L'appelante fera de même, jusqu'au pcall.
@@ -685,8 +715,10 @@ static bool contains_call(const Expression *expression) {
 // Vrai pour a, a.b, a.b[i].c... : tant qu'aucun code ne s'exécute, a garde ces objets en
 // vie, il est donc inutile de les compter. Un champ weak, lui, ne garde rien en vie.
 static bool is_path(const Expression *expression) {
-    while ((expression->kind == EXPRESSION_FIELD && !expression->field->is_weak) ||
-           (expression->kind == EXPRESSION_INDEX && !contains_call(expression->right))) {
+    while ((expression->kind == EXPRESSION_FIELD && expression->left->converted == NULL &&
+            !expression->field->is_weak) ||
+           (expression->kind == EXPRESSION_INDEX && expression->left->converted == NULL &&
+            !contains_call(expression->right))) {
         expression = expression->left;
     }
     return expression->kind == EXPRESSION_VARIABLE;
@@ -702,10 +734,11 @@ typedef struct {
 // utilisation de la valeur.
 static Operand generate_operand(Codegen *codegen, const Expression *expression,
                                 bool used_now) {
-    if (used_now && !reads_variable(expression) && is_path(expression)) {
+    if (used_now && expression->converted == NULL && !reads_variable(expression) &&
+        is_path(expression)) {
         return (Operand){generate_access(codegen, expression, true), false};
     }
-    bool is_owned = is_counted(expression->type) && !reads_variable(expression);
+    bool is_owned = is_counted(ast_value_type(expression)) && !reads_variable(expression);
     LLVMValueRef value = generate_expression(codegen, expression);
     if (is_owned) {
         hold(codegen, value);
@@ -724,7 +757,7 @@ static void release_operand(Codegen *codegen, Operand operand) {
 // Comme generate_expression, mais l'appelant possède toujours le résultat.
 static LLVMValueRef generate_owned(Codegen *codegen, const Expression *expression) {
     LLVMValueRef value = generate_expression(codegen, expression);
-    if (is_counted(expression->type) && reads_variable(expression)) {
+    if (is_counted(ast_value_type(expression)) && reads_variable(expression)) {
         retain(codegen, value);
     }
     return value;
@@ -887,8 +920,11 @@ static LLVMValueRef generate_object_comparison(Codegen *codegen,
     Operand right = generate_operand(codegen, binary->right, true);
     LLVMValueRef arguments[] = {left.value, right.value};
     LLVMValueRef result;
-    if (binary->left->type->kind == TYPE_STRING) {
+    const Type *type = ast_value_type(binary->left);
+    if (type->kind == TYPE_STRING) {
         result = call_function(codegen, codegen->string_equal, arguments, 2);
+    } else if (type->kind == TYPE_ANY) {
+        result = call_function(codegen, codegen->any_equal, arguments, 2);
     } else {
         // Comme en Lua : deux tables sont égales si c'est la même.
         result = compare(codegen, LLVMIntEQ, left.value, right.value);
@@ -964,13 +1000,13 @@ static LLVMValueRef generate_binary(Codegen *codegen, const Expression *binary) 
     if (token.kind == TOKEN_DOT_DOT) {
         return generate_concatenation(codegen, binary);
     }
-    if (is_counted(binary->left->type)) {
+    if (is_counted(ast_value_type(binary->left))) {
         return generate_object_comparison(codegen, binary);
     }
 
     LLVMValueRef left = generate_expression(codegen, binary->left);
     LLVMValueRef right = generate_expression(codegen, binary->right);
-    if (binary->left->type->kind == TYPE_FLOAT) {
+    if (ast_value_type(binary->left)->kind == TYPE_FLOAT) {
         return generate_float_operation(codegen, token, left, right);
     }
     return generate_int_operation(codegen, token, left, right);
@@ -1051,7 +1087,7 @@ static LLVMValueRef *generate_entries(Codegen *codegen, const Expression *table)
     unsigned held = 0;
     for (const Expression *entry = table->arguments; entry != NULL; entry = entry->next) {
         values[index] = generate_owned(codegen, entry);
-        if (is_counted(entry->type)) {
+        if (is_counted(ast_value_type(entry))) {
             hold(codegen, values[index]);
             held++;
         }
@@ -1094,12 +1130,47 @@ static LLVMValueRef load_dictionary_field(const Codegen *codegen, LLVMValueRef d
     return LLVMBuildLoad2(codegen->builder, codegen->int_type, address, "dictionary_field");
 }
 
-// runtime.c reçoit toutes les clés comme un int : pour un string, c'est son adresse.
-static LLVMValueRef key_to_int(const Codegen *codegen, const Type *dictionary,
-                               LLVMValueRef key) {
-    return is_counted(dictionary->key)
-               ? LLVMBuildPtrToInt(codegen->builder, key, codegen->int_type, "key")
-               : key;
+// Clé d'un dictionnaire, comme runtime.c la reçoit. bits est l'int, ou l'adresse du texte.
+typedef struct {
+    LLVMValueRef bits;
+    LLVMValueRef is_string;
+    Operand operand; // À rendre après usage.
+} Key;
+
+static Key text_key(Codegen *codegen, Token name) {
+    LLVMValueRef text = string_constant(codegen, name.start, name.length);
+    return (Key){LLVMBuildPtrToInt(codegen->builder, text, codegen->int_type, "key"),
+                 LLVMConstInt(codegen->bool_type, true, false), {text, false}};
+}
+
+static Key int_key(Codegen *codegen, LLVMValueRef value) {
+    return (Key){value, LLVMConstInt(codegen->bool_type, false, false), {value, false}};
+}
+
+// Clé calculée par l'auteur, entre crochets.
+static Key generate_key(Codegen *codegen, const Expression *expression, bool used_now) {
+    Operand operand = generate_operand(codegen, expression, used_now);
+    Key key = int_key(codegen, operand.value);
+    TypeKind kind = ast_value_type(expression)->kind;
+    if (kind == TYPE_STRING) {
+        key.bits = LLVMBuildPtrToInt(codegen->builder, operand.value, codegen->int_type, "key");
+        key.is_string = LLVMConstInt(codegen->bool_type, true, false);
+    } else if (kind == TYPE_ANY) {
+        call_with_position(codegen, codegen->any_check_key, expression->token,
+                           &operand.value, 1);
+        leave_if_failed(codegen);
+        key.bits = call_function(codegen, codegen->any_key, &operand.value, 1);
+        key.is_string = call_function(codegen, codegen->any_is_string, &operand.value, 1);
+    }
+    key.operand = operand;
+    return key;
+}
+
+// Clé de d[clé] ou de x.nom.
+static Key generate_access_key(Codegen *codegen, const Expression *access, bool used_now) {
+    return access->kind == EXPRESSION_FIELD
+               ? text_key(codegen, access->token)
+               : generate_key(codegen, access->right, used_now);
 }
 
 // empty est le nil du type voulu, qui n'est pas compté.
@@ -1111,9 +1182,22 @@ static LLVMValueRef make_optional(const Codegen *codegen, LLVMValueRef empty,
     return LLVMBuildInsertValue(codegen->builder, optional, value, 1, "optional");
 }
 
-// Lit la valeur rangée à address, ou donne nil si address est nulle.
+// Continue dans end, où l'on arrive par deux blocs. Donne first si c'est par first_origin,
+// second si c'est par second_origin.
+static LLVMValueRef choose(Codegen *codegen, LLVMBasicBlockRef end, LLVMValueRef first,
+                           LLVMBasicBlockRef first_origin, LLVMValueRef second,
+                           LLVMBasicBlockRef second_origin) {
+    continue_in(codegen, end);
+    LLVMValueRef result = LLVMBuildPhi(codegen->builder, LLVMTypeOf(first), "chosen");
+    LLVMAddIncoming(result, (LLVMValueRef[]){first, second},
+                    (LLVMBasicBlockRef[]){first_origin, second_origin}, 2);
+    return result;
+}
+
+// Lit la valeur de type element rangée à address, ou donne nil si address est nulle.
+// optional est le type du résultat : element suivi de ?, ou any.
 static LLVMValueRef load_optional(Codegen *codegen, const Type *optional,
-                                  LLVMValueRef address, bool lend) {
+                                  const Type *element, LLVMValueRef address, bool lend) {
     LLVMBuilderRef builder = codegen->builder;
     LLVMValueRef empty = LLVMConstNull(llvm_type(codegen, optional));
     LLVMBasicBlockRef start = current_block(codegen);
@@ -1123,84 +1207,80 @@ static LLVMValueRef load_optional(Codegen *codegen, const Type *optional,
 
     continue_in(codegen, found);
     LLVMValueRef value =
-        LLVMBuildLoad2(builder, llvm_type(codegen, optional->element), address, "value");
+        LLVMBuildLoad2(builder, llvm_type(codegen, element), address, "value");
     if (!is_counted(optional)) {
         value = make_optional(codegen, empty, value);
     } else if (!lend) {
         retain(codegen, value);
     }
     LLVMBuildBr(builder, end);
-
-    continue_in(codegen, end);
-    LLVMValueRef result = LLVMBuildPhi(builder, llvm_type(codegen, optional), "value");
-    LLVMAddIncoming(result, (LLVMValueRef[]){empty, value},
-                    (LLVMBasicBlockRef[]){start, found}, 2);
-    return result;
+    return choose(codegen, end, empty, start, value, found);
 }
 
-// d[clé] : la valeur, ou nil.
+// d[clé], ou x.nom si x est un any : la valeur, ou nil.
 static LLVMValueRef generate_lookup(Codegen *codegen, const Expression *access, bool lend) {
-    const Type *type = access->left->type;
+    const Type *type = ast_value_type(access->left);
     Operand dictionary =
         generate_operand(codegen, access->left, !contains_call(access->right));
-    Operand key = generate_operand(codegen, access->right, true);
-    LLVMValueRef arguments[] = {dictionary.value, key_to_int(codegen, type, key.value)};
-    LLVMValueRef address = call_function(codegen, codegen->dictionary_find, arguments, 2);
-    LLVMValueRef value = load_optional(codegen, access->type, address, lend);
-    release_operand(codegen, key);
+    Key key = generate_access_key(codegen, access, true);
+    LLVMValueRef arguments[] = {dictionary.value, key.bits, key.is_string};
+    LLVMValueRef address = call_function(codegen, codegen->dictionary_find, arguments, 3);
+    LLVMValueRef value = load_optional(codegen, access->type, type->element, address, lend);
+    release_operand(codegen, key.operand);
     release_operand(codegen, dictionary);
     return value;
 }
 
 // Range value, que l'on possède. key reste à l'appelant.
-static void set_entry(Codegen *codegen, const Type *type, LLVMValueRef dictionary,
-                      LLVMValueRef key, LLVMValueRef value) {
-    LLVMValueRef arguments[] = {dictionary, key_to_int(codegen, type, key)};
-    LLVMValueRef address = call_function(codegen, codegen->dictionary_add, arguments, 2);
+static void set_entry(Codegen *codegen, const Type *type, LLVMValueRef dictionary, Key key,
+                      LLVMValueRef value) {
+    LLVMValueRef arguments[] = {dictionary, key.bits, key.is_string, value};
+    if (type->element->kind == TYPE_ANY) {
+        call_function(codegen, codegen->set_any, arguments, 4); // value peut valoir nil.
+        return;
+    }
+    LLVMValueRef address = call_function(codegen, codegen->dictionary_add, arguments, 3);
     replace_value(codegen, type->element, address, value);
 }
 
-// La clé est possédée si elle est comptée.
-static LLVMValueRef generate_key(Codegen *codegen, const Expression *entry) {
+// position compte les valeurs sans clé, que seule une table any accepte.
+static Key generate_entry_key(Codegen *codegen, const Expression *entry, int64_t *position) {
     if (entry->entry_key != NULL) {
-        return generate_owned(codegen, entry->entry_key);
+        return generate_key(codegen, entry->entry_key, false);
     }
-    return string_constant(codegen, entry->entry_name.start, entry->entry_name.length);
+    if (entry->entry_name.length > 0) {
+        return text_key(codegen, entry->entry_name);
+    }
+    (*position)++;
+    return int_key(codegen, int_constant(codegen, *position));
 }
 
 // Même principe que generate_entries : tout est calculé avant de créer le dictionnaire.
 static LLVMValueRef generate_dictionary(Codegen *codegen, const Expression *table) {
     const Type *type = table->type;
-    bool has_string_keys = is_counted(type->key);
     bool has_objects = is_counted(type->element);
     unsigned length = count_expressions(table->arguments);
-    LLVMValueRef *keys = allocate(length * sizeof(LLVMValueRef));
+    Key *keys = allocate(length * sizeof(Key));
     LLVMValueRef *values = allocate(length * sizeof(LLVMValueRef));
     unsigned index = 0;
+    int64_t position = 0;
     for (const Expression *entry = table->arguments; entry != NULL; entry = entry->next) {
-        keys[index] = generate_key(codegen, entry);
-        if (has_string_keys) {
-            hold(codegen, keys[index]);
-        }
+        keys[index] = generate_entry_key(codegen, entry, &position);
         values[index] = generate_owned(codegen, entry);
         if (has_objects) {
             hold(codegen, values[index]);
         }
         index++;
     }
-    for (unsigned held = length * (has_string_keys + has_objects); held > 0; held--) {
-        let_go(codegen);
+    for (unsigned i = 0; has_objects && i < length; i++) {
+        let_go(codegen); // Rien ne peut plus échouer.
     }
 
-    LLVMValueRef arguments[] = {LLVMConstInt(codegen->bool_type, has_string_keys, false),
-                                LLVMConstInt(codegen->bool_type, has_objects, false)};
-    LLVMValueRef dictionary =
-        call_function(codegen, codegen->new_dictionary, arguments, 2);
+    LLVMValueRef argument = LLVMConstInt(codegen->bool_type, has_objects, false);
+    LLVMValueRef dictionary = call_function(codegen, codegen->new_dictionary, &argument, 1);
     for (unsigned i = 0; i < length; i++) {
         set_entry(codegen, type, dictionary, keys[i], values[i]);
-        if (has_string_keys) {
-            release(codegen, keys[i]);
-        }
+        release_operand(codegen, keys[i].operand);
     }
     free(keys);
     free(values);
@@ -1214,6 +1294,10 @@ static LLVMValueRef generate_length(Codegen *codegen, const Expression *measured
     LLVMValueRef length;
     if (measured->type->kind == TYPE_ARRAY) {
         length = load_array_field(codegen, operand.value, ARRAY_LENGTH);
+    } else if (measured->type->kind == TYPE_ANY) {
+        length = call_with_position(codegen, codegen->any_length, measured->token,
+                                    &operand.value, 1);
+        leave_if_failed(codegen);
     } else if (measured->type->kind == TYPE_DICTIONARY) {
         length = load_dictionary_field(codegen, operand.value, DICTIONARY_LENGTH);
     } else {
@@ -1245,6 +1329,7 @@ static LLVMValueRef generate_print(Codegen *codegen, const Expression *argument)
     LLVMValueRef function = argument->type->kind == TYPE_FLOAT    ? codegen->print_float
                             : argument->type->kind == TYPE_BOOL   ? codegen->print_bool
                             : argument->type->kind == TYPE_STRING ? codegen->print_string
+                            : argument->type->kind == TYPE_ANY    ? codegen->print_any
                                                             : codegen->print_int;
     LLVMValueRef result = call_function(codegen, function, &operand.value, 1);
     release_operand(codegen, operand);
@@ -1269,8 +1354,23 @@ static LLVMValueRef generate_string_conversion(Codegen *codegen, const Type *typ
     return call_function(codegen, function, &value, 1);
 }
 
+// Donne un any à une fonction de runtime.c.
+static LLVMValueRef generate_any_use(Codegen *codegen, LLVMValueRef function,
+                                     const Expression *any) {
+    Operand operand = generate_operand(codegen, any, true);
+    LLVMValueRef result = call_function(codegen, function, &operand.value, 1);
+    release_operand(codegen, operand);
+    return result;
+}
+
 static LLVMValueRef generate_builtin_call(Codegen *codegen, const Expression *call) {
     const Expression *argument = call->arguments;
+    if (call->builtin == BUILTIN_TYPE) {
+        return generate_any_use(codegen, codegen->any_type, argument);
+    }
+    if (call->builtin == BUILTIN_STRING && argument->type->kind == TYPE_ANY) {
+        return generate_any_use(codegen, codegen->string_from_any, argument);
+    }
     if (call->builtin == BUILTIN_PRINT) {
         return generate_print(codegen, argument);
     }
@@ -1288,6 +1388,7 @@ static LLVMValueRef generate_builtin_call(Codegen *codegen, const Expression *ca
         return generate_string_conversion(codegen, argument->type, value);
     case BUILTIN_PRINT:
     case BUILTIN_ERROR:
+    case BUILTIN_TYPE:
     case BUILTIN_NONE:
         break;
     }
@@ -1433,7 +1534,8 @@ static LLVMValueRef generate_variable(Codegen *codegen, const Expression *expres
 
 // Champ, case ou local de fichier.
 static LLVMValueRef generate_access(Codegen *codegen, const Expression *access, bool lend) {
-    if (access->kind == EXPRESSION_INDEX && access->left->type->kind == TYPE_DICTIONARY) {
+    if (access->kind != EXPRESSION_VARIABLE &&
+        ast_value_type(access->left)->kind == TYPE_DICTIONARY) {
         return generate_lookup(codegen, access, lend);
     }
     if (access->kind == EXPRESSION_INDEX) {
@@ -1516,6 +1618,89 @@ static LLVMValueRef convert_to_optional(Codegen *codegen, const Expression *expr
                                               : make_optional(codegen, empty, value);
 }
 
+// --- any ---
+
+// value est possédée, et n'est pas un T?.
+static LLVMValueRef put_in_any(Codegen *codegen, const Type *type, LLVMValueRef value) {
+    LLVMValueRef function = type->kind == TYPE_INT      ? codegen->any_from_int
+                            : type->kind == TYPE_FLOAT  ? codegen->any_from_float
+                            : type->kind == TYPE_BOOL   ? codegen->any_from_bool
+                            : type->kind == TYPE_STRING ? codegen->any_from_string
+                                                        : codegen->any_from_table;
+    return call_function(codegen, function, &value, 1);
+}
+
+// any est prêté. Le résultat est possédé.
+static LLVMValueRef take_from_any(Codegen *codegen, const Type *type, LLVMValueRef any,
+                                  Token token) {
+    LLVMValueRef function = type->kind == TYPE_INT      ? codegen->any_to_int
+                            : type->kind == TYPE_FLOAT  ? codegen->any_to_float
+                            : type->kind == TYPE_BOOL   ? codegen->any_to_bool
+                            : type->kind == TYPE_STRING ? codegen->any_to_string
+                                                        : codegen->any_to_table;
+    LLVMValueRef value = call_with_position(codegen, function, token, &any, 1);
+    leave_if_failed(codegen);
+    return value;
+}
+
+// value est possédée. Un string? vaut nil quand son adresse est nulle, comme un any.
+static LLVMValueRef convert_to_any(Codegen *codegen, const Expression *expression,
+                                   LLVMValueRef value) {
+    const Type *type = expression->type;
+    if (type->kind == TYPE_NIL) {
+        return value;
+    }
+    if (type->kind != TYPE_OPTIONAL) {
+        return put_in_any(codegen, type, value);
+    }
+    if (is_counted(type)) {
+        return put_in_any(codegen, type->element, value);
+    }
+
+    LLVMBuilderRef builder = codegen->builder;
+    LLVMValueRef exists = LLVMBuildExtractValue(builder, value, 0, "exists");
+    LLVMValueRef content = LLVMBuildExtractValue(builder, value, 1, "content");
+    LLVMBasicBlockRef start = current_block(codegen);
+    LLVMBasicBlockRef found = new_block(codegen, "found");
+    LLVMBasicBlockRef end = new_block(codegen, "end_any");
+    LLVMBuildCondBr(builder, exists, found, end);
+
+    continue_in(codegen, found);
+    LLVMValueRef any = put_in_any(codegen, type->element, content);
+    LLVMBuildBr(builder, end);
+    return choose(codegen, end, LLVMConstNull(codegen->object_type), start, any, found);
+}
+
+// Vérifie à l'exécution que any, que l'on possède, contient le type voulu.
+static LLVMValueRef convert_from_any(Codegen *codegen, const Expression *expression,
+                                     LLVMValueRef any) {
+    const Type *type = expression->converted;
+    LLVMValueRef value;
+    hold(codegen, any); // Une erreur doit le rendre.
+    if (type->kind != TYPE_OPTIONAL) {
+        value = take_from_any(codegen, type, any, expression->token);
+    } else {
+        LLVMValueRef empty = LLVMConstNull(llvm_type(codegen, type));
+        LLVMBasicBlockRef start = current_block(codegen);
+        LLVMBasicBlockRef found = new_block(codegen, "found");
+        LLVMBasicBlockRef end = new_block(codegen, "end_any");
+        LLVMValueRef is_nil = LLVMBuildIsNull(codegen->builder, any, "is_nil");
+        LLVMBuildCondBr(codegen->builder, is_nil, end, found);
+
+        continue_in(codegen, found);
+        value = take_from_any(codegen, type->element, any, expression->token);
+        if (!is_counted(type)) {
+            value = make_optional(codegen, empty, value);
+        }
+        LLVMBasicBlockRef found_end = current_block(codegen);
+        LLVMBuildBr(codegen->builder, end);
+        value = choose(codegen, end, empty, start, value, found_end);
+    }
+    let_go(codegen);
+    release(codegen, any);
+    return value;
+}
+
 static LLVMValueRef generate_table(Codegen *codegen, const Expression *table) {
     switch (table->type->kind) {
     case TYPE_ARRAY:
@@ -1561,6 +1746,10 @@ static LLVMValueRef generate_unconverted(Codegen *codegen, const Expression *exp
 
 static LLVMValueRef generate_expression(Codegen *codegen, const Expression *expression) {
     LLVMValueRef value = generate_unconverted(codegen, expression);
+    if (converts_any(expression)) {
+        return expression->type->kind == TYPE_ANY ? convert_from_any(codegen, expression, value)
+                                                  : convert_to_any(codegen, expression, value);
+    }
     return expression->converted != NULL ? convert_to_optional(codegen, expression, value)
                                          : value;
 }
@@ -1654,25 +1843,28 @@ static void generate_while(Codegen *codegen, Statement *statement) {
     continue_in(codegen, end);
 }
 
-// Début du corps d'un for ... in : crée ses variables. address contient leur valeur.
-static void create_loop_variable(Codegen *codegen, Variable *variable, LLVMValueRef address) {
-    if (variable->name.length == 0) {
-        return; // L'auteur ne l'a pas demandée.
-    }
+// Lit une valeur de la table parcourue par un for ... in. Le résultat est possédé, car le
+// corps de la boucle peut retirer cette valeur.
+static LLVMValueRef load_loop_value(Codegen *codegen, const Variable *variable,
+                                    LLVMValueRef address) {
     LLVMValueRef value = LLVMBuildLoad2(
         codegen->builder, llvm_type(codegen, variable->type), address, "value");
     if (is_counted(variable->type)) {
-        retain(codegen, value); // Le corps peut retirer cette valeur de la table.
+        retain(codegen, value);
     }
-    create_variable(codegen, variable, value);
+    return value;
 }
 
+// first est la valeur de la première variable, second l'adresse de celle de la seconde.
 static void generate_each_body(Codegen *codegen, Statement *statement, LLVMValueRef first,
                                LLVMValueRef second, LLVMBasicBlockRef next,
                                LLVMBasicBlockRef end) {
     Loop outer = enter_loop(codegen, end);
-    create_loop_variable(codegen, &statement->variable, first);
-    create_loop_variable(codegen, &statement->element, second);
+    create_variable(codegen, &statement->variable, first);
+    if (statement->element.name.length > 0) {
+        create_variable(codegen, &statement->element,
+                        load_loop_value(codegen, &statement->element, second));
+    }
     generate_block(codegen, statement->body);
     leave_loop(codegen, outer, next);
 }
@@ -1688,17 +1880,26 @@ static void generate_ipairs(Codegen *codegen, Statement *statement, LLVMBasicBlo
     LLVMBuildBr(builder, next);
 
     continue_in(codegen, next);
-    LLVMValueRef array = LLVMBuildLoad2(builder, codegen->object_type,
-                                        statement->collection.storage, "array");
+    LLVMValueRef table = LLVMBuildLoad2(builder, codegen->object_type,
+                                        statement->collection.storage, "table");
     LLVMValueRef index = LLVMBuildLoad2(builder, codegen->int_type, position, "index");
     index = LLVMBuildAdd(builder, index, int_constant(codegen, 1), "index");
     LLVMBuildStore(builder, index, position);
-    LLVMBuildCondBr(builder, is_outside(codegen, array, index), end, body);
 
-    continue_in(codegen, body);
-    LLVMValueRef element =
-        element_address(codegen, statement->collection.type, array, index);
-    generate_each_body(codegen, statement, position, element, next, end);
+    LLVMValueRef element;
+    const Type *type = statement->collection.type;
+    if (type->kind == TYPE_ARRAY) {
+        LLVMBuildCondBr(builder, is_outside(codegen, table, index), end, body);
+        continue_in(codegen, body);
+        element = element_address(codegen, type, table, index);
+    } else { // Un any : on s'arrête à la première clé absente.
+        LLVMValueRef arguments[] = {table, index,
+                                    LLVMConstInt(codegen->bool_type, false, false)};
+        element = call_function(codegen, codegen->dictionary_find, arguments, 3);
+        LLVMBuildCondBr(builder, LLVMBuildIsNull(builder, element, "is_end"), end, body);
+        continue_in(codegen, body);
+    }
+    generate_each_body(codegen, statement, index, element, next, end);
 }
 
 // for clé, valeur in pairs(d). Ajouter une clé pourrait changer toutes les positions :
@@ -1726,7 +1927,10 @@ static void generate_pairs(Codegen *codegen, Statement *statement, LLVMBasicBloc
     continue_in(codegen, body);
     LLVMValueRef one = int_constant(codegen, 1);
     LLVMValueRef value = LLVMBuildGEP2(builder, codegen->int_type, entry, &one, 1, "value");
-    generate_each_body(codegen, statement, entry, value, next, end);
+    LLVMValueRef key = statement->variable.type->kind == TYPE_ANY
+                           ? call_function(codegen, codegen->any_from_key, &entry, 1)
+                           : load_loop_value(codegen, &statement->variable, entry);
+    generate_each_body(codegen, statement, key, value, next, end);
 }
 
 static void generate_for_each(Codegen *codegen, Statement *statement) {
@@ -1735,7 +1939,7 @@ static void generate_for_each(Codegen *codegen, Statement *statement) {
     create_variable(codegen, &statement->collection,
                     generate_owned(codegen, statement->value));
     LLVMBasicBlockRef end = new_block(codegen, "end_for");
-    if (statement->collection.type->kind == TYPE_ARRAY) {
+    if (statement->token.length == strlen("ipairs")) {
         generate_ipairs(codegen, statement, end);
     } else {
         generate_pairs(codegen, statement, end);
@@ -1932,22 +2136,22 @@ static void generate_assign_index(Codegen *codegen, const Expression *place,
     release_operand(codegen, array);
 }
 
-// d[clé] = valeur, ou d[clé] = nil pour retirer la clé.
+// d[clé] = valeur, ou d[clé] = nil pour retirer la clé. De même pour x.nom si x est un any.
 static void generate_assign_entry(Codegen *codegen, const Expression *place,
                                   const Expression *new_value) {
-    const Type *type = place->left->type;
+    const Type *type = ast_value_type(place->left);
     bool calls = contains_call(new_value);
     Operand dictionary =
         generate_operand(codegen, place->left, !calls && !contains_call(place->right));
-    Operand key = generate_operand(codegen, place->right, !calls);
+    Key key = generate_access_key(codegen, place, !calls);
     if (new_value->kind == EXPRESSION_NIL) {
-        LLVMValueRef arguments[] = {dictionary.value, key_to_int(codegen, type, key.value)};
-        call_function(codegen, codegen->dictionary_remove, arguments, 2);
+        LLVMValueRef arguments[] = {dictionary.value, key.bits, key.is_string};
+        call_function(codegen, codegen->dictionary_remove, arguments, 3);
     } else {
-        set_entry(codegen, type, dictionary.value, key.value,
+        set_entry(codegen, type, dictionary.value, key,
                   generate_owned(codegen, new_value));
     }
-    release_operand(codegen, key);
+    release_operand(codegen, key.operand);
     release_operand(codegen, dictionary);
 }
 
@@ -1956,10 +2160,10 @@ static void generate_assign(Codegen *codegen, const Statement *statement) {
     if (place->kind == EXPRESSION_VARIABLE) {
         replace_value(codegen, place->variable->type, place->variable->storage,
                       generate_owned(codegen, statement->value));
+    } else if (ast_value_type(place->left)->kind == TYPE_DICTIONARY) {
+        generate_assign_entry(codegen, place, statement->value);
     } else if (place->kind == EXPRESSION_FIELD) {
         generate_assign_field(codegen, place, statement->value);
-    } else if (place->left->type->kind == TYPE_DICTIONARY) {
-        generate_assign_entry(codegen, place, statement->value);
     } else {
         generate_assign_index(codegen, place, statement->value);
     }
@@ -2236,6 +2440,7 @@ static LLVMValueRef declare_action(Codegen *codegen, const char *name, LLVMTypeR
 // Fonction qui peut signaler une erreur, à appeler avec call_with_position. others
 // contient les types des paramètres après le fichier, la ligne et la colonne.
 static LLVMValueRef declare_with_position(Codegen *codegen, const char *name,
+                                          LLVMTypeRef result,
                                           const LLVMTypeRef *others, unsigned count) {
     LLVMTypeRef parameters[3 + MAX_OTHER_ARGUMENTS] = {
         LLVMPointerTypeInContext(codegen->context, 0), // Le nom du fichier.
@@ -2245,12 +2450,11 @@ static LLVMValueRef declare_with_position(Codegen *codegen, const char *name,
     for (unsigned i = 0; i < count; i++) {
         parameters[3 + i] = others[i];
     }
-    return declare_runtime_function(codegen, name, codegen->nothing_type, parameters,
-                                    3 + count);
+    return declare_runtime_function(codegen, name, result, parameters, 3 + count);
 }
 
 static LLVMValueRef declare_error(Codegen *codegen, const char *name) {
-    return declare_with_position(codegen, name, NULL, 0);
+    return declare_with_position(codegen, name, codegen->nothing_type, NULL, 0);
 }
 
 static void declare_array_functions(Codegen *codegen) {
@@ -2266,10 +2470,10 @@ static void declare_array_functions(Codegen *codegen) {
     codegen->new_array = declare_runtime_function(codegen, "azur_rt_new_array",
                                                   codegen->object_type, creation, 3);
     codegen->array_append =
-        declare_with_position(codegen, "azur_rt_array_append", change, 3);
+        declare_with_position(codegen, "azur_rt_array_append", codegen->nothing_type, change, 3);
     codegen->array_remove =
-        declare_with_position(codegen, "azur_rt_array_remove", change, 2);
-    codegen->outside_error = declare_with_position(codegen, "azur_rt_outside", outside, 2);
+        declare_with_position(codegen, "azur_rt_array_remove", codegen->nothing_type, change, 2);
+    codegen->outside_error = declare_with_position(codegen, "azur_rt_outside", codegen->nothing_type, outside, 2);
 }
 
 static void declare_dictionary_functions(Codegen *codegen) {
@@ -2280,20 +2484,65 @@ static void declare_dictionary_functions(Codegen *codegen) {
     codegen->dictionary_layout =
         LLVMStructTypeInContext(codegen->context, fields, DICTIONARY_FIELDS, false);
 
-    LLVMTypeRef creation[] = {codegen->bool_type, codegen->bool_type};
-    LLVMTypeRef with_key[] = {object, integer};
+    LLVMTypeRef with_key[] = {object, integer, codegen->bool_type, object};
     LLVMTypeRef with_position[] = {object, address};
     codegen->new_dictionary =
-        declare_runtime_function(codegen, "azur_rt_new_dictionary", object, creation, 2);
+        declare_runtime_function(codegen, "azur_rt_new_dictionary", object, &codegen->bool_type, 1);
     codegen->dictionary_find =
-        declare_runtime_function(codegen, "azur_rt_dictionary_find", address, with_key, 2);
+        declare_runtime_function(codegen, "azur_rt_dictionary_find", address, with_key, 3);
     codegen->dictionary_add =
-        declare_runtime_function(codegen, "azur_rt_dictionary_add", address, with_key, 2);
+        declare_runtime_function(codegen, "azur_rt_dictionary_add", address, with_key, 3);
     codegen->dictionary_remove = declare_runtime_function(
-        codegen, "azur_rt_dictionary_remove", codegen->nothing_type, with_key, 2);
+        codegen, "azur_rt_dictionary_remove", codegen->nothing_type, with_key, 3);
+    codegen->set_any = declare_runtime_function(
+        codegen, "azur_rt_dictionary_set_any", codegen->nothing_type, with_key, 4);
     codegen->dictionary_next = declare_runtime_function(
         codegen, "azur_rt_dictionary_next", address, with_position, 2);
     codegen->added_key_error = declare_error(codegen, "azur_rt_added_key");
+}
+
+// Les fonctions azur_rt_any_from_... : une valeur donne un any.
+static LLVMValueRef declare_any_from(Codegen *codegen, const char *name, LLVMTypeRef value) {
+    return declare_runtime_function(codegen, name, codegen->object_type, &value, 1);
+}
+
+// Fonction qui reçoit un any et peut signaler une erreur.
+static LLVMValueRef declare_any_check(Codegen *codegen, const char *name, LLVMTypeRef result) {
+    return declare_with_position(codegen, name, result, &codegen->object_type, 1);
+}
+
+static void declare_any_functions(Codegen *codegen) {
+    LLVMTypeRef integer = codegen->int_type;
+    LLVMTypeRef boolean = codegen->bool_type;
+    LLVMTypeRef object = codegen->object_type;
+    LLVMTypeRef two_objects[] = {object, object};
+    codegen->any_from_int = declare_any_from(codegen, "azur_rt_any_from_int", integer);
+    codegen->any_from_float =
+        declare_any_from(codegen, "azur_rt_any_from_float", codegen->float_type);
+    codegen->any_from_bool = declare_any_from(codegen, "azur_rt_any_from_bool", boolean);
+    codegen->any_from_string = declare_any_from(codegen, "azur_rt_any_from_string", object);
+    codegen->any_from_table = declare_any_from(codegen, "azur_rt_any_from_table", object);
+    codegen->any_from_key = declare_any_from(codegen, "azur_rt_any_from_key", object);
+    codegen->any_to_int = declare_any_check(codegen, "azur_rt_any_to_int", integer);
+    codegen->any_to_float =
+        declare_any_check(codegen, "azur_rt_any_to_float", codegen->float_type);
+    codegen->any_to_bool = declare_any_check(codegen, "azur_rt_any_to_bool", boolean);
+    codegen->any_to_string = declare_any_check(codegen, "azur_rt_any_to_string", object);
+    codegen->any_to_table = declare_any_check(codegen, "azur_rt_any_to_table", object);
+    codegen->any_length = declare_any_check(codegen, "azur_rt_any_length", integer);
+    codegen->any_check_key =
+        declare_any_check(codegen, "azur_rt_any_check_key", codegen->nothing_type);
+    codegen->any_key =
+        declare_runtime_function(codegen, "azur_rt_any_key", integer, &object, 1);
+    codegen->any_is_string =
+        declare_runtime_function(codegen, "azur_rt_any_is_string", boolean, &object, 1);
+    codegen->any_equal =
+        declare_runtime_function(codegen, "azur_rt_any_equal", boolean, two_objects, 2);
+    codegen->any_type =
+        declare_runtime_function(codegen, "azur_rt_any_type", object, &object, 1);
+    codegen->string_from_any =
+        declare_runtime_function(codegen, "azur_rt_string_from_any", object, &object, 1);
+    codegen->print_any = declare_action(codegen, "azur_rt_print_any", object);
 }
 
 static void declare_string_functions(Codegen *codegen) {
@@ -2341,9 +2590,9 @@ static void declare_pcall_functions(Codegen *codegen) {
     LLVMTypeRef byte = LLVMInt8TypeInContext(codegen->context); // Un bool du C.
     codegen->has_failed = LLVMAddGlobal(codegen->module, byte, "azur_rt_has_failed");
     codegen->user_error =
-        declare_with_position(codegen, "azur_rt_error", &codegen->object_type, 1);
+        declare_with_position(codegen, "azur_rt_error", codegen->nothing_type, &codegen->object_type, 1);
     codegen->contract_error =
-        declare_with_position(codegen, "azur_rt_contract", &codegen->object_type, 1);
+        declare_with_position(codegen, "azur_rt_contract", codegen->nothing_type, &codegen->object_type, 1);
     codegen->begin_pcall = declare_runtime_function(codegen, "azur_rt_begin_pcall",
                                                     codegen->nothing_type, NULL, 0);
     codegen->end_pcall = declare_runtime_function(codegen, "azur_rt_end_pcall",
@@ -2361,6 +2610,7 @@ static void declare_runtime(Codegen *codegen) {
     declare_string_functions(codegen);
     declare_array_functions(codegen);
     declare_dictionary_functions(codegen);
+    declare_any_functions(codegen);
 
     codegen->overflow_error = declare_error(codegen, "azur_rt_overflow");
     codegen->division_error = declare_error(codegen, "azur_rt_division_by_zero");

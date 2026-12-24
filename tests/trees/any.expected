@@ -1,0 +1,5 @@
+function f(x: any): any
+  local t: any = {1, a = 2, [3] = {"x"}}
+  print(type(x))
+  return t.a
+function main()

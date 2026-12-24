@@ -26,6 +26,7 @@ typedef enum {
     TYPE_OPTIONAL, // T? : element, ou nil.
     TYPE_ARRAY,    // {T} : tableau d'elements.
     TYPE_DICTIONARY, // {[K]: T} : des key, chacune avec son element.
+    TYPE_ANY,    // Une valeur qui porte son type, ou nil.
     TYPE_STRUCT, // Table avec des champs, déclarée par « type ».
 } TypeKind;
 
@@ -75,6 +76,8 @@ extern const Type type_bool;
 extern const Type type_string;
 extern const Type type_nil;
 extern const Type type_optional_string;
+extern const Type type_any;
+extern const Type type_any_table; // Dictionnaire que contient un any : {[any]: any}.
 
 // Type désigné par un nom, à résoudre par le vérificateur.
 Type *types_new_named(TypeList *list, Token name);

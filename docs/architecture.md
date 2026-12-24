@@ -85,7 +85,7 @@ opération est entre parenthèses : `1 + 2 * 3` s'affiche `(1 + (2 * 3))`. Un
 - Deux passages : les signatures de toutes les fonctions, puis leurs corps. Une
   fonction peut donc être appelée avant sa définition. Les erreurs de signature
   sortent en premier.
-- `print`, `int`, `float`, `string` et `error` sont dans `builtin_names`, et leurs règles dans
+- `print`, `int`, `float`, `string`, `error` et `type` sont dans `builtin_names`, et leurs règles dans
   `check_builtin_call`. Le générateur les traduit dans `generate_builtin_call`.
 - Ce qui est fautif reçoit `TYPE_UNKNOWN`, que toutes les règles acceptent en
   silence. C'est ce qui évite les erreurs en cascade : une nouvelle règle doit
@@ -132,6 +132,17 @@ contient un objet `Weak` (`runtime.c`), créé à la première utilisation. Le c
 contient l'adresse de cet objet et non celle de la struct : `field_content` la prépare,
 `azur_rt_weak_target` retrouve la struct. Quand celle-ci meurt, sa fonction `destroy` appelle
 `azur_rt_forget_target`, et tous ses champs `weak` valent `nil`.
+
+## Les any
+
+- Un `any` est l'adresse d'un objet `Any` (`runtime.c`), qui contient le genre de la valeur et
+  la valeur. `nil` est l'adresse nulle.
+- `expect_type` (`checker.c`) accepte un `any` à la place d'un type simple, ou l'inverse, et
+  note la conversion dans `Expression.converted`. `ast_value_type` donne le type après elle :
+  **le générateur doit l'utiliser** au lieu de `expression->type` pour un opérande.
+- `convert_to_any` et `convert_from_any` (`codegen.c`) font la conversion.
+- Une table `any` est un `Dictionary` de type `type_any_table`. `x.nom` suit donc le même
+  chemin que `d["nom"]` : `generate_lookup`.
 
 ## Les modules
 

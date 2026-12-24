@@ -1,0 +1,54 @@
+-- La valeur numéro i a le mauvais type : chaque conversion échoue à son tour, au milieu
+-- de calculs qui possèdent des objets.
+local compte = 0
+local cible = 0
+function v(x: any): any
+  compte = compte + 1
+  if compte == cible then
+    return { mauvais = "type" .. string(1) }
+  end
+  return x
+end
+function s(n: int): string
+  return "s" .. string(n)
+end
+function trois(a: string, b: any, c: int): any
+  return { a, b, c }
+end
+function essai()
+  local a: string = s(1) .. v(s(2)) .. s(3) .. v(s(4))
+  local n: int = v(1) + 2
+  local t: any = { s(1), [s(2)] = v(s(3)), k = { v(1), s(5) } }
+  local u: {[string]: string} = { [s(1)] = v(s(2)), [v(s(3))] = s(4) }
+  local w: {string} = { s(1), v(s(2)), s(3) }
+  w[v(4)] = s(9)
+  w[v(1)] = v(s(9))
+  t[v(s(6))] = { s(7), v(s(8)) }
+  t[v(s(2))] = nil
+  local o: string? = v(s(1))
+  local p: int? = v(3)
+  local r = trois(v(s(1)), v(s(2)), v(3))
+  if v(true) and s(1) == v(s(1)) then
+    n = n + 1
+  end
+  for i = v(1), v(3) do
+    local d: any = { [s(1)] = v(s(2)) }
+    for k, x in pairs(d) do
+      s(v(4))
+    end
+  end
+  while v(false) do
+  end
+  n = #v(s(5)) + n
+  n = int(v(2.5))
+  u[v(s(3))] = v(s(5))
+  error(v(s(1)))
+end
+function main()
+  for i = 1, 60 do
+    compte = 0
+    cible = i
+    local ok, m = pcall(essai)
+    if not ok then print(string(i) .. m) end
+  end
+end

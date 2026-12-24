@@ -20,6 +20,9 @@ const Type type_nil = {.kind = TYPE_NIL, .name = "nil"};
 // element n'est jamais modifié : la conversion est sans danger.
 const Type type_optional_string = {
     .kind = TYPE_OPTIONAL, .name = "string?", .element = (Type *)&type_string};
+const Type type_any = {.kind = TYPE_ANY, .name = "any"};
+const Type type_any_table = {.kind = TYPE_DICTIONARY, .name = "any",
+                             .key = (Type *)&type_any, .element = (Type *)&type_any};
 
 // name doit être alloué : la liste le libérera.
 static Type *new_type(TypeList *list, TypeKind kind, char *name, Token token) {

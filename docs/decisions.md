@@ -99,3 +99,7 @@ ou dit le contraire.
 | Clés permises | `string` et `int` | Une table comme clé se comparerait par adresse, et un `float` pose le problème de `nan`. |
 | Méthode de `weak` | Le champ contient l'adresse d'un petit objet compté, qui connaît la struct et l'oublie à sa mort | Le comptage ordinaire ne change pas. Seules les structs visées par un champ `weak` ont 8 octets de plus. |
 | Où écrire `weak` | Seulement devant un champ `T?`, avec `T` une struct | C'est le cas de la spec, un parent et ses enfants. |
+| `x + y` entre deux `any` | Refusé à la compilation | Le résultat serait lui-même inconnu. Un `local n: int = x` avant suffit, et rend l'erreur plus précise. |
+| Contenu d'un `any` | Types simples et tables écrites sur place, pas de struct | Une struct n'a pas le nom de ses champs à l'exécution. L'ajouter coûterait de la mémoire à toutes. |
+| `type(x)` | Une fonction, bien que `type` soit un mot-clé | Même écriture qu'en Lua. Elle distingue `int` et `float`, que Lua appelle `number`. |
+| `#x` pour une table `any` | Nombre de clés | Même règle que pour un dictionnaire. Pour une liste sans trou, c'est aussi la réponse de Lua. |

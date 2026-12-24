@@ -1,0 +1,5 @@
+function main()
+  local json: any = { nom = "Bob" }
+  print(json.nom)
+  print(json.adresse.rue)
+end

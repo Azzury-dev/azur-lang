@@ -70,6 +70,7 @@ typedef struct {
     int64_t key;   // L'int, ou l'adresse du String.
     int64_t value; // Assez grand pour tous les types d'Azur. Écrit par codegen.c.
     uint64_t hash;
+    bool has_string_key;
     bool is_removed;
 } Entry;
 
@@ -84,9 +85,24 @@ typedef struct {
     int64_t capacity;    // Cases réservées : 0 ou une puissance de 2.
     Entry *entries;
     int64_t *slots; // 2 * capacity places : 0 si vide, sinon le rang dans entries plus 1.
-    bool has_string_keys;
     bool has_objects; // Les valeurs sont des objets.
 } Dictionary;
+
+// Ce que contient un any. codegen.c ne lit pas ces champs lui-même. nil est l'adresse nulle.
+typedef enum { ANY_NIL, ANY_INT, ANY_FLOAT, ANY_BOOL, ANY_STRING, ANY_TABLE } AnyKind;
+
+typedef struct {
+    Object object;
+    AnyKind kind;
+    union {
+        int64_t int_value;
+        double float_value;
+        bool bool_value;
+        String *string;
+        Dictionary *table; // Ses valeurs sont des Any.
+        Object *content;   // string ou table, au choix.
+    };
+} Any;
 
 void azur_rt_destroy(Object *object);
 void azur_rt_release(Object *object);
@@ -123,12 +139,34 @@ void azur_rt_array_append(const char *file, int64_t line, int64_t column, Array 
                           int64_t index, int64_t element_size);
 void azur_rt_array_remove(const char *file, int64_t line, int64_t column, Array *array,
                           int64_t index);
-Dictionary *azur_rt_new_dictionary(bool has_string_keys, bool has_objects);
-int64_t *azur_rt_dictionary_find(const Dictionary *dictionary, int64_t key);
-int64_t *azur_rt_dictionary_add(Dictionary *dictionary, int64_t key);
-void azur_rt_dictionary_remove(Dictionary *dictionary, int64_t key);
+Dictionary *azur_rt_new_dictionary(bool has_objects);
+int64_t *azur_rt_dictionary_find(const Dictionary *dictionary, int64_t key, bool is_string);
+int64_t *azur_rt_dictionary_add(Dictionary *dictionary, int64_t key, bool is_string);
+void azur_rt_dictionary_remove(Dictionary *dictionary, int64_t key, bool is_string);
+void azur_rt_dictionary_set_any(Dictionary *dictionary, int64_t key, bool is_string, Any *value);
 Entry *azur_rt_dictionary_next(const Dictionary *dictionary, int64_t *position);
 void azur_rt_added_key(const char *file, int64_t line, int64_t column);
+
+Any *azur_rt_any_from_int(int64_t value);
+Any *azur_rt_any_from_float(double value);
+Any *azur_rt_any_from_bool(bool value);
+Any *azur_rt_any_from_string(String *value);
+Any *azur_rt_any_from_table(Dictionary *value);
+Any *azur_rt_any_from_key(const Entry *entry);
+int64_t azur_rt_any_to_int(const char *file, int64_t line, int64_t column, const Any *any);
+double azur_rt_any_to_float(const char *file, int64_t line, int64_t column, const Any *any);
+bool azur_rt_any_to_bool(const char *file, int64_t line, int64_t column, const Any *any);
+String *azur_rt_any_to_string(const char *file, int64_t line, int64_t column, const Any *any);
+Dictionary *azur_rt_any_to_table(const char *file, int64_t line, int64_t column,
+                                 const Any *any);
+int64_t azur_rt_any_length(const char *file, int64_t line, int64_t column, const Any *any);
+void azur_rt_any_check_key(const char *file, int64_t line, int64_t column, const Any *key);
+bool azur_rt_any_is_string(const Any *any);
+int64_t azur_rt_any_key(const Any *key);
+bool azur_rt_any_equal(const Any *left, const Any *right);
+String *azur_rt_any_type(const Any *any);
+String *azur_rt_string_from_any(const Any *any);
+void azur_rt_print_any(const Any *any);
 
 // Appelées par prelude.azr.
 String *azur_rt_sub(const String *text, int64_t first, int64_t last);
@@ -160,6 +198,7 @@ void azur_start(void);
 #define C_INT_MESSAGE "cet int ne tient pas dans un c_int (32 bits)"
 #define CONTRACT_MESSAGE "contrat non respecté : "
 #define ADDED_KEY_MESSAGE "clé ajoutée au dictionnaire pendant son parcours par pairs"
+#define ANY_MESSAGE "mauvais type dans un any : %s attendu, %s reçu"
 #define STACK_MESSAGE                                                               \
     "azur: erreur E0210 : trop d'appels imbriqués, sans doute une récursion infinie\n"
 #define OUTPUT_MESSAGE "azur: erreur E0203 : écriture de la sortie impossible\n"
@@ -331,6 +370,13 @@ void azur_rt_release(Object *object) {
     }
 }
 
+// Comme .retain dans codegen.c.
+static void retain(Object *object) {
+    if (object != NULL && object->references >= 0) {
+        object->references++;
+    }
+}
+
 // --- Références weak ---
 
 // Ce qu'il faut ranger dans un champ weak pour désigner target. L'appelant le possède.
@@ -431,7 +477,7 @@ static void destroy_dictionary(Object *object, Object **dead) {
         if (entry->is_removed) {
             continue;
         }
-        if (dictionary->has_string_keys) {
+        if (entry->has_string_key) {
             azur_rt_drop((Object *)entry->key, dead);
         }
         if (dictionary->has_objects) {
@@ -442,21 +488,19 @@ static void destroy_dictionary(Object *object, Object **dead) {
     free(dictionary->slots);
 }
 
-Dictionary *azur_rt_new_dictionary(bool has_string_keys, bool has_objects) {
+Dictionary *azur_rt_new_dictionary(bool has_objects) {
     Dictionary *dictionary =
         (Dictionary *)azur_rt_new_object(sizeof(Dictionary), destroy_dictionary);
     // Tout le reste vaut zéro, sauf l'en-tête déjà rempli.
     Object header = dictionary->object;
-    *dictionary = (Dictionary){.object = header,
-                               .has_string_keys = has_string_keys,
-                               .has_objects = has_objects};
+    *dictionary = (Dictionary){.object = header, .has_objects = has_objects};
     return dictionary;
 }
 
 // Nombre qui dépend de toute la clé, pour répartir les clés dans slots.
-static uint64_t hash_key(const Dictionary *dictionary, int64_t key) {
+static uint64_t hash_key(int64_t key, bool is_string) {
     uint64_t hash = 14695981039346656037u; // Méthode FNV-1a, avec ses deux constantes.
-    if (dictionary->has_string_keys) {
+    if (is_string) {
         const String *text = (const String *)key;
         for (int64_t i = 0; i < text->length; i++) {
             hash = (hash ^ (unsigned char)text->bytes[i]) * 1099511628211u;
@@ -467,14 +511,16 @@ static uint64_t hash_key(const Dictionary *dictionary, int64_t key) {
     return hash ^ (hash >> 32); // slots n'utilise que les bits du bas.
 }
 
-static bool is_same_key(const Dictionary *dictionary, int64_t left, int64_t right) {
-    return left == right ||
-           (dictionary->has_string_keys &&
-            azur_rt_string_equal((const String *)left, (const String *)right));
+static bool has_key(const Entry *entry, int64_t key, bool is_string) {
+    return entry->has_string_key == is_string &&
+           (entry->key == key ||
+            (is_string && azur_rt_string_equal((const String *)entry->key,
+                                               (const String *)key)));
 }
 
 // Renvoie NULL si la clé est absente.
-static Entry *find_entry(const Dictionary *dictionary, int64_t key, uint64_t hash) {
+static Entry *find_entry(const Dictionary *dictionary, int64_t key, bool is_string,
+                         uint64_t hash) {
     if (dictionary->length == 0) {
         return NULL;
     }
@@ -482,8 +528,7 @@ static Entry *find_entry(const Dictionary *dictionary, int64_t key, uint64_t has
     // Il y a toujours une place vide, car slots est deux fois plus grand que entries.
     for (uint64_t slot = hash & mask; dictionary->slots[slot] != 0; slot = (slot + 1) & mask) {
         Entry *entry = &dictionary->entries[dictionary->slots[slot] - 1];
-        if (entry->hash == hash && !entry->is_removed &&
-            is_same_key(dictionary, entry->key, key)) {
+        if (entry->hash == hash && !entry->is_removed && has_key(entry, key, is_string)) {
             return entry;
         }
     }
@@ -526,40 +571,41 @@ static void grow_dictionary(Dictionary *dictionary) {
 }
 
 // Adresse de la valeur, ou NULL si la clé est absente.
-int64_t *azur_rt_dictionary_find(const Dictionary *dictionary, int64_t key) {
-    Entry *entry = find_entry(dictionary, key, hash_key(dictionary, key));
+int64_t *azur_rt_dictionary_find(const Dictionary *dictionary, int64_t key, bool is_string) {
+    Entry *entry = find_entry(dictionary, key, is_string, hash_key(key, is_string));
     return entry != NULL ? &entry->value : NULL;
 }
 
 // Adresse de la valeur, après avoir ajouté la clé si elle manque. Une nouvelle valeur
 // contient des zéros, donc nil. key reste à l'appelant : le dictionnaire la compte à part.
-int64_t *azur_rt_dictionary_add(Dictionary *dictionary, int64_t key) {
-    uint64_t hash = hash_key(dictionary, key);
-    Entry *entry = find_entry(dictionary, key, hash);
+int64_t *azur_rt_dictionary_add(Dictionary *dictionary, int64_t key, bool is_string) {
+    uint64_t hash = hash_key(key, is_string);
+    Entry *entry = find_entry(dictionary, key, is_string, hash);
     if (entry != NULL) {
         return &entry->value;
     }
     if (dictionary->entry_count == dictionary->capacity) {
         grow_dictionary(dictionary);
     }
-    if (dictionary->has_string_keys && ((Object *)key)->references >= 0) {
-        ((Object *)key)->references++;
+    if (is_string) {
+        retain((Object *)key);
     }
     dictionary->length++;
     dictionary->additions++;
-    return &append_entry(dictionary, (Entry){.key = key, .hash = hash})->value;
+    Entry added = {.key = key, .hash = hash, .has_string_key = is_string};
+    return &append_entry(dictionary, added)->value;
 }
 
 // Ne fait rien si la clé est absente, comme en Lua.
-void azur_rt_dictionary_remove(Dictionary *dictionary, int64_t key) {
-    Entry *entry = find_entry(dictionary, key, hash_key(dictionary, key));
+void azur_rt_dictionary_remove(Dictionary *dictionary, int64_t key, bool is_string) {
+    Entry *entry = find_entry(dictionary, key, is_string, hash_key(key, is_string));
     if (entry == NULL) {
         return;
     }
     // La case reste utilisée : un parcours en cours garde ainsi sa position.
     entry->is_removed = true;
     dictionary->length--;
-    if (dictionary->has_string_keys) {
+    if (entry->has_string_key) {
         azur_rt_release((Object *)entry->key);
     }
     if (dictionary->has_objects) {
@@ -577,6 +623,221 @@ Entry *azur_rt_dictionary_next(const Dictionary *dictionary, int64_t *position) 
         }
     }
     return NULL;
+}
+
+// Range un any, que l'on possède. nil retire la clé, comme en Lua.
+void azur_rt_dictionary_set_any(Dictionary *dictionary, int64_t key, bool is_string,
+                                Any *value) {
+    if (value == NULL) {
+        azur_rt_dictionary_remove(dictionary, key, is_string);
+        return;
+    }
+    int64_t *place = azur_rt_dictionary_add(dictionary, key, is_string);
+    Object *old = (Object *)*place;
+    *place = (int64_t)value;
+    azur_rt_release(old);
+}
+
+// --- any ---
+
+static void destroy_any(Object *object, Object **dead) {
+    azur_rt_drop(((Any *)object)->content, dead);
+}
+
+static Any *new_any(AnyKind kind) {
+    bool has_content = kind == ANY_STRING || kind == ANY_TABLE;
+    Any *any = (Any *)azur_rt_new_object(sizeof(Any), has_content ? destroy_any : NULL);
+    any->kind = kind;
+    return any;
+}
+
+Any *azur_rt_any_from_int(int64_t value) {
+    Any *any = new_any(ANY_INT);
+    any->int_value = value;
+    return any;
+}
+
+Any *azur_rt_any_from_float(double value) {
+    Any *any = new_any(ANY_FLOAT);
+    any->float_value = value;
+    return any;
+}
+
+Any *azur_rt_any_from_bool(bool value) {
+    Any *any = new_any(ANY_BOOL);
+    any->bool_value = value;
+    return any;
+}
+
+// Prend value à l'appelant. Un string? peut valoir nil.
+Any *azur_rt_any_from_string(String *value) {
+    if (value == NULL) {
+        return NULL;
+    }
+    Any *any = new_any(ANY_STRING);
+    any->string = value;
+    return any;
+}
+
+Any *azur_rt_any_from_table(Dictionary *value) {
+    Any *any = new_any(ANY_TABLE);
+    any->table = value;
+    return any;
+}
+
+Any *azur_rt_any_from_key(const Entry *entry) {
+    if (!entry->has_string_key) {
+        return azur_rt_any_from_int(entry->key);
+    }
+    retain((Object *)entry->key);
+    return azur_rt_any_from_string((String *)entry->key);
+}
+
+static AnyKind any_kind(const Any *any) {
+    return any != NULL ? any->kind : ANY_NIL;
+}
+
+static const char *any_type_name(const Any *any) {
+    static const char *const names[] = {
+        [ANY_NIL] = "nil",   [ANY_INT] = "int",       [ANY_FLOAT] = "float",
+        [ANY_BOOL] = "bool", [ANY_STRING] = "string", [ANY_TABLE] = "table",
+    };
+    return names[any_kind(any)];
+}
+
+static void raise_wrong_any(const char *file, int64_t line, int64_t column,
+                            const char *expected, const Any *any) {
+    char message[128];
+    snprintf(message, sizeof(message), ANY_MESSAGE, expected, any_type_name(any));
+    raise_text(file, line, column, "E0214", message);
+}
+
+int64_t azur_rt_any_to_int(const char *file, int64_t line, int64_t column, const Any *any) {
+    if (any_kind(any) != ANY_INT) {
+        raise_wrong_any(file, line, column, "int", any);
+        return 0;
+    }
+    return any->int_value;
+}
+
+double azur_rt_any_to_float(const char *file, int64_t line, int64_t column, const Any *any) {
+    if (any_kind(any) != ANY_FLOAT) {
+        raise_wrong_any(file, line, column, "float", any);
+        return 0;
+    }
+    return any->float_value;
+}
+
+bool azur_rt_any_to_bool(const char *file, int64_t line, int64_t column, const Any *any) {
+    if (any_kind(any) != ANY_BOOL) {
+        raise_wrong_any(file, line, column, "bool", any);
+        return false;
+    }
+    return any->bool_value;
+}
+
+// L'appelant possède le résultat.
+String *azur_rt_any_to_string(const char *file, int64_t line, int64_t column, const Any *any) {
+    if (any_kind(any) != ANY_STRING) {
+        raise_wrong_any(file, line, column, "string", any);
+        return NULL;
+    }
+    retain(any->content);
+    return any->string;
+}
+
+Dictionary *azur_rt_any_to_table(const char *file, int64_t line, int64_t column,
+                                 const Any *any) {
+    if (any_kind(any) != ANY_TABLE) {
+        raise_wrong_any(file, line, column, "table", any);
+        return NULL;
+    }
+    retain(any->content);
+    return any->table;
+}
+
+int64_t azur_rt_any_length(const char *file, int64_t line, int64_t column, const Any *any) {
+    AnyKind kind = any_kind(any);
+    if (kind != ANY_STRING && kind != ANY_TABLE) {
+        raise_wrong_any(file, line, column, "string ou table", any);
+        return 0;
+    }
+    return kind == ANY_STRING ? any->string->length : any->table->length;
+}
+
+// À appeler avant azur_rt_any_is_string et azur_rt_any_key.
+void azur_rt_any_check_key(const char *file, int64_t line, int64_t column, const Any *key) {
+    AnyKind kind = any_kind(key);
+    if (kind != ANY_STRING && kind != ANY_INT) {
+        raise_wrong_any(file, line, column, "string ou int", key);
+    }
+}
+
+bool azur_rt_any_is_string(const Any *any) {
+    return any_kind(any) == ANY_STRING;
+}
+
+// La clé sous la forme qu'attendent les dictionnaires. Un texte n'est que prêté.
+int64_t azur_rt_any_key(const Any *key) {
+    return key->kind == ANY_STRING ? (int64_t)key->string : key->int_value;
+}
+
+// Comme en Lua : 1 == 1.0, et deux tables sont égales si c'est la même.
+bool azur_rt_any_equal(const Any *left, const Any *right) {
+    AnyKind kind = any_kind(left);
+    if (kind == ANY_INT && any_kind(right) == ANY_FLOAT) {
+        return (double)left->int_value == right->float_value;
+    }
+    if (kind == ANY_FLOAT && any_kind(right) == ANY_INT) {
+        return left->float_value == (double)right->int_value;
+    }
+    if (kind != any_kind(right)) {
+        return false;
+    }
+    switch (kind) {
+    case ANY_NIL:
+        return true;
+    case ANY_INT:
+        return left->int_value == right->int_value;
+    case ANY_FLOAT:
+        return left->float_value == right->float_value;
+    case ANY_BOOL:
+        return left->bool_value == right->bool_value;
+    case ANY_STRING:
+        return azur_rt_string_equal(left->string, right->string);
+    case ANY_TABLE:
+        return left->table == right->table;
+    }
+    return false;
+}
+
+String *azur_rt_any_type(const Any *any) {
+    return copy_bytes(any_type_name(any), strlen(any_type_name(any)));
+}
+
+// Une table donne seulement « table ».
+String *azur_rt_string_from_any(const Any *any) {
+    switch (any_kind(any)) {
+    case ANY_INT:
+        return azur_rt_string_from_int(any->int_value);
+    case ANY_FLOAT:
+        return azur_rt_string_from_float(any->float_value);
+    case ANY_BOOL:
+        return azur_rt_string_from_bool(any->bool_value);
+    case ANY_STRING:
+        retain(any->content);
+        return any->string;
+    case ANY_NIL:
+    case ANY_TABLE:
+        break;
+    }
+    return azur_rt_any_type(any);
+}
+
+void azur_rt_print_any(const Any *any) {
+    String *text = azur_rt_string_from_any(any);
+    azur_rt_print_string(text);
+    azur_rt_release(&text->object);
 }
 
 // --- Texte d'un float ---

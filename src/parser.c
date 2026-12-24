@@ -487,6 +487,12 @@ static Expression *parse_primary(Parser *parser) {
         return ast_new_expression(EXPRESSION_NIL, token);
     case TOKEN_IDENTIFIER:
         return parse_name(parser);
+    case TOKEN_TYPE: { // type(x) : seul mot-clé qui est aussi une fonction, comme en Luau.
+        advance(parser);
+        Expression *call = ast_new_expression(EXPRESSION_CALL, token);
+        parse_arguments(parser, call, &call->arguments);
+        return parse_accesses(parser, call);
+    }
     case TOKEN_LEFT_BRACE:
         return parse_table(parser);
     case TOKEN_LEFT_PAREN: {
