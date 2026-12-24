@@ -83,6 +83,7 @@ typedef enum {
     TOKEN_COLON,
     TOKEN_DOT,
     TOKEN_QUESTION,
+    TOKEN_ARROW,
 
     TOKEN_KIND_COUNT, // Always last: gives the number of kinds.
 } TokenKind;

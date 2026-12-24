@@ -50,7 +50,7 @@ end
 - Types: `int`, `float`, `bool`, `string`, `T?` (T or nil), `{T}` (array, `{{T}}` for a
   grid), and tables declared by `type Name = { field: type }`, outside functions.
 - A `local` outside functions can hold a table, but its computation cannot call a
-  function of the same file.
+  function of the same file, nor give one to a call.
 
 ## What differs from Lua
 
@@ -119,12 +119,39 @@ end
 - **Loops**: `for i = 1, n do` and `for i = n, 1, -1 do`, with `int`s. `while`. `break`,
   `continue` and `return` are always last in their block. No `repeat`, no `goto`.
 - **Shortcuts**: `+= -= *= ..=`.
-- **No** anonymous functions, closures, nor `local a, b = 1, 2`.
-- **Errors**: `error("message")` takes a `string`. `pcall` is only written like this:
+- **Functions as values**: type `(int, string) -> bool`, `() -> ()` for nothing,
+  `((int) -> int)?` for a function or `nil`. Closures and `local function f(n: int): int` work
+  as in Lua. The types are only optional where a function is expected: see below. `print`
+  itself is not a value. A variable captured and modified is never known as not `nil`: copy it first.
+- **No** `local a, b = 1, 2`.
+- **Errors**: `error("message")` takes a `string`. `f` can be an anonymous function. `pcall` is only written like this:
   `local ok, result, message = pcall(f, x)`, or `local ok, message = pcall(f, x)` if `f` returns
   nothing. After `if ok then`, `result` is not `nil`. After `if not ok then`,
   `message` is not either. `pcall` also catches an `int` overflow, an integer division
   by zero and an out-of-bounds index, which otherwise stop the program.
+
+```lua
+function apply(numbers: {int}, change: (int) -> int)
+  for i = 1, #numbers do
+    numbers[i] = change(numbers[i])
+  end
+end
+
+function counter(): () -> int
+  local count = 0
+  return function(): int
+    count += 1
+    return count
+  end
+end
+
+function main()
+  local numbers = { 1, 2, 3 }
+  apply(numbers, function(n) return n * 10 end)
+  local next = counter()
+  print(`{numbers[3]} {next()} {next()}`)
+end
+```
 
 ## Provided functions
 

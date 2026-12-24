@@ -1,1 +1,1 @@
-tests/errors/module_unknown.azr:4:18: error E0021: a method is called with ':', and this name is not an imported module: expected ':' before '('
+tests/errors/module_unknown.azr:4:9: error E0101: unknown variable: 'bb'

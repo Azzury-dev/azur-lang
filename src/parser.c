@@ -19,6 +19,8 @@ typedef struct {
     Token previous; // Last token consumed.
     Token current;  // Next token to consume.
     int depth; // Number of blocks and expressions being read.
+    int tallest; // Height of the tallest expression of the function being read.
+    bool has_lambda; // An anonymous function was read in the function being read.
     TypeList *types; // Receives all the types created.
     Module *module;  // File being read.
     const Lexer *after_text; // While reading a value of a text: where the text ends.
@@ -159,8 +161,12 @@ static void leave_level(Parser *parser) {
     parser->depth--;
 }
 
+static int max(int a, int b) {
+    return a > b ? a : b;
+}
+
 static int max_height(int height, const Expression *child) {
-    return child != NULL && child->height > height ? child->height : height;
+    return child != NULL ? max(height, child->height) : height;
 }
 
 // To call when the children of an expression are in place.
@@ -174,6 +180,9 @@ static void update_height(Parser *parser, Expression *expression) {
     }
 
     expression->height = height + 1;
+    if (expression->height > parser->tallest) {
+        parser->tallest = expression->height;
+    }
     if (expression->height > AST_MAX_DEPTH) {
         report_too_deep(parser, expression->token);
     }
@@ -209,6 +218,12 @@ static Token expect_new_name(Parser *parser) {
     return name;
 }
 
+// Token after the current token, without consuming anything.
+static TokenKind next_kind(const Parser *parser) {
+    Lexer copy = parser->lexer;
+    return lexer_next(&copy).kind;
+}
+
 // --- Types ---
 
 static Type *parse_type(Parser *parser);
@@ -233,7 +248,32 @@ static Type *parse_table_type(Parser *parser) {
     return type;
 }
 
-// type = ([NAME "."] NAME | table type) ["?"]
+// "(" [type {"," type}] ")" "->" (type | "(" ")")
+// Without an arrow, the parentheses only group: ((int) -> int)? is a function or nil.
+static Type *parse_function_type(Parser *parser) {
+    Type *function = types_new_function(parser->types, parser->current);
+    expect(parser, TOKEN_LEFT_PAREN);
+    if (!check(parser, TOKEN_RIGHT_PAREN)) {
+        do {
+            types_add_parameter(function, parse_type(parser));
+        } while (match(parser, TOKEN_COMMA));
+    }
+    expect(parser, TOKEN_RIGHT_PAREN);
+    if (function->parameter_count == 1 && !check(parser, TOKEN_ARROW)) {
+        return function->parameters[0];
+    }
+    expect(parser, TOKEN_ARROW);
+    if (check(parser, TOKEN_LEFT_PAREN) && next_kind(parser) == TOKEN_RIGHT_PAREN) {
+        advance(parser);
+        advance(parser);
+        types_set_result(function, NULL);
+    } else {
+        types_set_result(function, parse_type(parser));
+    }
+    return function;
+}
+
+// type = ([NAME "."] NAME | table type | function type) ["?"]
 static Type *parse_type(Parser *parser) {
     Token token = parser->current;
     Type *type;
@@ -241,6 +281,8 @@ static Type *parse_type(Parser *parser) {
     enter_level(parser);
     if (check(parser, TOKEN_LEFT_BRACE)) {
         type = parse_table_type(parser);
+    } else if (check(parser, TOKEN_LEFT_PAREN)) {
+        type = parse_function_type(parser);
     } else {
         if (!match(parser, TOKEN_IDENTIFIER)) {
             report_syntax_error(parser, DIAG_EXPECTED_TYPE);
@@ -267,6 +309,7 @@ static Type *parse_type(Parser *parser) {
 // --- Expressions ---
 
 static Expression *parse_expression(Parser *parser);
+static Expression *parse_lambda(Parser *parser, Token name);
 
 // The larger the number, the higher the operator's priority. 0: this token
 // is not a binary operator. not, # and the unary minus come before all
@@ -297,12 +340,6 @@ static int binary_precedence(TokenKind kind) {
     default:
         return 0;
     }
-}
-
-// Token after the current token, without consuming anything.
-static TokenKind next_kind(const Parser *parser) {
-    Lexer copy = parser->lexer;
-    return lexer_next(&copy).kind;
 }
 
 // value = [NAME "=" | "[" expression "]" "="] expression
@@ -373,42 +410,10 @@ static void parse_arguments(Parser *parser, Expression *call, Expression **slot)
     }
 }
 
-static bool is_lua_library(Token name) {
-    const char *libraries[] = {"io", "table", "string", "math", "os"};
-    for (size_t i = 0; i < sizeof(libraries) / sizeof(libraries[0]); i++) {
-        if (strlen(libraries[i]) == name.length &&
-            memcmp(libraries[i], name.start, name.length) == 0) {
-            return true;
-        }
-    }
-    return false;
-}
-
-// access is followed by a parenthesis: the author calls a method with a dot, or else
-// a Lua function like io.read.
-static void report_call_with_dot(Parser *parser, const Expression *access) {
-    Token owner = access->left->token;
-    if (access->left->kind != EXPRESSION_VARIABLE || !is_lua_library(owner)) {
-        report_syntax_error(parser, DIAG_CALL_WITH_DOT);
-        return;
-    }
-    if (!has_error(parser)) {
-        const char *end = access->token.start + access->token.length;
-        diagnostic_report_unknown(
-            (SourcePosition){parser->diagnostics, owner.line, owner.column},
-            DIAG_LUA_FUNCTION, (SourceText){owner.start, (size_t)(end - owner.start)},
-            (SourceText){0});
-    }
-    stop_parsing(parser);
-}
-
 // "." NAME. The dot is already consumed.
 static Expression *parse_field_access(Parser *parser, Expression *owner) {
     Expression *access = ast_new_expression(EXPRESSION_FIELD, expect_name(parser));
     access->left = owner;
-    if (check(parser, TOKEN_LEFT_PAREN)) {
-        report_call_with_dot(parser, access);
-    }
     return access;
 }
 
@@ -429,7 +434,15 @@ static Expression *parse_method_call(Parser *parser, Expression *receiver) {
     return call;
 }
 
-// access = start {"." NAME | "[" expression "]" | ":" NAME arguments}
+// Call of a function held by an expression: p.on_hit(5), handlers[1](5) or f(1)(2).
+static Expression *parse_value_call(Parser *parser, Expression *callee) {
+    Expression *call = ast_new_expression(EXPRESSION_CALL, callee->token);
+    call->left = callee;
+    parse_arguments(parser, call, &call->arguments);
+    return call;
+}
+
+// access = start {"." NAME | "[" expression "]" | ":" NAME arguments | arguments}
 static Expression *parse_accesses(Parser *parser, Expression *start) {
     while (true) {
         if (match(parser, TOKEN_DOT)) {
@@ -438,6 +451,8 @@ static Expression *parse_accesses(Parser *parser, Expression *start) {
             start = parse_index_access(parser, start);
         } else if (match(parser, TOKEN_COLON)) {
             start = parse_method_call(parser, start);
+        } else if (check(parser, TOKEN_LEFT_PAREN)) {
+            start = parse_value_call(parser, start);
         } else {
             return start;
         }
@@ -445,28 +460,23 @@ static Expression *parse_accesses(Parser *parser, Expression *start) {
     }
 }
 
-// Rest of a NAME, already consumed: the call of a function of this file or, with a dot, of an
-// imported module. The arguments remain to be read.
-static Expression *parse_callee(Parser *parser, Token name) {
-    if (!is_module_access(parser, name)) {
-        return ast_new_expression(EXPRESSION_CALL, name);
-    }
-    advance(parser);
-    Expression *call = ast_new_expression(EXPRESSION_CALL, expect_name(parser));
-    call->module = name;
-    return call;
-}
-
-// name = [NAME "."] NAME arguments with its accesses | NAME with its accesses
+// name = [NAME "."] NAME [arguments] with its accesses
+// Before the dot, only an imported module: for the others, the dot is an access.
 static Expression *parse_name(Parser *parser) {
-    Token token = parser->current;
+    Token name = parser->current;
+    Token module = {0};
     advance(parser);
-    Expression *start;
-    if (check(parser, TOKEN_LEFT_PAREN) || is_module_access(parser, token)) {
-        start = parse_callee(parser, token);
+    if (is_module_access(parser, name)) {
+        module = name;
+        advance(parser);
+        name = expect_name(parser);
+    }
+    bool is_call = check(parser, TOKEN_LEFT_PAREN);
+    Expression *start =
+        ast_new_expression(is_call ? EXPRESSION_CALL : EXPRESSION_VARIABLE, name);
+    start->module = module;
+    if (is_call) {
         parse_arguments(parser, start, &start->arguments);
-    } else {
-        start = ast_new_expression(EXPRESSION_VARIABLE, token);
     }
     return parse_accesses(parser, start);
 }
@@ -521,7 +531,7 @@ static Expression *parse_text(Parser *parser) {
 }
 
 // primary = INTEGER | FLOAT | STRING | text | "true" | "false" | "nil" | table | name
-//         | "(" expression ")" with its accesses
+//         | lambda | "(" expression ")" with its accesses
 // Returns NULL on error.
 static Expression *parse_primary(Parser *parser) {
     Token token = parser->current;
@@ -563,8 +573,8 @@ static Expression *parse_primary(Parser *parser) {
         return inside != NULL ? parse_accesses(parser, inside) : NULL;
     }
     case TOKEN_FUNCTION:
-        report_syntax_error(parser, DIAG_ANONYMOUS_FUNCTION);
-        return NULL;
+        advance(parser);
+        return parse_lambda(parser, token);
     case TOKEN_PCALL:
         report_syntax_error(parser, DIAG_PCALL_IN_EXPRESSION);
         return NULL;
@@ -622,13 +632,32 @@ static Expression *parse_expression(Parser *parser) {
 
 static Statement *parse_block(Parser *parser);
 
-// pcall = "pcall" "(" [NAME "."] NAME {"," expression} ")"
+// The call that pcall protects, from what designates its function.
+static Expression *protected_call(Expression *callee) {
+    if (callee->kind == EXPRESSION_VARIABLE) { // The name of a function, or a variable.
+        callee->kind = EXPRESSION_CALL;
+        return callee;
+    }
+    Expression *call = ast_new_expression(EXPRESSION_CALL, callee->token);
+    call->left = callee;
+    return call;
+}
+
+// pcall = "pcall" "(" expression {"," expression} ")"
 // The tree contains the protected call, as if it were written f(x).
 static Statement *parse_pcall(Parser *parser) {
     Statement *statement = ast_new_statement(STATEMENT_PCALL, parser->current);
     expect(parser, TOKEN_PCALL);
     expect(parser, TOKEN_LEFT_PAREN);
-    Expression *call = parse_callee(parser, expect_name(parser));
+    Expression *callee = parse_expression(parser);
+    if (callee == NULL) {
+        return statement;
+    }
+    bool is_called = callee->kind == EXPRESSION_CALL || callee->kind == EXPRESSION_METHOD_CALL;
+    if (is_called && check(parser, TOKEN_RIGHT_PAREN)) { // pcall(f(x))
+        report_syntax_error(parser, DIAG_PCALL_ARGUMENTS);
+    }
+    Expression *call = protected_call(callee);
     statement->value = call;
     if (match(parser, TOKEN_COMMA)) {
         parse_argument_list(parser, call, &call->arguments);
@@ -659,9 +688,15 @@ static Statement *parse_local_pcall(Parser *parser, Token first) {
 }
 
 // local = "local" NAME [":" TYPE] "=" expression
+//       | "local" "function" NAME signature block "end"
 //       | "local" NAME names
 static Statement *parse_local(Parser *parser) {
     expect(parser, TOKEN_LOCAL);
+    if (match(parser, TOKEN_FUNCTION)) {
+        Statement *function = ast_new_statement(STATEMENT_LOCAL, expect_new_name(parser));
+        function->value = parse_lambda(parser, function->token);
+        return function;
+    }
     Token name = expect_new_name(parser);
     if (check(parser, TOKEN_COMMA) ||
         (check(parser, TOKEN_ASSIGN) && next_kind(parser) == TOKEN_PCALL)) {
@@ -785,7 +820,10 @@ static Statement *parse_return(Parser *parser) {
     Statement *statement = ast_new_statement(STATEMENT_RETURN, parser->current);
     advance(parser);
 
-    if (!is_at_block_end(parser)) {
+    // Without a parenthesis, it is the next function: the end of this one was forgotten.
+    bool returns_function =
+        check(parser, TOKEN_FUNCTION) && next_kind(parser) == TOKEN_LEFT_PAREN;
+    if (!is_at_block_end(parser) || returns_function) {
         statement->value = parse_expression(parser);
     }
     if (!is_at_block_end(parser)) {
@@ -958,7 +996,8 @@ static Structure *parse_structure(Parser *parser) {
 }
 
 // parameters = "(" [NAME ":" TYPE {"," NAME ":" TYPE}] ")"
-static Parameter *parse_parameters(Parser *parser) {
+// If can_guess, a type can be missing: the checker will look for it.
+static Parameter *parse_parameters(Parser *parser, bool can_guess) {
     Parameter *first = NULL;
     Parameter **slot = &first; // Same principle as in parse_block.
 
@@ -968,10 +1007,11 @@ static Parameter *parse_parameters(Parser *parser) {
     }
     do {
         Token name = expect_new_name(parser);
-        if (!match(parser, TOKEN_COLON)) {
+        bool has_type = match(parser, TOKEN_COLON);
+        if (!has_type && !can_guess) {
             report_syntax_error(parser, DIAG_PARAMETER_WITHOUT_TYPE);
         }
-        *slot = ast_new_parameter(name, parse_type(parser));
+        *slot = ast_new_parameter(name, has_type || !can_guess ? parse_type(parser) : NULL);
         slot = &(*slot)->next;
     } while (match(parser, TOKEN_COMMA));
 
@@ -980,8 +1020,8 @@ static Parameter *parse_parameters(Parser *parser) {
 }
 
 // signature = parameters [":" type]
-static void parse_signature(Parser *parser, Function *function) {
-    function->parameters = parse_parameters(parser);
+static void parse_signature(Parser *parser, Function *function, bool can_guess) {
+    function->parameters = parse_parameters(parser, can_guess);
     if (match(parser, TOKEN_COLON)) {
         function->return_type = parse_type(parser);
     }
@@ -997,7 +1037,7 @@ static Function *parse_extern(Parser *parser) {
     expect(parser, TOKEN_FUNCTION);
     Function *function = ast_new_function(expect_new_name(parser));
     function->library = library;
-    parse_signature(parser, function);
+    parse_signature(parser, function, false);
     return function;
 }
 
@@ -1030,11 +1070,39 @@ static Function *parse_function(Parser *parser) {
     }
     Function *function = ast_new_function(expect_new_name(parser));
     function->receiver = receiver;
-    parse_signature(parser, function);
+    parser->has_lambda = false;
+    parse_signature(parser, function, false);
     function->contracts = parse_contracts(parser);
     function->body = parse_block(parser);
+    function->has_lambda = parser->has_lambda;
     expect_end(parser, opener);
     return function;
+}
+
+// lambda = "function" signature block "end"
+// function is already consumed. name is that keyword, or the name of a local function.
+static Expression *parse_lambda(Parser *parser, Token name) {
+    Token opener = {.kind = TOKEN_FUNCTION, .line = name.line};
+    Expression *expression = ast_new_expression(EXPRESSION_FUNCTION, name);
+    Function *lambda = ast_new_function(name);
+    expression->lambda = lambda;
+    lambda->module = parser->module;
+
+    // The body counts in the height: otherwise functions inside expressions inside functions
+    // could give a tree of any depth.
+    int outer_tallest = parser->tallest;
+    parser->tallest = 0;
+    parse_signature(parser, lambda, true);
+    lambda->body = parse_block(parser);
+    expect_end(parser, opener);
+    expression->height = parser->tallest + 1;
+    parser->tallest = max(outer_tallest, expression->height);
+    if (expression->height > AST_MAX_DEPTH) {
+        report_too_deep(parser, name);
+    }
+    lambda->has_lambda = true; // It can itself be the outermost, in a file local.
+    parser->has_lambda = true;
+    return expression;
 }
 
 // import = "import" STRING "as" NAME

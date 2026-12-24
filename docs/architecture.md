@@ -125,6 +125,27 @@ on a small program while reading `codegen.c`.
 - `x or value`: same node as the ordinary `or`. The type of the left side tells them apart
   (`has_default` in the checker, `generate_default` in the code generator).
 
+## Functions as values
+
+A function used as a value is an object, the **closure**: the address of the code, then the
+captured variables. The code receives this object as its first argument (`call_azur`).
+
+- The checker reads the body of an anonymous function where it is written, so it sees the
+  variables around it. `capture_variable` notes each one in the list `captures`: `outer` is
+  the variable outside, `inner` the one inside. If the function is itself inside an
+  anonymous function, that one captures the variable too.
+- A captured variable that nobody modifies is copied into the closure. If it is modified, the two
+  functions must see the same one: it lives in a counted object, the **box** (`is_shared`,
+  `create_box`), that each owns. `is_shared_name` decides this at the declaration, by looking for
+  the name in the whole function.
+- `is_not_nil` and `is_assigned` are only up to date in the variable of the author:
+  `variable->declared`.
+- After `local function f`, `f` seen from its body is the closure itself (`self`), not a
+  capture: it would keep itself alive.
+- A function used by its name has a constant closure (`generate_named_value`).
+- `generate_lambda_code` translates the body in the middle of the function around, then
+  restores the state of the code generator.
+
 ## Dictionaries
 
 `Dictionary` (`runtime.c`) keeps its keys and values in `entries`, in insertion order. `slots`
@@ -182,7 +203,8 @@ A struct, an array or a `string` created at run time is a counted object: `Objec
 count gives the number of places that own it. The code generator follows
 three rules:
 
-1. Reading a variable of the function **borrows** its object, without touching the count.
+1. Reading a variable of the function **borrows** its object, without touching the count. A
+   variable shared with an anonymous function is treated like a field.
 2. Any other expression gives an **owned** object: it must be stored or
    released. `generate_operand` and `release_operand` make this choice for you. A field
    or a file `local` is also borrowed, but only if no call can modify it before its

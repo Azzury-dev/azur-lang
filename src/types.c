@@ -2,6 +2,9 @@
 // Receives: the tokens chosen by the parser.
 // Produces: types described in types.h.
 
+// Makes stpcpy visible.
+#define _POSIX_C_SOURCE 200809L
+
 #include "types.h"
 
 #include "memory.h"
@@ -63,7 +66,9 @@ static Type *new_derived(TypeList *list, TypeKind kind, Type *element, Token tok
 }
 
 Type *types_new_optional(TypeList *list, Type *element, Token token) {
-    return new_derived(list, TYPE_OPTIONAL, element, token, "", "?");
+    bool needs_parentheses = element->kind == TYPE_FUNCTION;
+    return new_derived(list, TYPE_OPTIONAL, element, token, needs_parentheses ? "(" : "",
+                       needs_parentheses ? ")?" : "?");
 }
 
 Type *types_new_array(TypeList *list, Type *element, Token token) {
@@ -80,18 +85,69 @@ Type *types_new_dictionary(TypeList *list, Type *key, Type *element, Token token
     return type;
 }
 
+Type *types_new_function(TypeList *list, Token token) {
+    return new_type(list, TYPE_FUNCTION, NULL, token);
+}
+
+void types_add_parameter(Type *function, Type *parameter) {
+    size_t count = function->parameter_count;
+    Type **larger = allocate((count + 1) * sizeof(Type *));
+    if (count > 0) {
+        memcpy(larger, function->parameters, count * sizeof(Type *));
+    }
+    larger[count] = parameter;
+    free(function->parameters);
+    function->parameters = larger;
+    function->parameter_count++;
+}
+
+void types_set_result(Type *function, Type *result) {
+    function->element = result;
+    const char *result_name = result != NULL ? result->name : "()";
+    size_t size = strlen("() -> ") + strlen(result_name) + 1;
+    for (size_t i = 0; i < function->parameter_count; i++) {
+        size += strlen(function->parameters[i]->name) + strlen(", ");
+    }
+    char *name = allocate(size);
+    char *end = stpcpy(name, "(");
+    for (size_t i = 0; i < function->parameter_count; i++) {
+        end = stpcpy(end, i > 0 ? ", " : "");
+        end = stpcpy(end, function->parameters[i]->name);
+    }
+    stpcpy(stpcpy(end, ") -> "), result_name);
+    function->name = name;
+}
+
 void types_free(TypeList *list) {
     while (list->first != NULL) {
         Type *next = list->first->next;
         free((char *)list->first->name);
+        free(list->first->parameters);
         free(list->first);
         list->first = next;
     }
 }
 
+static bool same_function(const Type *left, const Type *right) {
+    if (left->parameter_count != right->parameter_count) {
+        return false;
+    }
+    for (size_t i = 0; i < left->parameter_count; i++) {
+        if (!same_type(left->parameters[i], right->parameters[i])) {
+            return false;
+        }
+    }
+    return left->element != NULL && right->element != NULL
+               ? same_type(left->element, right->element)
+               : left->element == right->element;
+}
+
 bool same_type(const Type *left, const Type *right) {
     if (left->kind != right->kind) {
         return false;
+    }
+    if (left->kind == TYPE_FUNCTION) {
+        return same_function(left, right);
     }
     if (left->key != NULL && !same_type(left->key, right->key)) {
         return false;

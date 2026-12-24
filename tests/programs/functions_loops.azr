@@ -1,0 +1,30 @@
+function parts(s: string): string
+  return s .. "?"
+end
+
+function main()
+  local names = { "a" .. "1", "b" .. "2" }
+  local shows: {() -> string} = {}
+  for i, name in ipairs(names) do
+    shows[#shows + 1] = function() return name .. string(i) end
+  end
+  local counts: {[string]: int} = {}
+  counts["x"] = 1
+  for key, value in pairs(counts) do
+    shows[#shows + 1] = function() return `{key}={value}` end
+  end
+  for i, show in ipairs(shows) do print(show()) end
+
+  local ok, text, message = pcall(parts, "a")
+  local change = function()
+    ok = not ok
+    text = "changed" .. "!"
+    message = "m" .. "m"
+  end
+  change()
+  print(`{ok} {text or "nil"} {message or "nil"}`)
+  local ok2, message2 = pcall(function() error("e" .. "e") end)
+  local swap = function() message2 = nil end
+  swap()
+  print(message2 or "gone")
+end

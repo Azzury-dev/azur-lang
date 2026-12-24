@@ -28,6 +28,7 @@ typedef enum {
     TYPE_DICTIONARY, // {[K]: T}: keys, each with its element.
     TYPE_ANY,    // A value that carries its type, or nil.
     TYPE_STRUCT, // Table with fields, declared by "type".
+    TYPE_FUNCTION, // (P1, P2) -> R: function used as a value.
 } TypeKind;
 
 typedef struct Type Type;
@@ -47,6 +48,7 @@ struct Structure {
     Token name;
     bool is_exported;
     Field *fields;
+    bool is_searched;    // [checker] See may_hold_function.
     bool has_weak_users; // [checker] A weak field can refer to this struct.
     Structure *next;
     void *layout;  // [codegen] Its shape in memory.
@@ -58,8 +60,12 @@ struct Type {
     const char *name; // As written in Azur, for messages.
     Token token;      // Where it is written, for error positions.
     Token module;     // For player.Player: player. Otherwise length 0.
-    Type *element;    // For TYPE_OPTIONAL, TYPE_ARRAY and TYPE_DICTIONARY.
+    // For TYPE_OPTIONAL, TYPE_ARRAY and TYPE_DICTIONARY. For TYPE_FUNCTION, its result, or
+    // NULL if it returns nothing.
+    Type *element;
     Type *key;        // For TYPE_DICTIONARY.
+    Type **parameters; // For TYPE_FUNCTION: list of parameter_count types.
+    size_t parameter_count;
     Structure *structure; // [checker] For TYPE_STRUCT.
     Type *next;       // Next type in the TypeList.
 };
@@ -93,6 +99,12 @@ Type *types_new_array(TypeList *list, Type *element, Token token);
 
 // key between brackets, then element, the whole between braces.
 Type *types_new_dictionary(TypeList *list, Type *key, Type *element, Token token);
+
+// Function without parameters. result is NULL if it returns nothing.
+Type *types_new_function(TypeList *list, Token token);
+void types_add_parameter(Type *function, Type *parameter);
+// To call last: only then does the function have its name.
+void types_set_result(Type *function, Type *result);
 
 void types_free(TypeList *list);
 

@@ -1,0 +1,118 @@
+type Node = { name: string, visit: (() -> string)?, weak owner: Node? }
+type Box = { value: string }
+
+function run(f: () -> ())
+  f()
+end
+
+function param(text: string, n: int): () -> string
+  local show = function(): string return `{text}:{n}` end
+  text ..= "!"
+  n += 1
+  return show
+end
+
+function checked(n: int): int
+  requires (function(): bool return n > 0 end)()
+  ensures (function(): bool return result > 0 end)()
+  n += 1
+  return n
+end
+
+function deep(a: string): string
+  local b = a .. "b"
+  local f = function(): string
+    local c = b .. "c"
+    local g = function(): string
+      b ..= "B"
+      local h = function(): string return a .. b .. c end
+      return h()
+    end
+    return g() .. g()
+  end
+  b ..= "-"
+  return f() .. b
+end
+
+function early(items: {string}): string
+  local seen = ""
+  for i, item in ipairs(items) do
+    local add = function() seen ..= item end
+    if i == 2 then continue end
+    if i == 4 then break end
+    add()
+    if #seen > 100 then return seen end
+  end
+  while true do
+    local more = seen .. "?"
+    local f = function(): string more ..= "?" return more end
+    return f()
+  end
+  return ""
+end
+
+function fail(message: string)
+  error(message)
+end
+
+function risky(f: (string) -> int): int
+  local kept = "k" .. "ept"
+  local change = function() kept ..= "x" end
+  change()
+  local r = f(kept .. "arg")
+  print(kept)
+  return r
+end
+
+function make(kind: string): ((int) -> int)?
+  if kind == "none" then return nil end
+  local base = #kind
+  return function(n) return n + base end
+end
+
+function main()
+  local s = param("a" .. "b", 1)
+  print(s())
+  print(checked(1))
+  print(deep("a" .. "A"))
+  print(early({ "a", "b", "c", "d", "e" }))
+  local ok, r, m = pcall(risky, function(s) fail(s .. "!") return 1 end)
+  print(`{ok} {m or ""}`)
+  local ok2, r2, m2 = pcall(risky, function(s) return #s end)
+  print(`{ok2} {r2 or 0}`)
+  local t: Box? = { value = "in" .. "side" }
+  local get = function(): string
+    local now = t
+    if now ~= nil then return now.value end
+    return "nothing"
+  end
+  t = nil
+  print(get())
+  local node: Node = { name = "n" .. "1" }
+  local other: Node = { name = "n2", owner = node }
+  other.visit = function() return node.name .. "/" end
+  local v = other.visit
+  if v ~= nil then print(v()) end
+  local f = make("abc")
+  if f ~= nil then print(f(1)) end
+  print(make("none") == nil)
+  local list: {[string]: (int) -> int} = {}
+  list["a"] = function(n) return n * 2 end
+  local got = list["a"]
+  if got ~= nil then print(got(21)) end
+  run(function() run(function() print("nested") end) end)
+  local x: any = 3
+  local anyf = function() x = "now " .. "text" end
+  anyf()
+  if type(x) == "string" then print(x) end
+  local fs = { function(): int return 1 end, function(): int return 2 end }
+  print(fs[1]() + fs[2]())
+  for i, g in ipairs(fs) do print(g()) end
+  local k: string? = "a" .. "k"
+  while k ~= nil do
+    local clear = function() k = nil end
+    clear()
+  end
+  local ok3, m3 = pcall(function() local a: {int} = {} print(#a) fail("z" .. "z") end)
+  print(m3 or "")
+end

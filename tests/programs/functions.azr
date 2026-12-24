@@ -1,0 +1,107 @@
+type Button = { label: string, on_click: ((int) -> string)?, count: int }
+type Bus = { handlers: {(string) -> ()} }
+local double_it: (int) -> int = function(n) return n * 2 end
+local table_of: {(int) -> int} = { square, double_it }
+
+function square(n: int): int
+  return n * n
+end
+
+function apply(f: (int) -> int, n: int): int
+  return f(n)
+end
+
+function counter(start: int): () -> int
+  local n = start
+  return function(): int
+    n += 1
+    return n
+  end
+end
+
+function named(prefix: string): (string) -> string
+  return function(s) return prefix .. s end
+end
+
+function Bus.on(self: Bus, f: (string) -> ())
+  self.handlers[#self.handlers + 1] = f
+end
+
+function Bus.emit(self: Bus, s: string)
+  for i, f in ipairs(self.handlers) do
+    f(s .. "!")
+  end
+end
+
+function may_fail(n: int): int
+  if n > 2 then
+    error(`too big {n}`)
+  end
+  return n
+end
+
+function main()
+  print(apply(square, 5))
+  print(apply(function(n) return n + 1 end, 5))
+  print(table_of[1](7) + table_of[2](7))
+  local next = counter(10)
+  local other = counter(100)
+  print(`{next()} {next()} {other()} {next()}`)
+  local hi = named("hi " .. "there ")
+  print(hi("bob"))
+  local fs: {() -> int} = {}
+  for i = 1, 3 do
+    local j = i * 10
+    fs[#fs + 1] = function()
+      j += 1
+      return i + j
+    end
+  end
+  print(`{fs[1]()} {fs[1]()} {fs[2]()} {fs[3]()}`)
+  local bus: Bus = { handlers = {} }
+  local log = ""
+  bus:on(function(s) log ..= s end)
+  bus:on(function(s: string)
+    log ..= "<" .. s .. ">"
+  end)
+  bus:emit("a" .. "b")
+  bus:emit("c")
+  print(log)
+  local b: Button = { label = "ok", count = 0 }
+  local click = b.on_click
+  if click == nil then print("no click") end
+  b.on_click = function(n)
+    return `{hi("x")} {n}`
+  end
+  local c2 = b.on_click
+  if c2 ~= nil then print(c2(4)) end
+  local function fact(n: int): int
+    if n <= 1 then return 1 end
+    return n * fact(n - 1)
+  end
+  print(fact(10))
+  local function walk(depth: int): string
+    local f = function(): string
+      if depth == 0 then return hi("end") end
+      return walk(depth - 1) .. "."
+    end
+    return f()
+  end
+  print(walk(3))
+  local ok, r, message = pcall(function(n: int): int return may_fail(n) end, 5)
+  print(`{ok} {message or ""}`)
+  local maybe: string? = "s" .. "t"
+  if maybe ~= nil then
+    local g = function(): string return maybe .. "2" end
+    print(g())
+  end
+  local ok2, m2 = pcall(function()
+    local held = "a" .. log
+    log ..= "x"
+    may_fail(3)
+    print(held)
+  end)
+  print(`{ok2} {m2 or ""} {log}`)
+  print((function(): int return 42 end)())
+  print(square == square)
+end

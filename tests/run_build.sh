@@ -169,6 +169,18 @@ expect "infinite recursion at the end of a function" \
     "$(timeout 10 "$directory/source/loop" 2>&1; echo $?)" "before
 azur: error E0210: too many nested calls, probably an infinite recursion
 1"
+cat >"$directory/source/loop.azr" <<'END'
+function main()
+  local function f(n: int): int return f(n + 1) end
+  print("before")
+  print(f(1))
+end
+END
+"$compiler" build "$directory/source/loop.azr"
+expect "infinite recursion of a local function" \
+    "$(timeout 10 "$directory/source/loop" 2>&1; echo $?)" "before
+azur: error E0210: too many nested calls, probably an infinite recursion
+1"
 for size in 256 1000 8192; do
     message=$(ulimit -s $size; "$directory/source/infinite" 2>&1 >"$directory/infinite.txt"; echo "$?")
     expect "infinite recursion, stack of $size KB" "$message" \

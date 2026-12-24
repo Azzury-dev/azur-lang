@@ -1,0 +1,22 @@
+tests/errors/functions.azr:3:15: error E0150: a local at the top of a file can neither call a function of this file nor give one to a call: 'apply'
+tests/errors/functions.azr:4:25: error E0116: value returned by a function without a return type: 'function'
+tests/errors/functions.azr:9:13: error E0176: only a function written in Azur is a value, write function(x: T) ... end around: 'sqrt'
+tests/errors/functions.azr:10:13: error E0176: only a function written in Azur is a value, write function(x: T) ... end around: 'print'
+tests/errors/functions.azr:11:27: error E0111: wrong type for variable 'h': expected (int) -> int, got (string) -> int
+tests/errors/functions.azr:13:3: error E0114: wrong number of arguments for 'i': expected 1, got 2
+tests/errors/functions.azr:14:5: error E0112: wrong type for an argument of 'i': expected int, got string (to convert: s:to_int() or s:to_float())
+tests/errors/functions.azr:16:9: error E0112: wrong type for an argument of 'act': expected int, got string (to convert: s:to_int() or s:to_float())
+tests/errors/functions.azr:17:5: error E0021: a method is called with ':' and not '.', and there is no function in this field: 'heal'
+tests/errors/functions.azr:18:5: error E0175: this value cannot be called 'hp': expected function, got int
+tests/errors/functions.azr:19:5: error E0021: a method is called with ':' and not '.', and there is no function in this field: 'none'
+tests/errors/functions.azr:20:3: error E0023: this Lua function does not exist in Azur: 'io.write' (in Azur: print(x))
+tests/errors/functions.azr:22:3: error E0175: this value cannot be called 'o': expected (int) -> int, got ((int) -> int)? (test it first with ~= nil, in a variable)
+tests/errors/functions.azr:24:3: error E0175: this value cannot be called 'n': expected function, got int
+tests/errors/functions.azr:26:5: error E0178: a local function cannot be replaced, declare it with local f = function(...): 'r'
+tests/errors/functions.azr:27:12: error E0102: unknown function: 'missing'
+tests/errors/functions.azr:29:3: error E0178: a local function cannot be replaced, declare it with local f = function(...): 'r'
+tests/errors/functions.azr:30:9: error E0112: wrong type for an argument of 'print': expected int, float, bool or string, got (int) -> int
+tests/errors/functions.azr:31:18: error E0111: wrong type for variable 'q': expected any, got (int) -> int (an any holds an int, float, bool, string, nil or a table {...} written in place)
+tests/errors/functions.azr:33:26: error E0121: 'break' outside of a loop: 'break'
+tests/errors/functions.azr:35:13: error E0118: missing 'return' on at least one path of the function: 'function'
+tests/errors/functions.azr:40:11: error E0112: wrong type for an argument of 'print': expected int, float, bool or string, got string?

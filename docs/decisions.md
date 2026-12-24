@@ -132,6 +132,14 @@ So the priorities are the library and `x or value`, before the shortcuts.
 | `data.name or "?"` | Has the type of the right side | An `any` read from JSON becomes a typed variable in one line. |
 | `continue` | Added | Not requested. Exists in Luau, and avoids nesting the whole body of a loop in an `if`. |
 | Strings with values | Backquotes, as in Luau | The transpiler will have nothing to do. No text inside a value: hard to read. |
+| Type of a function | `(int) -> bool`, `() -> ()` for no result | Same writing as in Luau. |
+| Types of an anonymous function | Optional where a function is expected | `t:sort(function(a, b) return a.hp > b.hp end)` stays short, without guessing from the body. |
+| `local function` | Added | Like Lua, and the only way for an inner function to call itself. |
+| Its name cannot be modified | E0178 | It would need a function that owns itself, never freed. |
+| Captured variable | Copied if nobody modifies it, otherwise shared | The author sees only the behavior of Lua, and pays only when needed. |
+| `print` as a value | Refused, E0176 | It accepts several types: no function type describes it. |
+| E0021 and E0023 | Reported by the checker | `p.on_hit(5)` is now valid if the field is a function. |
+| E0027 | Not used anymore | Anonymous functions exist. The number will not be reused. |
 | `/=`, `//=`, `%=` | Not added | Not requested, and rare in the solutions. |
 | `t[f()] += 1` | Calls `f` once | As in Luau. |
 | `x = x + 1` in `azur fmt` | Becomes `x += 1`, except with a call in the place | One way to write. With a call, the meaning would change. |

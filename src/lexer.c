@@ -103,6 +103,7 @@ static const char *const token_names[TOKEN_KIND_COUNT] = {
     [TOKEN_LEFT_BRACKET] = "[",
     [TOKEN_RIGHT_BRACKET] = "]",
     [TOKEN_QUESTION] = "?",
+    [TOKEN_ARROW] = "->",
 };
 
 const char *token_kind_name(TokenKind kind) {
@@ -508,6 +509,9 @@ static Token scan_symbol(Lexer *lexer, Token token) {
     case '+':
         return scan_with_equal(lexer, token, TOKEN_PLUS_ASSIGN, TOKEN_PLUS);
     case '-':
+        if (match(lexer, '>')) {
+            return finish_token(lexer, token, TOKEN_ARROW);
+        }
         return scan_with_equal(lexer, token, TOKEN_MINUS_ASSIGN, TOKEN_MINUS);
     case '*':
         return scan_with_equal(lexer, token, TOKEN_STAR_ASSIGN, TOKEN_STAR);

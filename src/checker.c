@@ -248,6 +248,88 @@ static Variable *find_variable(const Checker *checker, Token name) {
     return NULL;
 }
 
+// --- Captured variables ---
+
+// What a function does with a name, anywhere in its body.
+typedef struct {
+    Token name;
+    bool is_assigned;
+    bool is_used_in_lambda;
+} NameUse;
+
+static void find_use_in_block(NameUse *use, const Statement *statement, bool in_lambda);
+
+static void find_use(NameUse *use, const Expression *expression, bool in_lambda) {
+    for (; expression != NULL; expression = expression->next) {
+        bool is_name = expression->kind == EXPRESSION_VARIABLE ||
+                       expression->kind == EXPRESSION_CALL;
+        if (in_lambda && is_name && same_name(expression->token, use->name)) {
+            use->is_used_in_lambda = true;
+        }
+        find_use(use, expression->left, in_lambda);
+        find_use(use, expression->right, in_lambda);
+        find_use(use, expression->arguments, in_lambda);
+        find_use(use, expression->entry_key, in_lambda);
+        if (expression->lambda != NULL) {
+            find_use_in_block(use, expression->lambda->body, true);
+        }
+    }
+}
+
+static void find_use_in_block(NameUse *use, const Statement *statement, bool in_lambda) {
+    for (; statement != NULL; statement = statement->next) {
+        if (statement->kind == STATEMENT_ASSIGN &&
+            statement->place->kind == EXPRESSION_VARIABLE &&
+            same_name(statement->token, use->name)) {
+            use->is_assigned = true;
+        }
+        find_use(use, statement->place, in_lambda);
+        find_use(use, statement->value, in_lambda);
+        find_use(use, statement->limit, in_lambda);
+        find_use(use, statement->step, in_lambda);
+        find_use_in_block(use, statement->body, in_lambda);
+        find_use_in_block(use, statement->else_body, in_lambda);
+    }
+}
+
+// Must the variable name, about to be declared, live in a box? We compare names, because
+// what follows is not yet checked: at worst, a box is useless.
+static bool is_shared_name(const Checker *checker, Token name) {
+    const Function *outermost = checker->function;
+    while (outermost != NULL && outermost->outer != NULL) {
+        outermost = outermost->outer;
+    }
+    if (outermost == NULL || !outermost->has_lambda || name.length == 0) {
+        return false;
+    }
+    NameUse use = {.name = name};
+    find_use_in_block(&use, outermost->body, false);
+    return use.is_assigned && use.is_used_in_lambda;
+}
+
+// variable as function sees it: itself, or a copy if it belongs to an outer function. A
+// function in between captures it too.
+static Variable *capture_variable(Function *function, Variable *variable) {
+    if (variable->is_global || variable->owner == function) {
+        return variable;
+    }
+    Variable *outer = capture_variable(function->outer, variable);
+    for (Capture *capture = function->captures; capture != NULL; capture = capture->next) {
+        if (capture->outer == outer) {
+            return &capture->inner;
+        }
+    }
+    Capture *capture = ast_new_capture(function, outer);
+    capture->inner = *outer;
+    capture->inner.owner = function;
+    return &capture->inner;
+}
+
+// Can a called function change it? What a nil test says would then no longer be certain.
+static bool can_change_elsewhere(const Variable *variable) {
+    return variable->is_global || variable->is_shared;
+}
+
 // --- Variables ---
 
 static void report_unknown_variable(Checker *checker, Token name) {
@@ -287,6 +369,10 @@ static void declare_variable(Checker *checker, Variable *variable, Token name,
     variable->is_assigned = false;
     variable->is_not_nil = false;
     variable->is_global = checker->in_global;
+    variable->owner = checker->function;
+    variable->declared = variable;
+    bool can_be_assigned = !variable->is_counter && !variable->is_function;
+    variable->is_shared = can_be_assigned && is_shared_name(checker, name);
     variable->not_nil_if_true = NULL;
     variable->not_nil_if_false = NULL;
     variable->previous = checker->variables;
@@ -371,14 +457,25 @@ static const Type *argument_type(const Type *type) {
     }
 }
 
-static const Type *result_type(const Function *function) {
-    if (function->return_type == NULL) {
-        return &type_nothing;
+// Type of the function seen by whoever calls it. The types it uses are already resolved:
+// nobody will modify them despite the conversions.
+static const Type *function_type(Checker *checker, const Function *function) {
+    Type *type = types_new_function(checker->types, function->name);
+    for (const Parameter *parameter = function->parameters; parameter != NULL;
+         parameter = parameter->next) {
+        types_add_parameter(type, (Type *)argument_type(parameter->type));
     }
-    // A C function can always return NULL in place of a string.
-    return function->return_type->kind == TYPE_C_STRING
-               ? &type_optional_string
-               : argument_type(function->return_type);
+    const Type *result = function->return_type;
+    if (result != NULL) {
+        // A C function can always return NULL in place of a string.
+        result = result->kind == TYPE_C_STRING ? &type_optional_string : argument_type(result);
+    }
+    types_set_result(type, (Type *)result);
+    return type;
+}
+
+static const Type *result_type(const Type *function) {
+    return function->element != NULL ? function->element : &type_nothing;
 }
 
 static SourceText type_text(const Type *type) {
@@ -434,8 +531,21 @@ static Structure *find_imported_structure(Checker *checker, const Type *type) {
     return structure;
 }
 
+static const Type *resolve_function(Checker *checker, Type *type) {
+    bool valid = type->element == NULL ||
+                 resolve_type(checker, type->element)->kind != TYPE_UNKNOWN;
+    for (size_t i = 0; i < type->parameter_count; i++) {
+        valid = resolve_type(checker, type->parameters[i])->kind != TYPE_UNKNOWN && valid;
+    }
+    return valid ? type : &type_unknown;
+}
+
 // Replaces a type written in the source with what it designates. Returns that type.
 static const Type *resolve_type(Checker *checker, Type *type) {
+    if (type->kind == TYPE_FUNCTION) {
+        type->kind = resolve_function(checker, type)->kind;
+        return type;
+    }
     if (type->key != NULL) {
         resolve_key(checker, type);
     }
@@ -562,17 +672,14 @@ static bool expect_argument_count(Checker *checker, const Expression *call,
     return true;
 }
 
-static void check_arguments(Checker *checker, Expression *call,
-                            const Function *function) {
-    int maximum = 0;
+static void check_arguments(Checker *checker, Expression *call, const Type *function) {
+    int maximum = (int)function->parameter_count;
     int minimum = 0; // Without the last parameters of type T?, which can be missing.
-    for (const Parameter *parameter = function->parameters; parameter != NULL;
-         parameter = parameter->next) {
-        maximum++;
+    for (int i = 0; i < maximum; i++) {
         // An unknown type may be a badly written T?, already reported.
-        if (parameter->type->kind != TYPE_OPTIONAL &&
-            parameter->type->kind != TYPE_UNKNOWN) {
-            minimum = maximum;
+        TypeKind kind = function->parameters[i]->kind;
+        if (kind != TYPE_OPTIONAL && kind != TYPE_UNKNOWN) {
+            minimum = i + 1;
         }
     }
     if (!expect_argument_count(checker, call, minimum, maximum)) {
@@ -580,15 +687,14 @@ static void check_arguments(Checker *checker, Expression *call,
     }
 
     Expression **argument = &call->arguments;
-    for (const Parameter *parameter = function->parameters; parameter != NULL;
-         parameter = parameter->next) {
+    for (int i = 0; i < maximum; i++) {
         if (*argument == NULL) {
             // We complete the tree: the code generator thus has no special case.
             *argument = ast_new_expression(EXPRESSION_NIL, call->token);
             (*argument)->type = &type_nil;
         }
-        expect_type(checker, *argument, argument_type(parameter->type),
-                    DIAG_WRONG_ARGUMENT, call->token);
+        expect_type(checker, *argument, function->parameters[i], DIAG_WRONG_ARGUMENT,
+                    call->token);
         argument = &(*argument)->next;
     }
 }
@@ -647,51 +753,156 @@ static const Type *check_builtin_call(Checker *checker, const Expression *call) 
     return &type_nothing;
 }
 
-// parameter is that of the first argument, or NULL if the function is unknown. An
-// error is then reported elsewhere: type_unknown avoids adding one per table.
+// argument is given to the parameter index of function. function is NULL if it is unknown:
+// an error is then reported elsewhere, and type_unknown avoids adding one per table.
 static void check_argument_values(Checker *checker, Expression *argument,
-                                  const Parameter *parameter) {
+                                  const Type *function, size_t index) {
     for (; argument != NULL; argument = argument->next) {
+        bool is_known = function != NULL && index < function->parameter_count;
         check_value_as(checker, argument,
-                       parameter != NULL ? argument_type(parameter->type)
-                                         : &type_unknown);
-        parameter = parameter != NULL ? parameter->next : NULL;
+                       is_known ? function->parameters[index] : &type_unknown);
+        index++;
+    }
+}
+
+// Can a value of this type hold a function, even through a table?
+static bool may_hold_function(const Type *type) {
+    if (type->kind != TYPE_STRUCT) {
+        return type->kind == TYPE_FUNCTION ||
+               (type->element != NULL && may_hold_function(type->element));
+    }
+    Structure *structure = type->structure;
+    if (structure->is_searched) {
+        return false; // The type contains itself: the search is already in progress.
+    }
+    structure->is_searched = true;
+    bool found = false;
+    for (const Field *field = structure->fields; field != NULL; field = field->next) {
+        found = found || may_hold_function(field->type);
+    }
+    structure->is_searched = false;
+    return found;
+}
+
+// While the file locals are computed, a function of the file could read one that does not
+// have a value yet. So it must not run: neither directly nor given to another function.
+static void check_call_in_global(Checker *checker, const Expression *call) {
+    if (!checker->in_global) {
+        return;
+    }
+    bool may_run_file = call->left != NULL ||
+                        (call->function != NULL && call->function->module == checker->module &&
+                         !ast_is_extern(call->function));
+    for (const Expression *argument = call->arguments; argument != NULL;
+         argument = argument->next) {
+        may_run_file = may_run_file || may_hold_function(argument->type);
+    }
+    if (may_run_file) {
+        diagnostic_report_source(error_at(checker, call->token), DIAG_CALL_IN_GLOBAL,
+                                 token_text(call->token));
     }
 }
 
 // Common end of function and method calls, once function is found.
 static const Type *check_function_call(Checker *checker, Expression *call,
                                        Function *function) {
-    check_arguments(checker, call, function);
-    // A function of the same file could read a local that does not have a value yet.
-    if (checker->in_global && function->module == checker->module &&
-        !ast_is_extern(function)) {
-        diagnostic_report_source(error_at(checker, call->token), DIAG_CALL_IN_GLOBAL,
-                                 token_text(call->token));
-    }
+    check_arguments(checker, call, function->type);
     function->is_called = true;
     call->function = function;
-    call->type = result_type(function);
+    check_call_in_global(checker, call);
+    call->type = result_type(function->type);
     return call->type;
 }
 
-// Function called by player.create(). Returns NULL after reporting an error.
-static Function *find_imported_function(Checker *checker, const Expression *call) {
-    // The parser only creates this kind of call for an imported module.
-    const Module *module = find_import(checker, call->module);
-    Function *function = find_module_function(module, call->token);
+// Function designated by player.create. Returns NULL after reporting an error.
+static Function *find_imported_function(Checker *checker, const Expression *name) {
+    // The parser only fills module for an imported module.
+    const Module *module = find_import(checker, name->module);
+    Function *function = find_module_function(module, name->token);
     if (function == NULL || !function->is_exported) {
-        diagnostic_report_source(error_at(checker, call->token),
+        diagnostic_report_source(error_at(checker, name->token),
                                  function == NULL ? DIAG_UNKNOWN_IN_MODULE : DIAG_PRIVATE,
-                                 token_text(call->token));
+                                 token_text(name->token));
         return NULL;
     }
     return function;
 }
 
+// io, table...: what comes before the dot in a call to a function of Lua.
+static bool is_lua_library(Token name) {
+    const char *libraries[] = {"io", "table", "string", "math", "os"};
+    for (size_t i = 0; i < sizeof(libraries) / sizeof(libraries[0]); i++) {
+        if (strlen(libraries[i]) == name.length &&
+            memcmp(libraries[i], name.start, name.length) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static const Type *field_type(Checker *checker, Expression *access, const Type *owner);
+
+// Field called like a function: p.on_hit(5). If it does not exist, the author calls a
+// method with a dot, or a Lua function like io.read.
+static const Type *check_called_field(Checker *checker, Expression *access) {
+    const Expression *left = access->left;
+    if (left->kind == EXPRESSION_VARIABLE && is_lua_library(left->token) &&
+        find_variable(checker, left->token) == NULL) {
+        const char *end = access->token.start + access->token.length;
+        SourceText name = {left->token.start, (size_t)(end - left->token.start)};
+        diagnostic_report_unknown(error_at(checker, left->token), DIAG_LUA_FUNCTION, name,
+                                  (SourceText){0});
+        return &type_unknown;
+    }
+    const Type *owner = check_value(checker, access->left);
+    bool has_field = owner->kind == TYPE_ANY ||
+                     (owner->kind == TYPE_STRUCT &&
+                      find_field(owner->structure, access->token) != NULL);
+    if (owner->kind != TYPE_UNKNOWN && !has_field) {
+        diagnostic_report_source(error_at(checker, access->token), DIAG_CALL_WITH_DOT,
+                                 token_text(access->token));
+        return &type_unknown;
+    }
+    access->type = field_type(checker, access, owner);
+    return access->type;
+}
+
+// Call of a function held by a value: call->left.
+static const Type *check_value_call(Checker *checker, Expression *call) {
+    Expression *callee = call->left;
+    const Type *type = callee->kind == EXPRESSION_FIELD
+                           ? check_called_field(checker, callee)
+                           : check_value(checker, callee);
+    bool is_function = type->kind == TYPE_FUNCTION;
+    check_argument_values(checker, call->arguments, is_function ? type : NULL, 0);
+    if (is_function) {
+        check_arguments(checker, call, type);
+        check_call_in_global(checker, call);
+        call->type = result_type(type);
+        return call->type;
+    }
+    if (type->kind != TYPE_UNKNOWN) {
+        bool is_optional = type->kind == TYPE_OPTIONAL && type->element->kind == TYPE_FUNCTION;
+        diagnostic_report_type(error_at(checker, call->token), DIAG_NOT_A_FUNCTION,
+                               token_text(call->token),
+                               is_optional ? type->element->name : "function", type->name);
+    }
+    call->type = &type_unknown;
+    return call->type;
+}
+
 // May return TYPE_NOTHING: this is allowed when the call is used as a statement.
 static const Type *check_call(Checker *checker, Expression *call) {
     bool is_imported_call = call->module.length > 0;
+    bool is_function_name =
+        find_function(checker, call->token) != NULL || find_builtin(call->token) != BUILTIN_NONE;
+    if (call->left == NULL && !is_imported_call && !is_function_name &&
+        find_variable(checker, call->token) != NULL) {
+        call->left = ast_new_expression(EXPRESSION_VARIABLE, call->token);
+    }
+    if (call->left != NULL) {
+        return check_value_call(checker, call);
+    }
     call->builtin = is_imported_call ? BUILTIN_NONE : find_builtin(call->token);
     if (call->builtin != BUILTIN_NONE) {
         for (Expression *argument = call->arguments; argument != NULL;
@@ -704,7 +915,7 @@ static const Type *check_call(Checker *checker, Expression *call) {
     Function *function = is_imported_call ? find_imported_function(checker, call)
                                           : find_function(checker, call->token);
     check_argument_values(checker, call->arguments,
-                          function != NULL ? function->parameters : NULL);
+                          function != NULL ? function->type : NULL, 0);
     if (function == NULL) {
         if (!is_imported_call) {
             report_unknown_function(checker, call->token);
@@ -760,11 +971,9 @@ static void report_unknown_method(Checker *checker, Token name, const Type *rece
 static const Type *check_method_call(Checker *checker, Expression *call) {
     const Type *receiver = check_value(checker, call->arguments);
     Function *method = find_method(checker, receiver, call->token);
-    // The first parameter, self, matches what is before the colon. It
-    // can be missing if the method is faulty.
-    const Parameter *parameter = method != NULL ? method->parameters : NULL;
+    // Parameter 0, self, matches what is before the colon.
     check_argument_values(checker, call->arguments->next,
-                          parameter != NULL ? parameter->next : NULL);
+                          method != NULL ? method->type : NULL, 1);
 
     if (method != NULL) {
         return check_function_call(checker, call, method);
@@ -971,8 +1180,8 @@ static const Type *use_any_as_table(const Expression *access) {
     return &type_any;
 }
 
-static const Type *check_field(Checker *checker, Expression *access) {
-    const Type *owner = check_value(checker, access->left);
+// owner is the type of access->left, already checked.
+static const Type *field_type(Checker *checker, Expression *access, const Type *owner) {
     if (owner->kind == TYPE_ANY) {
         return use_any_as_table(access);
     }
@@ -1000,6 +1209,10 @@ static const Type *check_field(Checker *checker, Expression *access) {
         return &type_unknown;
     }
     return access->field->type;
+}
+
+static const Type *check_field(Checker *checker, Expression *access) {
+    return field_type(checker, access, check_value(checker, access->left));
 }
 
 static const Type *check_index(Checker *checker, const Expression *access) {
@@ -1099,9 +1312,9 @@ static void learn_from(const Expression *condition, bool outcome) {
     }
     if (condition->kind == EXPRESSION_VARIABLE && condition->variable != NULL) {
         // The ok of a pcall. For the other variables, both are NULL.
-        Variable *learned = outcome ? condition->variable->not_nil_if_true
-                                    : condition->variable->not_nil_if_false;
-        if (learned != NULL) {
+        const Variable *variable = condition->variable->declared;
+        Variable *learned = outcome ? variable->not_nil_if_true : variable->not_nil_if_false;
+        if (learned != NULL && !can_change_elsewhere(learned)) {
             learned->is_not_nil = true;
         }
         return;
@@ -1121,15 +1334,17 @@ static void learn_from(const Expression *condition, bool outcome) {
         const Expression *compared = left->kind == EXPRESSION_NIL ? right : left;
         bool has_nil = left->kind == EXPRESSION_NIL || right->kind == EXPRESSION_NIL;
         if (has_nil && compared->kind == EXPRESSION_VARIABLE &&
-            compared->type->kind == TYPE_OPTIONAL && !compared->variable->is_global) {
-            compared->variable->is_not_nil = true;
+            compared->type->kind == TYPE_OPTIONAL &&
+            !can_change_elsewhere(compared->variable)) {
+            compared->variable->declared->is_not_nil = true;
         }
     }
 }
 
 // value has just been stored in variable.
 static void learn_value(Variable *variable, const Expression *value) {
-    variable->is_not_nil = variable->type->kind == TYPE_OPTIONAL && !variable->is_global &&
+    variable->is_not_nil = variable->type->kind == TYPE_OPTIONAL &&
+                           !can_change_elsewhere(variable) &&
                            value->type->kind != TYPE_NIL &&
                            value->type->kind != TYPE_OPTIONAL &&
                            value->type->kind != TYPE_ANY; // An any can be nil.
@@ -1398,14 +1613,114 @@ static const Type *check_text(Checker *checker, const Expression *text) {
     return &type_string;
 }
 
-static const Type *check_variable(Checker *checker, Expression *expression) {
-    expression->variable = find_variable(checker, expression->token);
-    if (expression->variable == NULL) {
-        report_unknown_variable(checker, expression->token);
+// Name of a function used as a value: names:sort(is_before).
+static const Type *check_function_name_value(Checker *checker, Expression *expression,
+                                             Function *function) {
+    if (ast_is_extern(function)) {
+        diagnostic_report_source(error_at(checker, expression->token), DIAG_FUNCTION_VALUE,
+                                 token_text(expression->token));
         return &type_unknown;
     }
-    const Variable *variable = expression->variable;
-    return variable->is_not_nil ? variable->type->element : variable->type;
+    expression->kind = EXPRESSION_FUNCTION;
+    expression->function = function;
+    function->is_called = true;
+    return function->type;
+}
+
+static const Type *check_variable(Checker *checker, Expression *expression) {
+    Token name = expression->token;
+    if (expression->module.length > 0) {
+        Function *function = find_imported_function(checker, expression);
+        return function != NULL ? check_function_name_value(checker, expression, function)
+                                : &type_unknown;
+    }
+    Variable *variable = find_variable(checker, name);
+    if (variable != NULL) {
+        expression->variable = capture_variable(checker->function, variable);
+        return variable->is_not_nil ? variable->type->element : variable->type;
+    }
+    Function *function = find_function(checker, name);
+    if (function != NULL) {
+        return check_function_name_value(checker, expression, function);
+    }
+    if (find_builtin(name) != BUILTIN_NONE) {
+        diagnostic_report_source(error_at(checker, name), DIAG_FUNCTION_VALUE,
+                                 token_text(name));
+    } else {
+        report_unknown_variable(checker, name);
+    }
+    return &type_unknown;
+}
+
+// --- Anonymous functions ---
+
+// Gives a type to the parameters and to the result that the author did not write, from
+// the place where the function goes: wanted, or NULL if unknown. After an error reported
+// elsewhere (is_faulty), nothing is reported.
+static void complete_signature(Checker *checker, Function *lambda, const Type *wanted,
+                               bool is_faulty) {
+    size_t index = 0;
+    for (Parameter *parameter = lambda->parameters; parameter != NULL;
+         parameter = parameter->next) {
+        if (parameter->type != NULL) {
+            resolve_type(checker, parameter->type);
+        } else if (wanted != NULL && index < wanted->parameter_count) {
+            parameter->type = wanted->parameters[index];
+        } else {
+            if (!is_faulty) {
+                diagnostic_report_source(error_at(checker, parameter->name),
+                                         DIAG_UNKNOWN_PARAMETER_TYPE,
+                                         token_text(parameter->name));
+            }
+            parameter->type = (Type *)&type_unknown;
+        }
+        parameter->variable.type = parameter->type;
+        index++;
+    }
+    if (lambda->return_type != NULL) {
+        resolve_type(checker, lambda->return_type);
+    } else if (wanted != NULL) {
+        lambda->return_type = wanted->element;
+    } else if (is_faulty) {
+        lambda->return_type = (Type *)&type_unknown;
+    }
+}
+
+static void check_body(Checker *checker, Function *function);
+
+// The body is checked where it is written: it sees the variables around it. A local function
+// also sees itself. It is not a capture: a function that holds itself would never be freed.
+static void check_lambda_body(Checker *checker, Function *lambda) {
+    bool *before = save_not_nil(checker);
+    Checker outer = *checker;
+    lambda->outer = checker->function;
+    checker->function = lambda;
+    checker->in_global = false;
+    checker->loop_depth = 0;
+    enter_block(checker);
+    if (ast_has_local_name(lambda)) {
+        lambda->self.is_function = true;
+        declare_variable(checker, &lambda->self, lambda->name, lambda->type);
+    }
+    check_body(checker, lambda);
+    leave_block(checker);
+    outer.has_pcall = checker->has_pcall;
+    *checker = outer;
+    restore_not_nil(checker, before);
+}
+
+static const Type *check_lambda(Checker *checker, const Expression *expression,
+                                const Type *expected) {
+    Function *lambda = expression->lambda;
+    if (expected != NULL && expected->kind == TYPE_OPTIONAL) {
+        expected = expected->element;
+    }
+    bool is_function = expected != NULL && expected->kind == TYPE_FUNCTION;
+    complete_signature(checker, lambda, is_function ? expected : NULL,
+                       expected != NULL && expected->kind == TYPE_UNKNOWN);
+    lambda->type = function_type(checker, lambda);
+    check_lambda_body(checker, lambda);
+    return lambda->type;
 }
 
 static const Type *check_value(Checker *checker, Expression *expression) {
@@ -1431,6 +1746,9 @@ static const Type *check_value_as(Checker *checker, Expression *expression,
         break;
     case EXPRESSION_TEXT:
         type = check_text(checker, expression);
+        break;
+    case EXPRESSION_FUNCTION:
+        type = check_lambda(checker, expression, expected);
         break;
     case EXPRESSION_OLD_VALUE:
         type = expression->place->type; // Checked just before the value.
@@ -1499,6 +1817,8 @@ static void check_local(Checker *checker, Statement *statement) {
         type = &type_unknown;
     }
     check_variable_name(checker, statement->token);
+    const Function *lambda = statement->value->lambda;
+    statement->variable.is_function = lambda != NULL && ast_has_local_name(lambda);
     declare_variable(checker, &statement->variable, statement->token, type);
     learn_value(&statement->variable, statement->value);
 }
@@ -1588,11 +1908,13 @@ static void check_assign_variable(Checker *checker, Statement *statement) {
                          &type_unknown);
         return;
     }
-    statement->place->variable = variable;
+    statement->place->variable = capture_variable(checker->function, variable);
     variable->is_assigned = true;
-    if (variable->is_counter) {
+    if (variable->is_counter || variable->is_function) {
         diagnostic_report_source(error_at(checker, statement->token),
-                                 DIAG_COUNTER_ASSIGNED, token_text(statement->token));
+                                 variable->is_function ? DIAG_FUNCTION_ASSIGNED
+                                                       : DIAG_COUNTER_ASSIGNED,
+                                 token_text(statement->token));
         return;
     }
     expect_type(checker, statement->value, variable->type, DIAG_WRONG_VALUE,
@@ -2035,6 +2357,7 @@ static void check_signature(Checker *checker, Function *function) {
     if (function->return_type != NULL) {
         resolve_type(checker, function->return_type);
     }
+    function->type = function_type(checker, function);
     checker->in_extern = false;
     if (function->receiver != NULL) {
         check_self(checker, function);
@@ -2087,6 +2410,7 @@ static void declare_result(Checker *checker, Function *function, Token position)
                                     DIAG_DUPLICATE_VARIABLE, token_text(name),
                                     position.line);
     }
+    function->result.is_counter = true; // It can never be modified.
     declare_variable(checker, &function->result, name, function->return_type);
 }
 
@@ -2121,11 +2445,6 @@ static void check_contracts(Checker *checker, Function *function) {
 
 // Second pass.
 static void check_body(Checker *checker, Function *function) {
-    if (ast_is_extern(function)) {
-        return;
-    }
-    checker->function = function;
-
     // The parameters are in the same block as the body: a local cannot
     // therefore reuse their name.
     enter_block(checker);
@@ -2142,7 +2461,9 @@ static void check_body(Checker *checker, Function *function) {
     }
     leave_block(checker);
 
-    if (function->return_type != NULL && !always_leaves(function->body, false)) {
+    bool must_return =
+        function->return_type != NULL && function->return_type->kind != TYPE_UNKNOWN;
+    if (must_return && !always_leaves(function->body, false)) {
         diagnostic_report_source(error_at(checker, function->name),
                                  DIAG_MISSING_RETURN, token_text(function->name));
     }
@@ -2188,6 +2509,7 @@ static void check_declarations(Checker *checker, const Module *module) {
 
 static void check_bodies(Checker *checker, const Module *module) {
     checker->variables = NULL; // Those of the previous module are not visible here.
+    checker->function = NULL;
     checker->in_global = true;
     for (Statement *global = module->globals; global != NULL; global = global->next) {
         if (global->kind == STATEMENT_PCALL) {
@@ -2204,7 +2526,10 @@ static void check_bodies(Checker *checker, const Module *module) {
     checker->in_global = false;
     for (Function *function = module->functions; function != NULL;
          function = function->next) {
-        check_body(checker, function);
+        checker->function = function;
+        if (!ast_is_extern(function)) {
+            check_body(checker, function);
+        }
     }
 }
 

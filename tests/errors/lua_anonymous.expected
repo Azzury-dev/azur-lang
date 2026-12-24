@@ -1,1 +1,2 @@
-tests/errors/lua_anonymous.azr:2:15: error E0027: a function is not a value, declare it at the top of the file: expected an expression before 'function'
+tests/errors/lua_anonymous.azr:2:8: error E0101: unknown variable: 'words'
+tests/errors/lua_anonymous.azr:2:3: error E0102: unknown function: 'sort'

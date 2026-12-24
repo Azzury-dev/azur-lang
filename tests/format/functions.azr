@@ -1,0 +1,11 @@
+type Bus={handlers:{(string)->()},last:((int,{ int })->{ string })?}
+local double:(int)->int=function (n) return n*2 end
+function main()
+bus:on(function (s:string)
+print(s)
+end)
+items:each( function(s) print( s ) end )
+local function f(g:()->(int)->bool):{(int)->int}
+return {g}
+end
+end

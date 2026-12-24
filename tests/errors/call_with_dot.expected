@@ -1,1 +1,1 @@
-tests/errors/call_with_dot.azr:4:6: error E0021: a method is called with ':', and this name is not an imported module: expected ':' before '('
+tests/errors/call_with_dot.azr:4:5: error E0021: a method is called with ':' and not '.', and there is no function in this field: 'f'

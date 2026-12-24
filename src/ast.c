@@ -48,6 +48,18 @@ bool ast_is_extern(const Function *function) {
     return function->library.length > 0;
 }
 
+bool ast_has_local_name(const Function *lambda) {
+    return lambda->name.kind == TOKEN_IDENTIFIER;
+}
+
+Capture *ast_new_capture(Function *lambda, Variable *outer) {
+    Capture *capture = allocate(sizeof(Capture));
+    capture->outer = outer;
+    capture->next = lambda->captures;
+    lambda->captures = capture;
+    return capture;
+}
+
 Structure *ast_new_structure(Token name) {
     Structure *structure = allocate(sizeof(Structure));
     structure->name = name;
@@ -96,6 +108,8 @@ const Type *ast_value_type(const Expression *expression) {
 // --- Freeing ---
 // In each loop, next is read before free: afterwards, the node no longer exists.
 
+static void free_functions(Function *function);
+
 static void free_expressions(Expression *expression) {
     while (expression != NULL) {
         Expression *next = expression->next;
@@ -103,6 +117,7 @@ static void free_expressions(Expression *expression) {
         free_expressions(expression->right);
         free_expressions(expression->arguments);
         free_expressions(expression->entry_key);
+        free_functions(expression->lambda);
         free(expression);
         expression = next;
     }
@@ -157,9 +172,18 @@ static void free_structures(Structure *structure) {
     }
 }
 
+static void free_captures(Capture *capture) {
+    while (capture != NULL) {
+        Capture *next = capture->next;
+        free(capture);
+        capture = next;
+    }
+}
+
 static void free_functions(Function *function) {
     while (function != NULL) {
         Function *next = function->next;
+        free_captures(function->captures);
         free_parameters(function->parameters);
         free_contracts(function->contracts);
         free_statements(function->body);
@@ -197,6 +221,9 @@ static void print_token(Token token, FILE *output) {
     fwrite(token.start, 1, token.length, output);
 }
 
+static void print_signature(const Function *function, FILE *output);
+static void print_statements(const Statement *statement, int depth, FILE *output);
+
 // Arguments of a call, or values of a table.
 static void print_list(const Expression *expression, FILE *output) {
     for (; expression != NULL; expression = expression->next) {
@@ -215,6 +242,13 @@ static void print_list(const Expression *expression, FILE *output) {
     }
 }
 
+static void print_module(const Expression *expression, FILE *output) {
+    if (expression->module.length > 0) {
+        print_token(expression->module, output);
+        fputc('.', output);
+    }
+}
+
 void ast_print_expression(const Expression *expression, FILE *output) {
     switch (expression->kind) {
     case EXPRESSION_INTEGER:
@@ -226,8 +260,17 @@ void ast_print_expression(const Expression *expression, FILE *output) {
     case EXPRESSION_BOOLEAN:
     case EXPRESSION_NIL:
     case EXPRESSION_TEXT:
-    case EXPRESSION_VARIABLE:
         print_token(expression->token, output);
+        break;
+    case EXPRESSION_VARIABLE:
+        print_module(expression, output);
+        print_token(expression->token, output);
+        break;
+    case EXPRESSION_FUNCTION:
+        fputs("function", output);
+        print_signature(expression->lambda, output);
+        print_statements(expression->lambda->body, 1, output);
+        fputs("end", output);
         break;
     case EXPRESSION_UNARY:
         fputc('(', output);
@@ -248,11 +291,12 @@ void ast_print_expression(const Expression *expression, FILE *output) {
         fputc(')', output);
         break;
     case EXPRESSION_CALL:
-        if (expression->module.length > 0) {
-            print_token(expression->module, output);
-            fputc('.', output);
+        if (expression->left != NULL) {
+            ast_print_expression(expression->left, output);
+        } else {
+            print_module(expression, output);
+            print_token(expression->token, output);
         }
-        print_token(expression->token, output);
         fputc('(', output);
         print_list(expression->arguments, output);
         fputc(')', output);
@@ -394,6 +438,26 @@ static void print_statements(const Statement *statement, int depth, FILE *output
     }
 }
 
+// Parameters, result and end of the line.
+static void print_signature(const Function *function, FILE *output) {
+    fputc('(', output);
+    for (const Parameter *parameter = function->parameters; parameter != NULL;
+         parameter = parameter->next) {
+        print_token(parameter->name, output);
+        if (parameter->type != NULL) {
+            fprintf(output, ": %s", parameter->type->name);
+        }
+        if (parameter->next != NULL) {
+            fputs(", ", output);
+        }
+    }
+    fputc(')', output);
+    if (function->return_type != NULL) {
+        fprintf(output, ": %s", function->return_type->name);
+    }
+    fputc('\n', output);
+}
+
 static void print_function_line(const Function *function, FILE *output) {
     fputs(function->is_exported ? "export " : "", output);
     if (ast_is_extern(function)) {
@@ -406,21 +470,7 @@ static void print_function_line(const Function *function, FILE *output) {
         fprintf(output, "%s.", function->receiver->name);
     }
     print_token(function->name, output);
-    fputc('(', output);
-    for (const Parameter *parameter = function->parameters; parameter != NULL;
-         parameter = parameter->next) {
-        print_token(parameter->name, output);
-        fprintf(output, ": %s", parameter->type->name);
-        if (parameter->next != NULL) {
-            fputs(", ", output);
-        }
-    }
-    fputc(')', output);
-
-    if (function->return_type != NULL) {
-        fprintf(output, ": %s", function->return_type->name);
-    }
-    fputc('\n', output);
+    print_signature(function, output);
 }
 
 static void print_structure(const Structure *structure, FILE *output) {

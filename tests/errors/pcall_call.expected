@@ -1,1 +1,1 @@
-tests/errors/pcall_call.azr:6:24: error E0030: pcall takes the name of a function then its arguments, pcall(f, x) and not pcall(f(x)): expected ',' or ')' before '('
+tests/errors/pcall_call.azr:6:27: error E0030: pcall takes a function then its arguments, pcall(f, x) and not pcall(f(x)): expected ',' or ')' before ')'

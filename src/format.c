@@ -25,7 +25,7 @@
 typedef struct {
     TokenKind kind;
     size_t indent; // Indentation of the line where it opens: that of the line that closes it.
-    bool is_type;  // Brace of a type, like {int}: no spaces inside.
+    bool is_type;  // Brace or parenthesis of a type, like {int}: no spaces inside.
 } Opening;
 
 typedef struct {
@@ -190,14 +190,17 @@ static bool is_closer(TokenKind kind) {
            kind == TOKEN_RIGHT_BRACKET;
 }
 
-// Brace of a type: after ":", in function {string}.name, or in another type,
-// like {{int}}.
+// Brace or parenthesis of a type: after ":" or "->", in function {string}.name, or in
+// another type, like {{int}}.
 static bool opens_type(const Formatter *formatter, Token token) {
     const Opening *outer = last_opening(formatter);
     TokenKind previous = formatter->previous.kind;
-    return token.kind == TOKEN_LEFT_BRACE &&
-           (previous == TOKEN_COLON || previous == TOKEN_FUNCTION ||
-            (previous == TOKEN_LEFT_BRACE && outer != NULL && outer->is_type));
+    if (token.kind == TOKEN_LEFT_BRACE && previous == TOKEN_FUNCTION) {
+        return true;
+    }
+    return (token.kind == TOKEN_LEFT_BRACE || token.kind == TOKEN_LEFT_PAREN) &&
+           (previous == TOKEN_COLON || previous == TOKEN_ARROW ||
+            (outer != NULL && outer->is_type));
 }
 
 // --- Indentation of a line ---
@@ -293,13 +296,14 @@ static bool needs_space(const Formatter *formatter, Token token, Token next) {
     case TOKEN_LEFT_BRACE:
         return !is_in_type(formatter);
     case TOKEN_COLON: // string:upper(), but name: string.
-        return next.kind != TOKEN_LEFT_PAREN;
+        return token.kind != TOKEN_IDENTIFIER || next.kind != TOKEN_LEFT_PAREN;
     case TOKEN_MINUS: // A unary minus sticks to its value, but -- would be a comment.
         return ends_value(formatter->before_previous.kind) || token.kind == TOKEN_MINUS;
     default:
         break;
     }
-    bool is_call = previous == TOKEN_TYPE || previous == TOKEN_PCALL || ends_value(previous);
+    bool is_call = previous == TOKEN_TYPE || previous == TOKEN_PCALL ||
+                   previous == TOKEN_FUNCTION || ends_value(previous);
     bool can_touch = token.kind == TOKEN_LEFT_PAREN || token.kind == TOKEN_LEFT_BRACKET;
     return !(can_touch && is_call);
 }

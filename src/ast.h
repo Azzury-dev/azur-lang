@@ -32,15 +32,24 @@ typedef enum {
 
 // A variable declared by a local or a parameter. It is stored in the
 // node that declares it, and all its uses point to it.
+typedef struct Function Function;
 typedef struct Variable Variable;
 struct Variable {
     Token name;
     const Type *type;
+    const Function *owner; // [checker] Function where it is, NULL for a file local.
+    // [checker] The one the author declared. Differs from this one in an anonymous function
+    // that captures it: see Capture.
+    Variable *declared;
     bool is_global;     // Declared at the top of a file.
     bool is_counter;    // Counter of a for: not modifiable.
     bool is_not_nil;    // Of type T?, but surely not nil here.
                         // Only used during checking.
     bool is_assigned;   // Modified at least once after its declaration.
+    bool is_function;   // Declared by local function: not modifiable.
+    // [checker] Captured by an anonymous function and modified: all share the same box, so
+    // any call can change it. When in doubt, true.
+    bool is_shared;
     // For the ok variable of a pcall: the one that is not nil if ok is true, and the one
     // that is not nil if it is false. Only used during checking.
     Variable *not_nil_if_true;
@@ -50,6 +59,7 @@ struct Variable {
     bool is_lent;       // [codegen] Parameter whose caller keeps the object.
     void *storage;      // [codegen] Its slot in memory. void * and not an LLVM type,
                         // which must stay in codegen.c.
+    void *box;          // [codegen] For is_shared: the counted object that holds the value.
     void *failure;      // [codegen] See failure_block.
 };
 
@@ -68,7 +78,8 @@ typedef enum {
     EXPRESSION_VARIABLE, // token: the name
     EXPRESSION_UNARY,    // token: the operator; right
     EXPRESSION_BINARY,   // token: the operator; left and right
-    EXPRESSION_CALL,     // token: the function name; arguments
+    EXPRESSION_CALL,     // token: the function name; arguments. For a value: left
+    EXPRESSION_FUNCTION, // token: function; lambda. Or, from the checker, a function name
     EXPRESSION_METHOD_CALL, // token: the name; arguments (first the table before the :)
     EXPRESSION_TABLE,    // token: {; arguments (the values)
     EXPRESSION_FIELD,    // token: the field name; left (the table)
@@ -76,7 +87,6 @@ typedef enum {
     EXPRESSION_OLD_VALUE, // In t[i] += 1, the value of t[i] before the change; place
 } ExpressionKind;
 
-typedef struct Function Function;
 typedef struct Expression Expression;
 struct Expression {
     ExpressionKind kind;
@@ -85,7 +95,8 @@ struct Expression {
     Expression *right;
     Expression *arguments;
     Expression *next; // Next argument of the same call, or next value.
-    Token module; // For the call player.create(): player. Otherwise length 0.
+    Function *lambda; // For EXPRESSION_FUNCTION: the anonymous function written here.
+    Token module; // For player.create: player. Otherwise length 0.
     // In a table, what comes before this value: name = or [key] =, or nothing.
     Token entry_name;
     Expression *entry_key;
@@ -94,7 +105,9 @@ struct Expression {
                            // ast_value_type.
     Variable *variable; // [checker] For EXPRESSION_VARIABLE.
     Builtin builtin;    // [checker] For EXPRESSION_CALL.
-    const Function *function; // [checker] The one this node calls, unless builtin.
+    // [checker] The one this node calls, unless builtin or value. For EXPRESSION_FUNCTION,
+    // the one the author named.
+    Function *function;
     const Field *field; // [checker] For EXPRESSION_FIELD.
     const Field *entry_field; // [checker] The one that entry_name designates.
     const Expression *place; // For EXPRESSION_OLD_VALUE. It belongs to the statement.
@@ -141,7 +154,7 @@ struct Statement {
 typedef struct Parameter Parameter;
 struct Parameter {
     Token name;
-    Type *type;
+    Type *type; // NULL if not written: allowed in an anonymous function.
     Parameter *next;
     Variable variable; // [checker]
 };
@@ -158,11 +171,20 @@ struct Contract {
 
 typedef struct Module Module;
 
+// A variable of an outer function used in an anonymous function. The value has its copy of the
+// variable, or the same box if is_shared.
+typedef struct Capture Capture;
+struct Capture {
+    Variable *outer; // The one of the function just around.
+    Variable inner;  // The one the anonymous function uses.
+    Capture *next;
+};
+
 struct Function {
     const Module *module; // File where it is written.
     bool is_exported;     // Usable from another file.
     Type *receiver; // For a method, the type before the dot. Otherwise NULL.
-    Token name;
+    Token name; // For an anonymous function: the function keyword, or the name after local.
     Token library; // For an extern function, its library. Otherwise length 0.
     Parameter *parameters;
     Type *return_type; // NULL if the function returns nothing.
@@ -170,8 +192,15 @@ struct Function {
     Variable result; // [checker] The returned value, seen by the ensures.
     Statement *body;
     Function *next;
+    bool has_lambda; // Contains an anonymous function.
+    // For an anonymous function.
+    Function *outer;   // [checker] Function where it is written, or NULL.
+    Capture *captures; // [checker]
+    Variable self;     // [checker] After local function f: f, seen from its body.
+    const Type *type; // [checker] Seen by whoever calls it.
     bool is_called; // [checker] Avoids translating the whole prelude every time.
     void *code; // [codegen] The LLVM function.
+    void *value; // [codegen] The object given when its name is used as a value.
 };
 
 // import "player" as player
@@ -212,6 +241,9 @@ Contract *ast_new_contract(Token keyword);
 Parameter *ast_new_parameter(Token name, Type *type);
 Function *ast_new_function(Token name);
 bool ast_is_extern(const Function *function);
+// Name of a function that a local declares: local function f.
+bool ast_has_local_name(const Function *lambda);
+Capture *ast_new_capture(Function *lambda, Variable *outer);
 Structure *ast_new_structure(Token name);
 Import *ast_new_import(Token path, Token name);
 // Adds an empty module just before next, or at the end if next is NULL. The program

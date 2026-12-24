@@ -30,6 +30,7 @@ write_program() {
         types)       echo "local x: $(repeat '{' "$2")int$(repeat '}' "$2") = 1" ;;
         optionals)   echo "local x: int$(repeat '?' "$2") = 1" ;;
         tables)      echo "local x = $(repeat '{ ' "$2")$(repeat ' }' "$2")" ;;
+        functions)   echo "$(repeat 'local f = function() ' "$2")$(repeat 'end ' "$2")" ;;
         elseif)      echo "if true then $(repeat 'elseif true then ' "$2")end" ;;
         # Chains of 900 inside parentheses: each measure taken alone
         # is under the limit, but the whole tree is too tall.
@@ -66,16 +67,24 @@ write_program optionals 100000
     echo "FAILED optionals: expected E0010"
     failures=$((failures + 1))
 }
+# Each function counts for two levels: itself and its block.
+check functions 450 0
+check functions 501 1
+check functions 100000 1
 check mixed 1 0
 check mixed 50 1
 
 # The code generator also walks the tree: it must accept what the parser accepts.
-for shape in parentheses unary chain elseif; do
-    write_program "$shape" 900
+for shape in parentheses unary chain elseif functions; do
+    depth=900
+    if [ "$shape" = functions ]; then
+        depth=450
+    fi
+    write_program "$shape" "$depth"
     "$compiler" run "$source"
     status=$?
     if [ "$status" -ne 0 ]; then
-        echo "FAILED run $shape 900: exit code $status"
+        echo "FAILED run $shape $depth: exit code $status"
         failures=$((failures + 1))
     fi
 done

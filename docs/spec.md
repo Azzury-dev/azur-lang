@@ -65,7 +65,7 @@ To keep a single possible way of writing:
 
 - Strings use double quotes only.
 - Calls always have parentheses: `print("hello")`, never `print "hello"`.
-- The parameters and the return of a function are always typed.
+- The parameters and the return of a function are always typed, except for an anonymous function where they are already known.
 - `azur fmt` imposes the formatting, without options.
 
 Assigning a variable that was never declared is a compile error. A `local` placed at the top of a file is visible in that whole file.
@@ -82,6 +82,7 @@ The type of a local variable is inferred from its value, and does not change aft
 | `string` | Immutable UTF-8 text | `"Azur"` |
 | `T?` | A value of type T, or `nil` | `string?` |
 | `any` | Type known only at run time | `local x: any = 5` |
+| `(T) -> R` | A function | `(int) -> int` |
 
 A `T?` value must be tested before use. Inside the `if`, the compiler knows it is no longer `nil`.
 
@@ -429,6 +430,14 @@ v0.1 extends some of these rules to `float` and `string`: see the next section.
 - **`x or value`**: if `x` is a `T?`, gives `value` when `x` is `nil`, otherwise `x` as a `T`. `value` is only computed if needed. If `x` is an `any`, `value` gives the type of the result: `local name = data.name or "?"` is a `string`, and another type in `data.name` raises error E0214. As in Lua, an `any` that contains `false` also gives `value`. A `bool?` is refused on the left: test it.
 - **`continue`**: goes to the next iteration of the nearest loop. Always last in its block, like `break`.
 - **`azur fmt`**: rewrites `x = x + 1` as `x += 1`, unless the place contains a call or the change would lose a comment.
+- **Functions as values**: the type `(int, string) -> bool` takes an `int` and a `string` and gives a `bool`. `() -> ()` takes and gives nothing. `((int) -> int)?` is a function or `nil`. Two functions are equal if they are the same object.
+- **What gives a function**: the name of a function written in Azur, without parentheses (`square`, `player.create`), or an anonymous function `function(n: int): int return n * 2 end`. `print`, the other provided functions and the `extern` functions are not values: write a function around.
+- **Types not written**: where a function is expected, an anonymous function can omit the types of its parameters and of its result: `apply(function(n) return n * 2 end, 5)`. Elsewhere, a parameter without a type is an error, and a function without a result type returns nothing.
+- **`local function f(...) ... end`**: a function inside another, which can call itself. It cannot be replaced afterwards.
+- **Captured variables**: an anonymous function uses the variables around it, as in Lua: if one of the two modifies a variable, the other sees it. Each turn of a loop has its own variables.
+- **`nil` and captured variables**: a variable captured and modified somewhere can change at any call. Testing it proves nothing: copy it first, like a field.
+- **Calls**: `f(x)`, `p.on_hit(5)` for a field, `handlers[1](5)`, `make()(5)`. `pcall(f, x)` accepts any function.
+- **Limits**: a function does not go into an `any`, and is not printed. As for tables, a function stored in a table that it captures is never freed: capture a `weak` field instead, or set the field to `nil`. A file `local` can hold a function, but none can run while the file `local`s are computed.
 - **Escape added**: `\r`.
 - **Keyword added**: `continue`.
 

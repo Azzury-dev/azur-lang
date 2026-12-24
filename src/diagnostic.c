@@ -47,16 +47,16 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_EXPECTED_DECLARATION] = {"E0018", "expected 'export', 'function', 'type', 'local' or 'extern'"},
     [DIAG_TOO_DEEP] = {"E0019", "code nested too deeply or expression too long, split it"},
     [DIAG_BREAK_NOT_LAST] = {"E0020", "expected the end of the block after 'break'"},
-    [DIAG_CALL_WITH_DOT] = {"E0021", "a method is called with ':', and this name is not an imported module: expected ':'"},
+    [DIAG_CALL_WITH_DOT] = {"E0021", "a method is called with ':' and not '.', and there is no function in this field"},
     [DIAG_EXPECTED_LIBRARY] = {"E0022", "expected a library name in quotes"},
     [DIAG_LUA_FUNCTION] = {"E0023", "this Lua function does not exist in Azur"},
     [DIAG_WRONG_ARRAY_TYPE] = {"E0024", "an array is written {T}, a dictionary {[string]: T}: malformed type"},
     [DIAG_PARAMETER_WITHOUT_TYPE] = {"E0025", "every parameter has a type (name: type): expected ':'"},
     [DIAG_FOR_IN] = {"E0026", "write for i = first, last do, or for key, value in pairs(d) do, or for i, value in ipairs(t) do: expected '=' or 'in'"},
-    [DIAG_ANONYMOUS_FUNCTION] = {"E0027", "a function is not a value, declare it at the top of the file: expected an expression"},
+    // E0027 was used before v0.5: do not reuse it.
     [DIAG_PCALL_IN_EXPRESSION] = {"E0028", "pcall is only written local ok, result, message = pcall(f, x): expected an expression"},
     [DIAG_SEVERAL_VARIABLES] = {"E0029", "a local declares a single variable, except with pcall (3 at most): expected 'pcall'"},
-    [DIAG_PCALL_ARGUMENTS] = {"E0030", "pcall takes the name of a function then its arguments, pcall(f, x) and not pcall(f(x)): expected ',' or ')'"},
+    [DIAG_PCALL_ARGUMENTS] = {"E0030", "pcall takes a function then its arguments, pcall(f, x) and not pcall(f(x)): expected ',' or ')'"},
     [DIAG_MISPLACED_CONTRACT] = {"E0031", "requires and ensures go right after the signature: expected a statement"},
     [DIAG_IMPORT_NOT_FIRST] = {"E0032", "imports go at the top of the file: expected a declaration"},
     [DIAG_WRONG_EXPORT] = {"E0033", "export applies to function, type or extern: expected a declaration"},
@@ -113,7 +113,7 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_WRONG_LIBRARY] = {"E0147", "invalid library name (letters, digits, _ - . +)"},
     [DIAG_OPTIONAL_RECEIVER] = {"E0148", "cannot add a method to a type with '?'"},
     [DIAG_RESERVED_EXTERN] = {"E0149", "name reserved by Azur, not allowed for an extern function"},
-    [DIAG_CALL_IN_GLOBAL] = {"E0150", "a local at the top of a file cannot call a function of this file"},
+    [DIAG_CALL_IN_GLOBAL] = {"E0150", "a local at the top of a file can neither call a function of this file nor give one to a call"},
     [DIAG_PROVIDED_METHOD] = {"E0151", "this type already has this method, provided by Azur or by an imported module"},
     [DIAG_GLOBAL_TOO_EARLY] = {"E0152", "this file local has no value yet here, declare it higher up"},
     [DIAG_PCALL_FUNCTION] = {"E0153", "pcall needs a function written in Azur"},
@@ -138,6 +138,10 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_DICTIONARY_FIELD] = {"E0172", "a dictionary is read with brackets, write d[\"name\"] and not d.name"},
     [DIAG_WRONG_TEXT_VALUE] = {"E0173", "wrong type for a value of the text"},
     [DIAG_CONTINUE_OUTSIDE_LOOP] = {"E0174", "'continue' outside of a loop"},
+    [DIAG_NOT_A_FUNCTION] = {"E0175", "this value cannot be called"},
+    [DIAG_FUNCTION_VALUE] = {"E0176", "only a function written in Azur is a value, write function(x: T) ... end around"},
+    [DIAG_UNKNOWN_PARAMETER_TYPE] = {"E0177", "the type of this parameter cannot be guessed here, write it (name: type)"},
+    [DIAG_FUNCTION_ASSIGNED] = {"E0178", "a local function cannot be replaced, declare it with local f = function(...)"},
     [DIAG_USAGE] = {"E0901", "usage: azur COMMAND file.azr\n"
                    "  build   creates the executable (--release at the end: optimized, no contracts)\n"
                    "  run     compiles then runs (the rest is given to the program)\n"
@@ -431,8 +435,9 @@ void diagnostic_report_type(SourcePosition position, DiagnosticKind kind,
     size_t length = strlen(expected);
     if (strcmp(actual, expected) == 0) {
         fputs(" (two different types with the same name, declared in two files)", report.stream);
-    } else if (strncmp(actual, expected, length) == 0 &&
-               strcmp(actual + length, "?") == 0) {
+    } else if ((strncmp(actual, expected, length) == 0 &&
+                strcmp(actual + length, "?") == 0) ||
+               (kind == DIAG_NOT_A_FUNCTION && strcmp(expected, "function") != 0)) {
         fputs(" (test it first with ~= nil, in a variable)", report.stream);
     } else if (strcmp(expected, "any") == 0) {
         fputs(" (an any holds an int, float, bool, string, nil or a table {...} written in place)",

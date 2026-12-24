@@ -19,7 +19,7 @@ this file. `git log` gives the detail of what is done.
 ## In progress
 
 v0.5. Done: the project in English, `+= -= *= ..=`, strings with values, `x or value`,
-`continue`. Next: functions as values, then the standard library.
+`continue`, functions as values. Next: the standard library.
 
 ## To do
 

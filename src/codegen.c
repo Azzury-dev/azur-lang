@@ -12,7 +12,8 @@
 // Memory: a string or a table is a counted object. Its count is the number of places
 // that own it, and it is freed at zero. Three rules are enough:
 // 1. Reading a variable of the function borrows its object: the count is not touched, since
-//    the variable cannot change while an expression is computed.
+//    the variable cannot change while an expression is computed. This is not true for a
+//    variable shared with an anonymous function (is_shared): it is read like a field.
 // 2. Any other expression gives an owned object: whoever uses it must store it or
 //    release it. generate_operand and release_operand take care of this. A field, an
 //    element or a file local is also borrowed if nothing can change it before it is used.
@@ -88,6 +89,7 @@ typedef struct {
     LLVMValueRef destroy;
     LLVMValueRef cold_release; // Does the same as release, without being copied inline.
     LLVMValueRef drop;
+    LLVMValueRef destroy_box; // Written by generate_box_destroy.
     LLVMValueRef weak_from;
     LLVMValueRef weak_target;
     LLVMValueRef forget_target;
@@ -144,7 +146,7 @@ static bool is_counted(const Type *type) {
     }
     return type->kind == TYPE_STRING || type->kind == TYPE_STRUCT ||
            type->kind == TYPE_ARRAY || type->kind == TYPE_DICTIONARY ||
-           type->kind == TYPE_ANY;
+           type->kind == TYPE_ANY || type->kind == TYPE_FUNCTION;
 }
 
 // A counted T? is the address of the object, or the null address for nil. The others
@@ -167,6 +169,7 @@ static LLVMTypeRef llvm_type(const Codegen *codegen, const Type *type) {
     case TYPE_ARRAY:
     case TYPE_DICTIONARY:
     case TYPE_ANY:
+    case TYPE_FUNCTION:
         return codegen->object_type;
     case TYPE_OPTIONAL:
         return is_counted(type)
@@ -294,22 +297,37 @@ static bool converts_any(const Expression *expression) {
 }
 
 // Rule 1: only reading a variable of the function always borrows its object. A file
-// local can be changed by any called function.
+// local, or a shared variable, can be changed by any called function.
 static bool reads_variable(const Expression *expression) {
     return expression->kind == EXPRESSION_VARIABLE && !expression->variable->is_global &&
-           !converts_any(expression);
+           !expression->variable->is_shared && !converts_any(expression);
+}
+
+// The list of variables goes on with those of the outer functions, then the file locals.
+static bool is_in_function(const Codegen *codegen, const Variable *variable) {
+    return variable != NULL && !variable->is_global && variable->owner == codegen->source;
+}
+
+static bool owns_object(const Variable *variable) {
+    return !variable->is_lent && (variable->is_shared || is_counted(variable->type));
+}
+
+// What variable must release at the end of its block. It must own an object.
+static LLVMValueRef load_owned_object(const Codegen *codegen, const Variable *variable) {
+    return variable->is_shared
+               ? variable->box
+               : LLVMBuildLoad2(codegen->builder, codegen->object_type, variable->storage,
+                                "object");
 }
 
 // Releases the objects of the variables declared since outer, which stays intact. NULL
-// means all those of the function. The list goes on with the file locals, which live
-// until the end of the program.
+// means all those of the function.
 static void release_variables(const Codegen *codegen, const Variable *outer) {
     for (const Variable *variable = codegen->variables;
-         variable != outer && !variable->is_global; variable = variable->previous) {
-        if (is_counted(variable->type) && !variable->is_lent) {
-            LLVMValueRef object = LLVMBuildLoad2(codegen->builder, codegen->object_type,
-                                                 variable->storage, "object");
-            release(codegen, object);
+         variable != outer && is_in_function(codegen, variable);
+         variable = variable->previous) {
+        if (owns_object(variable)) {
+            release(codegen, load_owned_object(codegen, variable));
         }
     }
 }
@@ -489,12 +507,11 @@ static void return_after_failure(Codegen *codegen) {
 
 // The most recent variable that owns an object, starting from variable. NULL if there
 // is none left in the function.
-static Variable *last_owner(Variable *variable) {
-    while (variable != NULL && !variable->is_global &&
-           (!is_counted(variable->type) || variable->is_lent)) {
+static Variable *last_owner(const Codegen *codegen, Variable *variable) {
+    while (is_in_function(codegen, variable) && !owns_object(variable)) {
         variable = variable->previous;
     }
-    return variable == NULL || variable->is_global ? NULL : variable;
+    return is_in_function(codegen, variable) ? variable : NULL;
 }
 
 // Block to go to when an error happens while the function owns the objects of held
@@ -502,7 +519,7 @@ static Variable *last_owner(Variable *variable) {
 // releases the next ones: so one block serves all the errors that go through it. Without
 // pcall, nothing needs to be released.
 static LLVMBasicBlockRef failure_block_of(Codegen *codegen, Held *held, Variable *variables) {
-    Variable *variable = held == NULL ? last_owner(variables) : NULL;
+    Variable *variable = held == NULL ? last_owner(codegen, variables) : NULL;
     if (!codegen->has_pcall) {
         held = NULL;
         variable = NULL;
@@ -523,8 +540,7 @@ static LLVMBasicBlockRef failure_block_of(Codegen *codegen, Held *held, Variable
         LLVMBuildBr(codegen->builder, failure_block_of(codegen, held->previous, variables));
     } else if (variable != NULL) {
         variable->failure = block;
-        LLVMValueRef object = LLVMBuildLoad2(codegen->builder, codegen->object_type,
-                                             variable->storage, "object");
+        LLVMValueRef object = load_owned_object(codegen, variable);
         call_function(codegen, codegen->cold_release, &object, 1);
         LLVMBuildBr(codegen->builder, failure_block_of(codegen, NULL, variable->previous));
     } else {
@@ -1524,6 +1540,204 @@ static LLVMValueRef convert_from_c(Codegen *codegen, const Type *type, LLVMValue
     return value;
 }
 
+// --- Functions as values ---
+// The value is an object (a closure) that holds the address of the code, then the captured
+// variables. The code receives this object as its first argument, before those of the author.
+
+#define CLOSURE_CODE HEADER_FIELDS
+#define FIRST_CAPTURE (HEADER_FIELDS + 1)
+
+// Object that holds a shared variable: the function that declares it and those that capture
+// it each own the box.
+#define BOX_VALUE HEADER_FIELDS
+
+static LLVMTypeRef box_layout(const Codegen *codegen, const Type *type) {
+    LLVMTypeRef fields[] = {codegen->int_type, codegen->object_type, llvm_type(codegen, type)};
+    return LLVMStructTypeInContext(codegen->context, fields, 3, false);
+}
+
+static LLVMValueRef box_address(const Codegen *codegen, const Variable *variable) {
+    return LLVMBuildStructGEP2(codegen->builder, box_layout(codegen, variable->type),
+                               variable->box, BOX_VALUE, "boxed");
+}
+
+// Function of the Destroy type of runtime.c, for all the boxes that hold an object.
+static void generate_box_destroy(Codegen *codegen) {
+    LLVMTypeRef parameters[] = {codegen->object_type, codegen->object_type};
+    LLVMTypeRef type = LLVMFunctionType(codegen->nothing_type, parameters, 2, false);
+    codegen->destroy_box = LLVMAddFunction(codegen->module, ".destroy_box", type);
+    LLVMSetLinkage(codegen->destroy_box, LLVMInternalLinkage);
+    codegen->function = codegen->destroy_box;
+    continue_in(codegen, new_block(codegen, "entry"));
+    Variable box = {.type = &type_string, .box = LLVMGetParam(codegen->function, 0)};
+    LLVMValueRef object = LLVMBuildLoad2(codegen->builder, codegen->object_type,
+                                         box_address(codegen, &box), "object");
+    LLVMValueRef arguments[] = {object, LLVMGetParam(codegen->function, 1)};
+    call_function(codegen, codegen->drop, arguments, 2);
+    LLVMBuildRetVoid(codegen->builder);
+}
+
+// Puts value, which we own, in a new box.
+static void create_box(Codegen *codegen, Variable *variable, LLVMValueRef value) {
+    LLVMValueRef arguments[] = {LLVMSizeOf(box_layout(codegen, variable->type)),
+                                is_counted(variable->type)
+                                    ? codegen->destroy_box
+                                    : LLVMConstNull(codegen->object_type)};
+    variable->box = call_function(codegen, codegen->new_object, arguments, 2);
+    variable->storage = box_address(codegen, variable);
+    LLVMBuildStore(codegen->builder, value, variable->storage);
+}
+
+// What the closure holds for a captured variable: its box, or its value.
+static bool capture_is_counted(const Capture *capture) {
+    return capture->inner.is_shared || is_counted(capture->inner.type);
+}
+
+static LLVMTypeRef closure_layout(const Codegen *codegen, const Function *lambda) {
+    unsigned count = FIRST_CAPTURE;
+    for (const Capture *capture = lambda->captures; capture != NULL; capture = capture->next) {
+        count++;
+    }
+    LLVMTypeRef *types = allocate(count * sizeof(LLVMTypeRef));
+    types[0] = codegen->int_type;
+    types[1] = codegen->object_type;
+    types[CLOSURE_CODE] = codegen->object_type;
+    unsigned index = FIRST_CAPTURE;
+    for (const Capture *capture = lambda->captures; capture != NULL; capture = capture->next) {
+        types[index] = capture->inner.is_shared ? codegen->object_type
+                                                : llvm_type(codegen, capture->inner.type);
+        index++;
+    }
+    LLVMTypeRef layout = LLVMStructTypeInContext(codegen->context, types, count, false);
+    free(types);
+    return layout;
+}
+
+// Type of the code of a function used as a value.
+static LLVMTypeRef closure_code_type(const Codegen *codegen, const Type *type) {
+    unsigned count = (unsigned)type->parameter_count + 1;
+    LLVMTypeRef *types = allocate(count * sizeof(LLVMTypeRef));
+    types[0] = codegen->object_type;
+    for (unsigned i = 1; i < count; i++) {
+        types[i] = llvm_type(codegen, type->parameters[i - 1]);
+    }
+    LLVMTypeRef result =
+        type->element != NULL ? llvm_type(codegen, type->element) : codegen->nothing_type;
+    LLVMTypeRef code = LLVMFunctionType(result, types, count, false);
+    free(types);
+    return code;
+}
+
+// A function that captures nothing: a single object is enough, never counted, like the
+// strings written in the code.
+static LLVMValueRef closure_constant(Codegen *codegen, LLVMValueRef code) {
+    LLVMValueRef fields[] = {int_constant(codegen, -1), LLVMConstNull(codegen->object_type),
+                             code};
+    LLVMValueRef object = LLVMConstStructInContext(codegen->context, fields, 3, false);
+    LLVMValueRef global = LLVMAddGlobal(codegen->module, LLVMTypeOf(object), ".closure");
+    LLVMSetInitializer(global, object);
+    LLVMSetGlobalConstant(global, true);
+    LLVMSetLinkage(global, LLVMPrivateLinkage);
+    return global;
+}
+
+static LLVMValueRef add_internal_function(Codegen *codegen, const char *name,
+                                          LLVMTypeRef type);
+
+// Value of a function designated by its name. Its code does not expect a closure: a small
+// function drops it.
+static LLVMValueRef generate_named_value(Codegen *codegen, Function *function) {
+    if (function->value != NULL) {
+        return function->value;
+    }
+    LLVMTypeRef type = closure_code_type(codegen, function->type);
+    LLVMValueRef code = add_internal_function(codegen, FUNCTION_PREFIX ".value", type);
+    LLVMBasicBlockRef current = current_block(codegen);
+    continue_in(codegen, LLVMAppendBasicBlockInContext(codegen->context, code, "entry"));
+    unsigned count = LLVMCountParams(code) - 1;
+    LLVMValueRef *arguments = allocate(count * sizeof(LLVMValueRef));
+    for (unsigned i = 0; i < count; i++) {
+        arguments[i] = LLVMGetParam(code, i + 1);
+    }
+    LLVMValueRef result = call_function(codegen, function->code, arguments, count);
+    free(arguments);
+    if (function->type->element != NULL) {
+        LLVMBuildRet(codegen->builder, result);
+    } else {
+        LLVMBuildRetVoid(codegen->builder);
+    }
+    continue_in(codegen, current);
+    function->value = closure_constant(codegen, code);
+    return function->value;
+}
+
+// Creates the function that releases what the closure holds, or returns null if it holds
+// nothing to release. Like create_destroy for structs.
+static LLVMValueRef create_closure_destroy(Codegen *codegen, const Function *lambda,
+                                           LLVMTypeRef layout) {
+    bool is_needed = false;
+    for (const Capture *capture = lambda->captures; capture != NULL; capture = capture->next) {
+        is_needed = is_needed || capture_is_counted(capture);
+    }
+    if (!is_needed) {
+        return LLVMConstNull(codegen->object_type);
+    }
+    LLVMTypeRef parameters[] = {codegen->object_type, codegen->object_type};
+    LLVMTypeRef type = LLVMFunctionType(codegen->nothing_type, parameters, 2, false);
+    LLVMValueRef function = LLVMAddFunction(codegen->module, ".destroy", type);
+    LLVMSetLinkage(function, LLVMInternalLinkage);
+
+    LLVMBasicBlockRef current = current_block(codegen);
+    continue_in(codegen, LLVMAppendBasicBlockInContext(codegen->context, function, "entry"));
+    unsigned index = FIRST_CAPTURE;
+    for (const Capture *capture = lambda->captures; capture != NULL; capture = capture->next) {
+        if (capture_is_counted(capture)) {
+            LLVMValueRef address = LLVMBuildStructGEP2(
+                codegen->builder, layout, LLVMGetParam(function, 0), index, "captured");
+            LLVMValueRef object = LLVMBuildLoad2(codegen->builder, codegen->object_type,
+                                                 address, "object");
+            LLVMValueRef arguments[] = {object, LLVMGetParam(function, 1)};
+            call_function(codegen, codegen->drop, arguments, 2);
+        }
+        index++;
+    }
+    LLVMBuildRetVoid(codegen->builder);
+    continue_in(codegen, current);
+    return function;
+}
+
+static void generate_lambda_code(Codegen *codegen, Function *lambda);
+
+// function(...) ... end: the result is owned.
+static LLVMValueRef generate_closure(Codegen *codegen, Function *lambda) {
+    generate_lambda_code(codegen, lambda);
+    if (lambda->captures == NULL) {
+        return closure_constant(codegen, lambda->code);
+    }
+    LLVMBuilderRef builder = codegen->builder;
+    LLVMTypeRef layout = closure_layout(codegen, lambda);
+    LLVMValueRef arguments[] = {LLVMSizeOf(layout),
+                                create_closure_destroy(codegen, lambda, layout)};
+    LLVMValueRef closure = call_function(codegen, codegen->new_object, arguments, 2);
+    LLVMBuildStore(builder, lambda->code,
+                   LLVMBuildStructGEP2(builder, layout, closure, CLOSURE_CODE, "code"));
+    unsigned index = FIRST_CAPTURE;
+    for (const Capture *capture = lambda->captures; capture != NULL; capture = capture->next) {
+        const Variable *outer = capture->outer;
+        LLVMValueRef value = outer->is_shared
+                                 ? outer->box
+                                 : LLVMBuildLoad2(builder, llvm_type(codegen, outer->type),
+                                                  outer->storage, "captured");
+        if (capture_is_counted(capture)) {
+            retain(codegen, value);
+        }
+        LLVMBuildStore(builder, value,
+                       LLVMBuildStructGEP2(builder, layout, closure, index, "captured"));
+        index++;
+    }
+    return closure;
+}
+
 // --- Calls ---
 
 // values holds the arguments, in order.
@@ -1547,11 +1761,16 @@ typedef struct {
     unsigned count;
 } Arguments;
 
+// If the function is a value, it comes first: this is what its code expects.
 static Arguments generate_arguments(Codegen *codegen, const Expression *call) {
-    unsigned count = count_expressions(call->arguments);
+    unsigned index = call->left != NULL ? 1 : 0;
+    unsigned count = index + count_expressions(call->arguments);
     Arguments arguments = {allocate(count * sizeof(Operand)),
                            allocate(count * sizeof(LLVMValueRef)), count};
-    unsigned index = 0;
+    if (call->left != NULL) {
+        arguments.operands[0] = generate_operand(codegen, call->left, false);
+        arguments.values[0] = arguments.operands[0].value;
+    }
     for (const Expression *argument = call->arguments; argument != NULL;
          argument = argument->next) {
         // The called function can change a field: so we do not borrow it.
@@ -1570,17 +1789,32 @@ static void release_arguments(Codegen *codegen, Arguments arguments) {
     free(arguments.operands);
 }
 
+// Calls a function written in Azur, designated by its name or held by a value.
+static LLVMValueRef call_azur(Codegen *codegen, const Expression *call, Arguments arguments) {
+    if (call->left == NULL) {
+        return call_function(codegen, call->function->code, arguments.values,
+                             arguments.count);
+    }
+    LLVMTypeRef fields[] = {codegen->int_type, codegen->object_type, codegen->object_type};
+    LLVMTypeRef layout = LLVMStructTypeInContext(codegen->context, fields, 3, false);
+    LLVMValueRef address = LLVMBuildStructGEP2(codegen->builder, layout, arguments.values[0],
+                                               CLOSURE_CODE, "code");
+    LLVMValueRef code =
+        LLVMBuildLoad2(codegen->builder, codegen->object_type, address, "code");
+    LLVMTypeRef type = closure_code_type(codegen, ast_value_type(call->left));
+    return LLVMBuildCall2(codegen->builder, type, code, arguments.values, arguments.count, "");
+}
+
 static LLVMValueRef generate_call(Codegen *codegen, const Expression *call) {
     if (call->builtin != BUILTIN_NONE) {
         return generate_builtin_call(codegen, call);
     }
     Arguments arguments = generate_arguments(codegen, call);
     LLVMValueRef result;
-    if (ast_is_extern(call->function)) {
+    if (call->left == NULL && ast_is_extern(call->function)) {
         result = call_extern(codegen, call, arguments.values, arguments.count);
     } else {
-        result = call_function(codegen, call->function->code, arguments.values,
-                               arguments.count);
+        result = call_azur(codegen, call, arguments);
         leave_if_failed(codegen);
     }
     release_arguments(codegen, arguments);
@@ -1815,6 +2049,10 @@ static LLVMValueRef generate_unconverted(Codegen *codegen, const Expression *exp
         return generate_string(codegen, expression->token);
     case EXPRESSION_TEXT:
         return generate_concatenation(codegen, expression);
+    case EXPRESSION_FUNCTION:
+        return expression->lambda != NULL
+                   ? generate_closure(codegen, expression->lambda)
+                   : generate_named_value(codegen, expression->function);
     case EXPRESSION_OLD_VALUE:
         return codegen->old_value;
     case EXPRESSION_BOOLEAN:
@@ -1865,9 +2103,14 @@ static LLVMValueRef create_slot(Codegen *codegen, LLVMTypeRef type,
 
 // value must be owned, unless variable->is_lent.
 static void create_variable(Codegen *codegen, Variable *variable, LLVMValueRef value) {
-    variable->storage = create_slot(codegen, llvm_type(codegen, variable->type),
-                                    value, "variable");
+    if (variable->is_shared) {
+        create_box(codegen, variable, value);
+    } else {
+        variable->storage = create_slot(codegen, llvm_type(codegen, variable->type),
+                                        value, "variable");
+    }
     LLVMSetValueName2(variable->storage, variable->name.start, variable->name.length);
+    variable->failure = NULL; // The same code can be generated twice: see generate_ensures.
     codegen->variables = variable;
 }
 
@@ -2300,8 +2543,7 @@ static void generate_pcall(Codegen *codegen, Statement *statement) {
     const Expression *call = statement->value;
     Arguments arguments = generate_arguments(codegen, call);
     call_function(codegen, codegen->begin_pcall, NULL, 0);
-    LLVMValueRef result = call_function(codegen, call->function->code, arguments.values,
-                                        arguments.count);
+    LLVMValueRef result = call_azur(codegen, call, arguments);
     LLVMValueRef message = call_function(codegen, codegen->end_pcall, NULL, 0);
     release_arguments(codegen, arguments);
 
@@ -2386,8 +2628,33 @@ static void extend_bools(const Codegen *codegen, LLVMValueRef function,
     }
 }
 
-// Declares an Azur function without its body, so it can be called before its
-// definition.
+// Function of the program, invisible outside it: LLVM can merge it with its calls, or
+// remove it.
+static LLVMValueRef add_internal_function(Codegen *codegen, const char *name,
+                                          LLVMTypeRef type) {
+    LLVMValueRef function = LLVMAddFunction(codegen->module, name, type);
+    LLVMSetLinkage(function, LLVMInternalLinkage);
+    // LLVM would turn "return f(n)" into a loop: an infinite recursion would then run
+    // forever, instead of stopping with the error E0210.
+    const char *attribute = "disable-tail-calls";
+    LLVMAddAttributeAtIndex(function, LLVMAttributeFunctionIndex,
+                            LLVMCreateStringAttribute(codegen->context, attribute,
+                                                      strlen(attribute), "true", 4));
+    return function;
+}
+
+static LLVMValueRef add_extern_function(Codegen *codegen, const char *name, LLVMTypeRef type,
+                                        const LLVMTypeRef *parameters, unsigned count) {
+    // A C function can be declared in several files.
+    LLVMValueRef function = LLVMGetNamedFunction(codegen->module, name);
+    if (function == NULL) {
+        function = LLVMAddFunction(codegen->module, name, type);
+    }
+    extend_bools(codegen, function, parameters, count);
+    return function;
+}
+
+// Declares a function without its body, so it can be called before its definition.
 static void declare_function(Codegen *codegen, Function *function) {
     unsigned count = 0;
     for (const Parameter *parameter = function->parameters; parameter != NULL;
@@ -2408,24 +2675,9 @@ static void declare_function(Codegen *codegen, Function *function) {
                                   : codegen->nothing_type;
     LLVMTypeRef type = LLVMFunctionType(result_type, types, count, false);
     char *name = binary_name(function);
-    // A C function can be declared in several files.
-    LLVMValueRef existing =
-        ast_is_extern(function) ? LLVMGetNamedFunction(codegen->module, name) : NULL;
-    function->code =
-        existing != NULL ? existing : LLVMAddFunction(codegen->module, name, type);
-    // An internal function is not visible outside the program: LLVM can merge it
-    // with its calls, or remove it.
-    if (ast_is_extern(function)) {
-        extend_bools(codegen, function->code, types, count);
-    } else {
-        // LLVM would turn "return f(n)" into a loop: an infinite recursion would then run
-        // forever, instead of stopping with the error E0210.
-        const char *attribute = "disable-tail-calls";
-        LLVMAddAttributeAtIndex(function->code, LLVMAttributeFunctionIndex,
-                                LLVMCreateStringAttribute(codegen->context, attribute,
-                                                          strlen(attribute), "true", 4));
-        LLVMSetLinkage(function->code, LLVMInternalLinkage);
-    }
+    function->code = ast_is_extern(function)
+                         ? add_extern_function(codegen, name, type, types, count)
+                         : add_internal_function(codegen, name, type);
     free(name);
     free(types);
 }
@@ -2433,23 +2685,54 @@ static void declare_function(Codegen *codegen, Function *function) {
 // An object received as an argument is borrowed. If it is replaced in the function, the
 // variable must own what it contains, like a local.
 static void create_parameter(Codegen *codegen, Variable *variable, LLVMValueRef value) {
-    variable->is_lent = !variable->is_assigned;
+    variable->is_lent = !variable->is_assigned && !variable->is_shared;
     if (is_counted(variable->type) && !variable->is_lent) {
         retain(codegen, value);
     }
     create_variable(codegen, variable, value);
 }
 
-static void generate_function(Codegen *codegen, Function *function) {
+// Gives its place to each captured variable, from the closure received as an argument.
+// The closure owns them, and the caller keeps it alive.
+static void create_captures(Codegen *codegen, Function *lambda, LLVMValueRef closure) {
+    LLVMTypeRef layout = closure_layout(codegen, lambda);
+    unsigned index = FIRST_CAPTURE;
+    for (Capture *capture = lambda->captures; capture != NULL; capture = capture->next) {
+        Variable *variable = &capture->inner;
+        LLVMTypeRef type = LLVMStructGetTypeAtIndex(layout, index);
+        LLVMValueRef value = LLVMBuildLoad2(
+            codegen->builder, type,
+            LLVMBuildStructGEP2(codegen->builder, layout, closure, index, "captured"),
+            "captured");
+        if (variable->is_shared) {
+            variable->box = value;
+            variable->storage = box_address(codegen, variable);
+        } else {
+            variable->storage = create_slot(codegen, type, value, "captured");
+        }
+        index++;
+    }
+    if (ast_has_local_name(lambda)) { // The function itself is this closure.
+        lambda->self.is_lent = true;
+        lambda->self.storage = create_slot(codegen, codegen->object_type, closure, "self");
+    }
+}
+
+static void generate_function(Codegen *codegen, Function *function, bool is_lambda) {
     codegen->file_name = function->module->file_name;
     codegen->function = function->code;
     codegen->source = function;
     codegen->failure = NULL; // It belongs to the previous function.
+    codegen->held = NULL;
+    codegen->variables = NULL;
     continue_in(codegen, new_block(codegen, "entry"));
 
-    // A parameter can be modified like a local: so it also has its slot.
-    codegen->variables = NULL;
     unsigned index = 0;
+    if (is_lambda) {
+        create_captures(codegen, function, LLVMGetParam(codegen->function, 0));
+        index = 1;
+    }
+    // A parameter can be modified like a local: so it also has its slot.
     for (Parameter *parameter = function->parameters; parameter != NULL;
          parameter = parameter->next) {
         create_parameter(codegen, &parameter->variable,
@@ -2471,6 +2754,18 @@ static void generate_function(Codegen *codegen, Function *function) {
         release_variables(codegen, NULL); // Only the parameters are left.
         LLVMBuildRetVoid(codegen->builder);
     }
+}
+
+// Translates an anonymous function in the middle of the one that contains it, then resumes
+// that one where it was.
+static void generate_lambda_code(Codegen *codegen, Function *lambda) {
+    Codegen outer = *codegen;
+    LLVMBasicBlockRef current = current_block(codegen);
+    lambda->code = add_internal_function(codegen, FUNCTION_PREFIX ".anonymous",
+                                         closure_code_type(codegen, lambda->type));
+    generate_function(codegen, lambda, true);
+    *codegen = outer;
+    continue_in(codegen, current);
 }
 
 // --- File locals ---
@@ -2506,6 +2801,7 @@ static LLVMValueRef main_function(const Program *program) {
 static void generate_start(Codegen *codegen, const Program *program) {
     LLVMTypeRef type = LLVMFunctionType(codegen->nothing_type, NULL, 0, false);
     codegen->function = LLVMAddFunction(codegen->module, "azur_start", type);
+    codegen->source = NULL;
     codegen->variables = NULL;
     codegen->failure = NULL;
     continue_in(codegen, new_block(codegen, "entry"));
@@ -2778,7 +3074,7 @@ static void generate_functions(Codegen *codegen, const Module *module) {
     for (Function *function = module->functions; function != NULL;
          function = function->next) {
         if (is_needed(function) && !ast_is_extern(function)) {
-            generate_function(codegen, function);
+            generate_function(codegen, function, false);
         }
     }
 }
@@ -2798,6 +3094,7 @@ static bool generate_module(Codegen *codegen, Program *program) {
     codegen->nothing_type = LLVMVoidTypeInContext(codegen->context);
     declare_runtime(codegen);
     generate_counting(codegen);
+    generate_box_destroy(codegen);
 
     for (Module *module = program->modules; module != NULL; module = module->next) {
         declare_module(codegen, module);

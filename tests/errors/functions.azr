@@ -1,0 +1,42 @@
+type P = { hp: int, act: (int) -> int }
+extern "m" function sqrt(x: float): float
+local early = apply(function(n) return n end)
+local fine = function() return apply(id) end
+function id(n: int): int return n end
+function apply(f: (int) -> int): int return f(1) end
+function P.heal(self: P) self.hp += 1 end
+function main()
+  local f = sqrt
+  local g = print
+  local h: (int) -> int = function(a: string) return 1 end
+  local i: (int) -> int = id
+  i(1, 2)
+  i("a")
+  local p: P = { hp = 1, act = id }
+  p.act("x")
+  p.heal()
+  p.hp(3)
+  p.none(3)
+  io.write("a")
+  local o: ((int) -> int)? = nil
+  o(1)
+  local n = 1
+  n(2)
+  local function r(a: int): int
+    r = id
+    return missing(a)
+  end
+  r = id
+  print(i)
+  local q: any = id
+  while true do
+    local z = function() break end
+  end
+  local w = function(): int print("a") end
+  local c: string? = "a"
+  local set = function() c = nil end
+  if c ~= nil then
+    set()
+    print(c)
+  end
+end

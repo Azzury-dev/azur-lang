@@ -1,4 +1,4 @@
-tests/errors/global_types.azr:1:11: error E0150: a local at the top of a file cannot call a function of this file: 'f'
+tests/errors/global_types.azr:1:11: error E0150: a local at the top of a file can neither call a function of this file nor give one to a call: 'f'
 tests/errors/global_types.azr:2:11: error E0152: this file local has no value yet here, declare it higher up: 'c'
 tests/errors/global_types.azr:4:7: error E0104: variable already declared in this block: 'c' (line 3)
 tests/errors/global_types.azr:5:7: error E0120: this name is already a function: 'f'
