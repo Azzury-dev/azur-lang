@@ -1,0 +1,78 @@
+type Joueur = { nom: string, pv: int }
+
+function retirer(solde: int, montant: int): int
+  requires montant > 0 and montant <= solde
+  ensures result >= 0
+  return solde - montant
+end
+
+function Joueur.soigner(self: Joueur, soin: int)
+  requires soin > 0
+  requires #self.nom > 0
+  ensures self.pv <= 100
+  if soin == 1 then
+    return
+  end
+  self.pv = self.pv + soin
+end
+
+-- Le résultat et un local sont possédés pendant la vérification.
+function surnom(joueur: Joueur, n: int): string?
+  ensures result == nil or n > 0
+  ensures result ~= nil and #result > 3
+  local base = joueur.nom .. "-"
+  if n == 3 then
+    return nil
+  end
+  return base .. string(n)
+end
+
+function nouveau(nom: string): Joueur
+  ensures result.nom == nom and longueur(result.nom) < 6
+  return { nom = nom .. "", pv = 100 }
+end
+
+function longueur(texte: string): int
+  requires texte ~= "zéro"
+  return #texte
+end
+
+function remplace(texte: string): string
+  ensures texte == result
+  texte = texte .. "!"
+  return texte
+end
+
+function main()
+  local ok, reste, message = pcall(retirer, 50, 100)
+  if not ok then
+    print(message)
+  end
+  print(retirer(50, 50))
+
+  local bob: Joueur = { nom = "B" .. string(0), pv = 95 }
+  bob:soigner(1)
+  bob:soigner(5)
+  print(bob.pv)
+
+  for n = 0, 3 do
+    local ok2, s, m = pcall(surnom, bob, n)
+    if ok2 and s ~= nil then
+      print(s)
+    elseif not ok2 then
+      print(m)
+    end
+  end
+
+  local ok3, trop_long, m3 = pcall(nouveau, "Barnabé")
+  if not ok3 then
+    print(m3)
+  end
+  local ok4, zero, m4 = pcall(nouveau, "zéro")
+  if not ok4 then
+    print(m4)
+  end
+  print(nouveau("Léa").nom .. remplace("a"))
+  bob:soigner(10)
+  print("jamais affiché")
+end

@@ -56,6 +56,7 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_PCALL_IN_EXPRESSION] = {"E0028", "pcall s'écrit seulement local ok, résultat, message = pcall(f, x) : expression attendue"},
     [DIAG_SEVERAL_VARIABLES] = {"E0029", "un local déclare une seule variable, sauf avec pcall (3 au plus) : 'pcall' attendu"},
     [DIAG_PCALL_ARGUMENTS] = {"E0030", "pcall reçoit le nom d'une fonction puis ses arguments, pcall(f, x) et non pcall(f(x)) : ',' ou ')' attendu"},
+    [DIAG_MISPLACED_CONTRACT] = {"E0031", "requires et ensures se placent juste après la signature : instruction attendue"},
     [DIAG_UNKNOWN_VARIABLE] = {"E0101", "variable inconnue"},
     [DIAG_UNKNOWN_FUNCTION] = {"E0102", "fonction inconnue"},
     [DIAG_UNKNOWN_TYPE] = {"E0103", "type inconnu"},
@@ -113,7 +114,7 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_PCALL_NO_RESULT] = {"E0154", "cette fonction ne renvoie rien, écris local ok, message = pcall(...)"},
     [DIAG_PCALL_OUTSIDE] = {"E0155", "pcall est possible seulement dans une fonction"},
     [DIAG_USAGE] = {"E0901", "utilisation : azur COMMANDE fichier.azr\n"
-                   "  build   crée l'exécutable\n"
+                   "  build   crée l'exécutable (--release à la fin : optimise, sans les contrats)\n"
                    "  run     compile puis lance (la suite est donnée au programme)\n"
                    "  check   vérifie sans compiler (--json à la fin : erreurs en JSON)\n"
                    "  --tree  affiche l'arbre\n"
@@ -163,6 +164,7 @@ static const LuaHint lua_hints[] = {
     {"split", "s:split(séparateur)"},
     {"math.floor", "int(x), qui coupe vers zéro, ou a // b"},
     {"math.sqrt", "extern \"m\" function sqrt(x: float): float"},
+    {"assert", "requires après la signature, ou if et error(message)"},
     {"os.exit", "return dans main, ou error(message)"},
 };
 

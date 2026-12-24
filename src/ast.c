@@ -32,6 +32,12 @@ Parameter *ast_new_parameter(Token name, Type *type) {
     return parameter;
 }
 
+Contract *ast_new_contract(Token keyword) {
+    Contract *contract = allocate(sizeof(Contract));
+    contract->keyword = keyword;
+    return contract;
+}
+
 Function *ast_new_function(Token name) {
     Function *function = allocate(sizeof(Function));
     function->name = name;
@@ -103,6 +109,15 @@ static void free_parameters(Parameter *parameter) {
     }
 }
 
+static void free_contracts(Contract *contract) {
+    while (contract != NULL) {
+        Contract *next = contract->next;
+        free_expressions(contract->condition);
+        free(contract);
+        contract = next;
+    }
+}
+
 static void free_structures(Structure *structure) {
     while (structure != NULL) {
         Structure *next = structure->next;
@@ -121,6 +136,7 @@ static void free_functions(Function *function) {
     while (function != NULL) {
         Function *next = function->next;
         free_parameters(function->parameters);
+        free_contracts(function->contracts);
         free_statements(function->body);
         free(function);
         function = next;
@@ -361,6 +377,12 @@ void ast_print_module(const Module *module, FILE *output) {
     for (const Function *function = module->functions; function != NULL;
          function = function->next) {
         print_function_line(function, output);
+        for (const Contract *contract = function->contracts; contract != NULL;
+             contract = contract->next) {
+            fprintf(output, "  %s ", token_kind_name(contract->keyword.kind));
+            ast_print_expression(contract->condition, output);
+            fputc('\n', output);
+        }
         print_statements(function->body, 1, output);
     }
 }

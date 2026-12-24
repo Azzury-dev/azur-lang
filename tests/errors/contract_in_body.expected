@@ -1,0 +1,1 @@
+tests/errors/contract_in_body.azr:2:14: erreur E0031 : requires et ensures se placent juste après la signature : instruction attendue avant 'requires'

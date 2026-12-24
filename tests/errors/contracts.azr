@@ -1,0 +1,24 @@
+function a(n: int): int
+  requires n
+  requires result > 0
+  ensures result == "a"
+  ensures m > 0
+  local m = 1
+  return m
+end
+
+function b(x: int?)
+  requires x ~= nil
+  ensures result > 0
+  print(x + 1)
+end
+
+function c(result: int): int
+  ensures result > 0
+  return result
+end
+
+function main()
+  local result = 1
+  print(result)
+end

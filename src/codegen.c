@@ -55,6 +55,8 @@ typedef struct {
     LLVMTypeRef object_type; // Adresse d'un objet compté.
     LLVMTypeRef array_layout; // Array dans runtime.c.
     LLVMValueRef function;  // Fonction en cours de traduction.
+    Function *source;       // La même dans l'arbre.
+    bool checks_contracts;  // Faux avec --release.
     LLVMBasicBlockRef loop_end; // Où va un break. NULL hors d'une boucle.
     Variable *variables;        // Variables visibles, la plus récente en premier.
     Variable *loop_variables;   // Celles qui restent visibles après un break.
@@ -92,6 +94,7 @@ typedef struct {
     LLVMValueRef outside_error;
     LLVMValueRef c_int_error;
     LLVMValueRef user_error;
+    LLVMValueRef contract_error;
     LLVMValueRef has_failed; // Variable de runtime.c, vraie pendant une erreur.
     LLVMValueRef begin_pcall;
     LLVMValueRef end_pcall;
@@ -285,6 +288,17 @@ static void let_go(Codegen *codegen) {
     free(held);
 }
 
+// Texte du C, terminé par un '\0', pour les fonctions de runtime.c.
+static LLVMValueRef c_text_constant(Codegen *codegen, const char *text) {
+    LLVMValueRef bytes =
+        LLVMConstStringInContext2(codegen->context, text, strlen(text), false);
+    LLVMValueRef global = LLVMAddGlobal(codegen->module, LLVMTypeOf(bytes), ".c_text");
+    LLVMSetInitializer(global, bytes);
+    LLVMSetGlobalConstant(global, true);
+    LLVMSetLinkage(global, LLVMPrivateLinkage);
+    return global;
+}
+
 // --- Structs ---
 
 // En mémoire, une struct commence comme Object dans runtime.c : le compteur et la
@@ -443,19 +457,26 @@ static void leave_if_failed(Codegen *codegen) {
 }
 
 // Si condition est vraie, signale une erreur avec error_function puis quitte la fonction.
-// Sinon, la suite du code va dans un nouveau bloc.
-static void fail_if(Codegen *codegen, LLVMValueRef condition,
-                    LLVMValueRef error_function, Token token) {
+// Sinon, la suite du code va dans un nouveau bloc. details contient les arguments
+// d'error_function après la position.
+static void fail_with_details_if(Codegen *codegen, LLVMValueRef condition,
+                                 LLVMValueRef error_function, Token token,
+                                 LLVMValueRef *details, unsigned count) {
     LLVMBasicBlockRef failure = failure_block(codegen);
     LLVMBasicBlockRef error = new_block(codegen, "error");
     LLVMBasicBlockRef valid = new_block(codegen, "valid");
     LLVMBuildCondBr(codegen->builder, condition, error, valid);
 
     continue_in(codegen, error);
-    call_with_position(codegen, error_function, token, NULL, 0);
+    call_with_position(codegen, error_function, token, details, count);
     LLVMBuildBr(codegen->builder, failure);
 
     continue_in(codegen, valid);
+}
+
+static void fail_if(Codegen *codegen, LLVMValueRef condition, LLVMValueRef error_function,
+                    Token token) {
+    fail_with_details_if(codegen, condition, error_function, token, NULL, 0);
 }
 
 // --- Opérations ---
@@ -923,16 +944,10 @@ static LLVMValueRef generate_index(Codegen *codegen, const Expression *access, b
         generate_operand(codegen, access->left, !contains_call(access->right));
     LLVMValueRef index = generate_expression(codegen, access->right);
 
-    LLVMBasicBlockRef failure = failure_block(codegen);
-    LLVMBasicBlockRef error = new_block(codegen, "outside");
-    LLVMBasicBlockRef valid = new_block(codegen, "inside");
-    LLVMBuildCondBr(codegen->builder, is_outside(codegen, array.value, index), error, valid);
-    continue_in(codegen, error);
+    LLVMValueRef outside = is_outside(codegen, array.value, index);
     LLVMValueRef details[] = {index, load_array_field(codegen, array.value, ARRAY_LENGTH)};
-    call_with_position(codegen, codegen->outside_error, access->token, details, 2);
-    LLVMBuildBr(codegen->builder, failure);
+    fail_with_details_if(codegen, outside, codegen->outside_error, access->token, details, 2);
 
-    continue_in(codegen, valid);
     LLVMValueRef value = LLVMBuildLoad2(
         codegen->builder, llvm_type(codegen, access->type),
         element_address(codegen, array_type, array.value, index), "value");
@@ -1470,14 +1485,59 @@ static void generate_for(Codegen *codegen, Statement *statement) {
     codegen->variables = outer; // Le compteur n'existe plus.
 }
 
+// Le texte est par exemple « requires n > 0 ».
+static LLVMValueRef contract_text(Codegen *codegen, const Contract *contract) {
+    const char *keyword = token_kind_name(contract->keyword.kind);
+    size_t size = strlen(keyword) + 1 + contract->text.length + 1;
+    char *text = allocate(size);
+    snprintf(text, size, "%s %.*s", keyword, (int)contract->text.length,
+             contract->text.start);
+    LLVMValueRef constant = c_text_constant(codegen, text);
+    free(text);
+    return constant;
+}
+
+// Vérifie tous les contrats de la fonction qui commencent par keyword.
+static void generate_contracts(Codegen *codegen, TokenKind keyword) {
+    for (const Contract *contract = codegen->source->contracts; contract != NULL;
+         contract = contract->next) {
+        if (codegen->checks_contracts && contract->keyword.kind == keyword) {
+            LLVMValueRef condition = generate_expression(codegen, contract->condition);
+            LLVMValueRef broken = LLVMBuildNot(codegen->builder, condition, "broken");
+            LLVMValueRef text = contract_text(codegen, contract);
+            fail_with_details_if(codegen, broken, codegen->contract_error, contract->start,
+                                 &text, 1);
+        }
+    }
+}
+
+// Vérifie les ensures juste avant de renvoyer value, que l'on possède.
+static void generate_ensures(Codegen *codegen, LLVMValueRef value) {
+    Variable *result = &codegen->source->result;
+    if (!codegen->checks_contracts || result->type == NULL) {
+        return; // Aucun ensures.
+    }
+    result->storage = create_slot(codegen, llvm_type(codegen, result->type), value, "result");
+    bool must_hold = is_counted(result->type);
+    if (must_hold) {
+        hold(codegen, value);
+    }
+    generate_contracts(codegen, TOKEN_ENSURES);
+    if (must_hold) {
+        let_go(codegen);
+    }
+}
+
 static void generate_return(Codegen *codegen, const Statement *statement) {
     if (statement->value == NULL) {
+        generate_contracts(codegen, TOKEN_ENSURES);
         release_variables(codegen, NULL);
         LLVMBuildRetVoid(codegen->builder);
         return;
     }
     // D'abord le résultat : il peut venir d'une variable libérée juste après.
     LLVMValueRef value = generate_owned(codegen, statement->value);
+    generate_ensures(codegen, value);
     release_variables(codegen, NULL);
     LLVMBuildRet(codegen->builder, value);
 }
@@ -1722,6 +1782,7 @@ static void create_parameter(Codegen *codegen, Variable *variable, LLVMValueRef 
 static void generate_function(Codegen *codegen, Function *function) {
     codegen->file_name = function->module->file_name;
     codegen->function = function->code;
+    codegen->source = function;
     codegen->failure = NULL; // Il appartient à la fonction précédente.
     continue_in(codegen, new_block(codegen, "entry"));
 
@@ -1735,6 +1796,7 @@ static void generate_function(Codegen *codegen, Function *function) {
         index++;
     }
 
+    generate_contracts(codegen, TOKEN_REQUIRES);
     generate_block(codegen, function->body);
     if (block_is_finished(codegen)) {
         return;
@@ -1744,6 +1806,7 @@ static void generate_function(Codegen *codegen, Function *function) {
         // garantit que l'exécution n'arrive jamais ici.
         LLVMBuildUnreachable(codegen->builder);
     } else {
+        generate_contracts(codegen, TOKEN_ENSURES);
         release_variables(codegen, NULL); // Il ne reste que les paramètres.
         LLVMBuildRetVoid(codegen->builder);
     }
@@ -1893,6 +1956,8 @@ static void declare_pcall_functions(Codegen *codegen) {
     codegen->has_failed = LLVMAddGlobal(codegen->module, byte, "azur_rt_has_failed");
     codegen->user_error =
         declare_with_position(codegen, "azur_rt_error", &codegen->object_type, 1);
+    codegen->contract_error =
+        declare_with_position(codegen, "azur_rt_contract", &codegen->object_type, 1);
     codegen->begin_pcall = declare_runtime_function(codegen, "azur_rt_begin_pcall",
                                                     codegen->nothing_type, NULL, 0);
     codegen->end_pcall = declare_runtime_function(codegen, "azur_rt_end_pcall",
@@ -1916,16 +1981,6 @@ static void declare_runtime(Codegen *codegen) {
     codegen->conversion_error = declare_error(codegen, "azur_rt_conversion");
     codegen->c_int_error = declare_error(codegen, "azur_rt_c_int");
     declare_pcall_functions(codegen);
-}
-
-static LLVMValueRef file_name_constant(Codegen *codegen, const char *file) {
-    LLVMValueRef text =
-        LLVMConstStringInContext2(codegen->context, file, strlen(file), false);
-    LLVMValueRef name = LLVMAddGlobal(codegen->module, LLVMTypeOf(text), ".file_name");
-    LLVMSetInitializer(name, text);
-    LLVMSetGlobalConstant(name, true);
-    LLVMSetLinkage(name, LLVMPrivateLinkage);
-    return name;
 }
 
 // Un module invalide vient toujours d'une faute dans ce fichier, pas du
@@ -1956,7 +2011,7 @@ static bool is_needed(const Function *function) {
 }
 
 static void declare_module(Codegen *codegen, Module *module) {
-    module->file_name = file_name_constant(codegen, module->file);
+    module->file_name = c_text_constant(codegen, module->file);
     for (Structure *structure = module->structures; structure != NULL;
          structure = structure->next) {
         declare_structure(codegen, structure);
@@ -2011,7 +2066,7 @@ static bool generate_module(Codegen *codegen, Program *program) {
 }
 
 bool codegen_print_llvm(Program *program) {
-    Codegen codegen = {0};
+    Codegen codegen = {.checks_contracts = true};
     if (!generate_module(&codegen, program)) {
         return false;
     }
@@ -2026,7 +2081,7 @@ bool codegen_print_llvm(Program *program) {
 
 // Décrit la machine qui exécutera le programme : ici, celle du compilateur.
 // Renvoie NULL après avoir affiché un message.
-static LLVMTargetMachineRef create_machine(void) {
+static LLVMTargetMachineRef create_machine(bool release) {
     LLVMInitializeNativeTarget();
     LLVMInitializeNativeAsmPrinter();
 
@@ -2041,17 +2096,21 @@ static LLVMTargetMachineRef create_machine(void) {
         // "generic" : l'exécutable marche aussi sur un processeur plus ancien.
         // PIC est exigé par le format d'exécutable par défaut sous Linux.
         machine = LLVMCreateTargetMachine(target, triple, "generic", "",
-                                          LLVMCodeGenLevelLess, LLVMRelocPIC,
+                                          release ? LLVMCodeGenLevelAggressive
+                                                  : LLVMCodeGenLevelLess,
+                                          LLVMRelocPIC,
                                           LLVMCodeModelDefault);
     }
     LLVMDisposeMessage(triple);
     return machine;
 }
 
-// O1 enlève le plus gros du code inutile tout en compilant vite.
-static bool optimize(Codegen *codegen, LLVMTargetMachineRef machine) {
+// O1 enlève le plus gros du code inutile tout en compilant vite. O3 cherche tout ce qui peut
+// accélérer le programme.
+static bool optimize(Codegen *codegen, LLVMTargetMachineRef machine, bool release) {
     LLVMPassBuilderOptionsRef options = LLVMCreatePassBuilderOptions();
-    LLVMErrorRef error = LLVMRunPasses(codegen->module, "default<O1>", machine, options);
+    LLVMErrorRef error = LLVMRunPasses(codegen->module, release ? "default<O3>" : "default<O1>",
+                                       machine, options);
     LLVMDisposePassBuilderOptions(options);
 
     if (error != LLVMErrorSuccess) {
@@ -2075,14 +2134,14 @@ static bool write_object(Codegen *codegen, LLVMTargetMachineRef machine,
     return true;
 }
 
-bool codegen_write_object(Program *program, const char *object_path) {
-    Codegen codegen = {0};
+bool codegen_write_object(Program *program, const char *object_path, bool release) {
+    Codegen codegen = {.checks_contracts = !release};
     if (!generate_module(&codegen, program)) {
         return false;
     }
 
     bool success = false;
-    LLVMTargetMachineRef machine = create_machine();
+    LLVMTargetMachineRef machine = create_machine(release);
     if (machine != NULL) {
         // L'optimiseur a besoin des tailles et alignements de cette machine.
         LLVMTargetDataRef layout = LLVMCreateTargetDataLayout(machine);
@@ -2092,7 +2151,7 @@ bool codegen_write_object(Program *program, const char *object_path) {
         LLVMSetTarget(codegen.module, triple);
         LLVMDisposeMessage(triple);
 
-        success = optimize(&codegen, machine) &&
+        success = optimize(&codegen, machine, release) &&
                   write_object(&codegen, machine, object_path);
         LLVMDisposeTargetMachine(machine);
     }

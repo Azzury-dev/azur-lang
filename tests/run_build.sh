@@ -178,6 +178,23 @@ for size in 256 1000 8192; do
         "$(tail -n 1 "$directory/infini.txt")" "$(wc -l <"$directory/infini.txt")"
 done
 
+# --release retire les contrats, mais pas les autres contrôles.
+cat >"$directory/source/contrat.azr" <<'FIN'
+function f(n: int): int
+  requires n > 0
+  return 10 // n
+end
+function main()
+  print(f(-1))
+  print(f(0))
+end
+FIN
+"$compiler" build "$directory/source/contrat.azr"
+expect "contrat" "$("$directory/source/contrat" 2>&1 | grep -c 'E0212')" 1
+"$compiler" build "$directory/source/contrat.azr" --release
+expect "contrat avec --release" "$("$directory/source/contrat" 2>&1 | sed 's/.*erreur //')" "-10
+E0202 : division par zéro"
+
 # Les exemples et les programmes comparatifs doivent rester valables.
 for source in examples/*.azr benchmarks/*.azr; do
     expect "check $source" "$("$compiler" check "$source" 2>&1; echo $?)" 0

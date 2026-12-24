@@ -672,6 +672,10 @@ static Statement *parse_statement(Parser *parser) {
         return parse_return(parser);
     case TOKEN_IDENTIFIER:
         return parse_assign_or_call(parser);
+    case TOKEN_REQUIRES:
+    case TOKEN_ENSURES:
+        report_syntax_error(parser, DIAG_MISPLACED_CONTRACT);
+        return NULL;
     default:
         report_syntax_error(parser, DIAG_EXPECTED_STATEMENT);
         return NULL;
@@ -766,7 +770,25 @@ static Function *parse_extern(Parser *parser) {
     return function;
 }
 
-// fonction = "function" [type "."] NOM signature bloc "end"
+// contrats = {("requires" | "ensures") expression}
+static Contract *parse_contracts(Parser *parser) {
+    Contract *first = NULL;
+    Contract **slot = &first; // Même principe que dans parse_block.
+    while (check(parser, TOKEN_REQUIRES) || check(parser, TOKEN_ENSURES)) {
+        Contract *contract = ast_new_contract(parser->current);
+        *slot = contract;
+        slot = &contract->next;
+        advance(parser);
+        contract->start = parser->current;
+        contract->condition = parse_expression(parser);
+        const char *end = parser->previous.start + parser->previous.length;
+        contract->text = (SourceText){contract->start.start,
+                                      (size_t)(end - contract->start.start)};
+    }
+    return first;
+}
+
+// fonction = "function" [type "."] NOM signature contrats bloc "end"
 static Function *parse_function(Parser *parser) {
     Token opener = parser->current;
     expect(parser, TOKEN_FUNCTION);
@@ -778,6 +800,7 @@ static Function *parse_function(Parser *parser) {
     Function *function = ast_new_function(expect_name(parser));
     function->receiver = receiver;
     parse_signature(parser, function);
+    function->contracts = parse_contracts(parser);
     function->body = parse_block(parser);
     expect_end(parser, opener);
     return function;

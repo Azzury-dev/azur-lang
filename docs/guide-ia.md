@@ -98,6 +98,8 @@ end
   vide demande un type : `local t: {int} = {}`. On ajoute seulement à la
   case `#t + 1` : `t[#t + 1] = v`, et on retire seulement la dernière : `t[#t] = nil`. Il n'y a
   ni `table.insert`, ni `table.sort`, ni dictionnaire, ni `pairs`.
+- **Contrats**, facultatifs, entre la signature et le corps : `requires n > 0`, vérifié à
+  l'entrée, et `ensures result >= 0`, vérifié au retour.
 - **Mathématiques** : déclare la fonction C, par exemple
   `extern "m" function sqrt(x: float): float`, puis appelle `sqrt(2.0)`.
 - **Boucles** : `for i = 1, n do` et `for i = n, 1, -1 do`, avec des `int`. `while`. `break`

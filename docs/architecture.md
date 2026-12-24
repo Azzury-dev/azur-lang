@@ -170,6 +170,9 @@ alors le cas à `tests/programs/pcall.azr`.
 
 Sans aucun `pcall` dans le programme, `leave_if_failed` ne produit rien.
 
+`generate_contracts` traduit un contrat comme un `if` qui signale l'erreur E0212 : les
+`requires` au début de la fonction, les `ensures` avant chaque retour.
+
 ## Le runtime
 
 `runtime.c` contient `print`, les erreurs à l'exécution et le vrai `main`, qui

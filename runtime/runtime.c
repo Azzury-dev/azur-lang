@@ -74,6 +74,7 @@ void azur_rt_conversion(const char *file, int64_t line, int64_t column);
 void azur_rt_outside(const char *file, int64_t line, int64_t column, int64_t index,
                      int64_t length);
 void azur_rt_error(const char *file, int64_t line, int64_t column, const String *message);
+void azur_rt_contract(const char *file, int64_t line, int64_t column, const char *contract);
 void azur_rt_begin_pcall(void);
 String *azur_rt_end_pcall(void);
 void azur_rt_c_int(const char *file, int64_t line, int64_t column);
@@ -111,6 +112,7 @@ void azur_start(void);
 #define REMOVE_MESSAGE                                                              \
     "seule la dernière case peut recevoir nil (indice %" PRId64 ", longueur %" PRId64 ")"
 #define C_INT_MESSAGE "cet int ne tient pas dans un c_int (32 bits)"
+#define CONTRACT_MESSAGE "contrat non respecté : "
 #define STACK_MESSAGE                                                               \
     "azur: erreur E0210 : trop d'appels imbriqués, sans doute une récursion infinie\n"
 #define OUTPUT_MESSAGE "azur: erreur E0203 : écriture de la sortie impossible\n"
@@ -119,6 +121,7 @@ void azur_start(void);
 // --- Erreurs ---
 
 static String *copy_bytes(const char *bytes, size_t length);
+static void *check_memory(void *memory);
 
 // Vrai entre une erreur rattrapable et la fin du pcall qui la rattrape. Le code produit
 // lit cette variable après chaque appel : si elle est vraie, la fonction en cours rend ses
@@ -171,6 +174,15 @@ void azur_rt_c_int(const char *file, int64_t line, int64_t column) {
 // error("...") dans le programme.
 void azur_rt_error(const char *file, int64_t line, int64_t column, const String *message) {
     raise_error(file, line, column, "E0211", message->bytes, (size_t)message->length);
+}
+
+// contract cite la condition, par exemple « requires n > 0 ».
+void azur_rt_contract(const char *file, int64_t line, int64_t column, const char *contract) {
+    size_t length = strlen(CONTRACT_MESSAGE) + strlen(contract);
+    char *message = check_memory(malloc(length + 1));
+    strcpy(stpcpy(message, CONTRACT_MESSAGE), contract);
+    raise_error(file, line, column, "E0212", message, length);
+    free(message);
 }
 
 // format contient deux %d : l'indice, puis la longueur.

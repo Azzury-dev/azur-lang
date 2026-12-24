@@ -1,0 +1,9 @@
+function f(n: int): int
+  requires n > 0 and n < 10
+  ensures result > n
+  return n + 1
+end
+
+function main()
+  print(f(1))
+end

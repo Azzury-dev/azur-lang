@@ -11,8 +11,9 @@
 
 #include <stdbool.h>
 
-// Ces fonctions renvoient false après avoir affiché un message.
-bool codegen_write_object(Program *program, const char *object_path);
+// Ces fonctions renvoient false après avoir affiché un message. release demande un
+// programme plus rapide, sans les contrats, mais plus long à compiler.
+bool codegen_write_object(Program *program, const char *object_path, bool release);
 
 // Affiche sur stdout le code LLVM avant optimisation, plus facile à relier au
 // code Azur.

@@ -1,0 +1,12 @@
+contrat non respecté : requires montant > 0 and montant <= solde
+0
+100
+contrat non respecté : ensures result == nil or n > 0
+B0-1
+B0-2
+contrat non respecté : ensures result ~= nil and #result > 3
+contrat non respecté : ensures result.nom == nom and longueur(result.nom) < 6
+contrat non respecté : requires texte ~= "zéro"
+Léaa!
+tests/programs/contracts.azr:12:11: erreur E0212 : contrat non respecté : ensures self.pv <= 100
+[code 1]

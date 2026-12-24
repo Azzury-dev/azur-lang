@@ -131,6 +131,16 @@ struct Parameter {
     Variable variable; // [checker]
 };
 
+// requires ou ensures.
+typedef struct Contract Contract;
+struct Contract {
+    Token keyword;
+    Expression *condition;
+    SourceText text; // La condition telle qu'elle est écrite, pour le message.
+    Token start;     // Son premier jeton, pour la position.
+    Contract *next;
+};
+
 typedef struct Module Module;
 
 struct Function {
@@ -140,6 +150,8 @@ struct Function {
     Token library; // Pour une fonction extern, sa bibliothèque. Sinon longueur 0.
     Parameter *parameters;
     Type *return_type; // NULL si la fonction ne renvoie rien.
+    Contract *contracts;
+    Variable result; // [checker] La valeur renvoyée, vue par les ensures.
     Statement *body;
     Function *next;
     bool is_called; // [checker] Évite de traduire tout le prélude à chaque fois.
@@ -168,6 +180,7 @@ typedef struct {
 // compilateur s'arrête avec un message.
 Expression *ast_new_expression(ExpressionKind kind, Token token);
 Statement *ast_new_statement(StatementKind kind, Token token);
+Contract *ast_new_contract(Token keyword);
 Parameter *ast_new_parameter(Token name, Type *type);
 Function *ast_new_function(Token name);
 bool ast_is_extern(const Function *function);

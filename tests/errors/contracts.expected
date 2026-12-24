@@ -1,0 +1,7 @@
+tests/errors/contracts.azr:2:12: erreur E0110 : mauvais type pour la condition de 'requires' : bool attendu, int reçu
+tests/errors/contracts.azr:3:12: erreur E0101 : variable inconnue : 'result'
+tests/errors/contracts.azr:4:21: erreur E0109 : mauvais type pour l'opérateur '==' : int attendu, string reçu
+tests/errors/contracts.azr:5:11: erreur E0101 : variable inconnue : 'm'
+tests/errors/contracts.azr:12:11: erreur E0101 : variable inconnue : 'result'
+tests/errors/contracts.azr:13:9: erreur E0109 : mauvais type pour l'opérateur '+' : int attendu, int? reçu (à tester avant avec ~= nil, dans une variable)
+tests/errors/contracts.azr:16:12: erreur E0104 : variable déjà déclarée dans ce bloc : 'result' (ligne 17)

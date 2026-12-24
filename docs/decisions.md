@@ -81,3 +81,6 @@ ou dit le contraire.
 | Forme de `pcall` | Seulement `local ok, résultat, message = pcall(f, x)` | Azur n'a ni fonction en valeur, ni plusieurs valeurs ailleurs. `pcall` est donc un mot-clé. |
 | Message rattrapé | Sans code ni position | C'est le texte donné à `error`, à montrer tel quel. Lua y ajoute la position. |
 | `ok` vrai ou faux | Dit si le résultat et le message valent `nil` | L'exemple de la spec, `if not ok then print(message) end`, doit compiler. |
+| Texte d'un contrat | La condition telle qu'elle est écrite dans le fichier | L'auteur la retrouve d'une simple recherche. |
+| `requires x ~= nil` | N'apprend rien au compilateur | Sinon `--release`, qui retire ce contrôle, rendrait le programme faux. |
+| `--release` | Garde tous les contrôles sauf les contrats | Prudent en attendant ta décision sur `--unchecked`. Gain mesuré : 3 % au plus. |

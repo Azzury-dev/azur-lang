@@ -1620,6 +1620,49 @@ static void check_main(Checker *checker) {
     }
 }
 
+// Rend visible result, la valeur renvoyée. Un paramètre du même nom serait caché.
+static void declare_result(Checker *checker, Function *function, Token position) {
+    Token name = position;
+    name.start = "result";
+    name.length = strlen(name.start);
+    const Variable *existing = find_variable(checker, name);
+    if (existing != NULL && !existing->is_global) {
+        diagnostic_report_duplicate(error_at(checker, existing->name),
+                                    DIAG_DUPLICATE_VARIABLE, token_text(name),
+                                    position.line);
+    }
+    declare_variable(checker, &function->result, name, function->return_type);
+}
+
+static void check_contract(Checker *checker, const Contract *contract) {
+    check_value(checker, contract->condition);
+    expect_type(checker, contract->condition, &type_bool, DIAG_WRONG_CONDITION,
+                contract->keyword);
+}
+
+// Avec les seuls paramètres visibles, avant le corps. Un contrat ne nous apprend rien sur
+// nil dans la suite : --release le retire.
+static void check_contracts(Checker *checker, Function *function) {
+    for (const Contract *contract = function->contracts; contract != NULL;
+         contract = contract->next) {
+        if (contract->keyword.kind == TOKEN_REQUIRES) {
+            check_contract(checker, contract);
+        }
+    }
+
+    enter_block(checker);
+    for (const Contract *contract = function->contracts; contract != NULL;
+         contract = contract->next) {
+        if (contract->keyword.kind == TOKEN_ENSURES) {
+            if (function->result.type == NULL && function->return_type != NULL) {
+                declare_result(checker, function, contract->keyword);
+            }
+            check_contract(checker, contract);
+        }
+    }
+    leave_block(checker);
+}
+
 // Second passage.
 static void check_body(Checker *checker, Function *function) {
     if (ast_is_extern(function)) {
@@ -1636,6 +1679,7 @@ static void check_body(Checker *checker, Function *function) {
         declare_variable(checker, &parameter->variable, parameter->name,
                          parameter->variable.type);
     }
+    check_contracts(checker, function);
     for (Statement *statement = function->body; statement != NULL;
          statement = statement->next) {
         check_statement(checker, statement);

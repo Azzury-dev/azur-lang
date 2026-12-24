@@ -307,7 +307,7 @@ La v0.1 étend certaines de ces règles à `float` et `string` : voir la section
 - **Erreurs à l’exécution** : même format que celles du compilateur, avec fichier, ligne et colonne. Ce que `print` a déjà affiché reste visible.
 - **Code de sortie** : `0` si `main` se termine, `1` après une erreur.
 - **Ordre d’évaluation** : de gauche à droite, pour les opérations comme pour les arguments.
-- **Optimisation** : un seul niveau. `--release` n’existe pas encore.
+- **Optimisation** : `--release` en ajoute, depuis la v0.3.
 - **Récursion infinie** : le programme s’arrête avec l’erreur E0210, sans ligne ni colonne. Voir la v0.2.1.
 - **Messages d’erreur** : en français, au format `fichier:ligne:colonne: erreur CODE : message`. Les colonnes comptent les caractères à partir de 1.
 
@@ -382,7 +382,12 @@ La v0.1 étend certaines de ces règles à `float` et `string` : voir la section
 - **Ce que `pcall` rattrape** : `error`, un contrat non respecté, et les erreurs E0201, E0202, E0204, E0205, E0207, E0208 et E0209. Le message ne contient ni code ni position.
 - **Ce qu’il ne rattrape pas** : une récursion infinie, la mémoire épuisée, une sortie impossible à écrire, et une erreur dans le calcul des arguments, qui a lieu avant l’appel.
 - **Mémoire** : une erreur rend tous les objets des fonctions qu’elle traverse. Les tables déjà modifiées le restent.
-- **Mot-clé ajouté** : `pcall`. **Nom réservé ajouté** : `error`.
+- **Contrats** : autant de `requires` et de `ensures` que voulu, juste après la signature. Chaque condition est un `bool`, et ne voit que les paramètres et les `local` de fichier.
+- **`ensures`** : voit aussi `result`, si la fonction renvoie quelque chose. Un paramètre modifié y a sa dernière valeur. Un paramètre ne peut pas s’appeler `result` dans une fonction qui a un `ensures`.
+- **Contrat non respecté** : erreur E0212, à la position de la condition, avec son texte : `contrat non respecté : requires montant > 0`.
+- **Contrats et `nil`** : `requires x ~= nil` ne transforme pas `x` en `T`, car `--release` retire ce contrôle.
+- **`--release`** : seulement avec `azur build`, en dernier. Retire les contrats et optimise davantage. Tous les autres contrôles restent, dont le dépassement. Une condition ne doit donc rien modifier.
+- **Mots-clés ajoutés** : `pcall`, `requires` et `ensures`. **Nom réservé ajouté** : `error`.
 
 ### Test comparatif à la v0.2
 

@@ -265,7 +265,8 @@ static bool build(char **arguments, Program *program) {
     TemporaryFiles files;
     bool success = false;
     if (create_temporary_files(&files)) {
-        success = codegen_write_object(program, files.object) &&
+        bool release = arguments[1] != NULL; // run_compiler n'accepte que --release.
+        success = codegen_write_object(program, files.object, release) &&
                   link_program(program, files.object, output);
         delete_temporary_files(&files);
     }
@@ -286,7 +287,7 @@ static bool run(char **arguments, Program *program) {
     // supprimé : rien ne reste sur le disque, quoi qu'il arrive ensuite.
     int descriptor = -1;
     int reason = 0; // Copie de errno, que les appels suivants écrasent.
-    bool compiled = codegen_write_object(program, files.object) &&
+    bool compiled = codegen_write_object(program, files.object, false) &&
                     link_program(program, files.object, files.program);
     if (compiled) {
         descriptor = open(files.program, O_RDONLY | O_CLOEXEC);
@@ -378,10 +379,14 @@ static bool compile(const Command *command, Diagnostics *diagnostics, char **arg
 
 static bool run_compiler(int argc, char **argv) {
     const Command *command = argc >= 3 ? find_command(argv[1]) : NULL;
-    // --json n'est prévu qu'avec check, en dernier.
-    bool json = argc == 4 && command != NULL && command->execute == check &&
-                strcmp(argv[3], "--json") == 0;
-    if (command == NULL || (argc != 3 && !json && command->execute != run)) {
+    // En dernier : --json avec check, --release avec build.
+    const char *option = argc == 4 ? argv[3] : "";
+    bool json = strcmp(option, "--json") == 0 && command != NULL &&
+                command->execute == check;
+    bool release = strcmp(option, "--release") == 0 && command != NULL &&
+                   command->execute == build;
+    if (command == NULL ||
+        (argc != 3 && !json && !release && command->execute != run)) {
         diagnostic_report_tool(DIAG_USAGE, NULL);
         return false;
     }
