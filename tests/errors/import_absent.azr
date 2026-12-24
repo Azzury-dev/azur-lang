@@ -1,0 +1,4 @@
+import "modules/absent" as a
+
+function main()
+end

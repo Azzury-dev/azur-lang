@@ -1,0 +1,5 @@
+import "modules/wrong" as w
+
+function main()
+  w.f(1)
+end

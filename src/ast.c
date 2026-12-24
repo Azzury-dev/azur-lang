@@ -54,15 +54,31 @@ Structure *ast_new_structure(Token name) {
     return structure;
 }
 
-Module *ast_new_module(Program *program, const char *file, char *source) {
+Import *ast_new_import(Token path, Token name) {
+    Import *import = allocate(sizeof(Import));
+    import->path = path;
+    import->name = name;
+    return import;
+}
+
+Module *ast_new_module(Program *program, char *file, char *source, Module *next) {
     Module *module = allocate(sizeof(Module));
     module->file = file;
     module->source = source;
+    module->next = next;
     Module **slot = &program->modules;
-    while (*slot != NULL) {
+    while (*slot != next) {
         slot = &(*slot)->next;
     }
     *slot = module;
+    return module;
+}
+
+Module *ast_main_module(const Program *program) {
+    Module *module = program->modules;
+    while (module->next != NULL) {
+        module = module->next;
+    }
     return module;
 }
 
@@ -143,13 +159,23 @@ static void free_functions(Function *function) {
     }
 }
 
+static void free_imports(Import *import) {
+    while (import != NULL) {
+        Import *next = import->next;
+        free(import);
+        import = next;
+    }
+}
+
 void ast_free_program(Program *program) {
     while (program->modules != NULL) {
         Module *module = program->modules;
         program->modules = module->next;
+        free_imports(module->imports);
         free_functions(module->functions);
         free_structures(module->structures);
         free_statements(module->globals);
+        free(module->file);
         free(module->source);
         free(module);
     }
@@ -208,6 +234,10 @@ void ast_print_expression(const Expression *expression, FILE *output) {
         fputc(')', output);
         break;
     case EXPRESSION_CALL:
+        if (expression->module.length > 0) {
+            print_token(expression->module, output);
+            fputc('.', output);
+        }
         print_token(expression->token, output);
         fputc('(', output);
         print_list(expression->arguments, output);
@@ -330,6 +360,7 @@ static void print_statements(const Statement *statement, int depth, FILE *output
 }
 
 static void print_function_line(const Function *function, FILE *output) {
+    fputs(function->is_exported ? "export " : "", output);
     if (ast_is_extern(function)) {
         fputs("extern ", output);
         print_token(function->library, output);
@@ -358,7 +389,7 @@ static void print_function_line(const Function *function, FILE *output) {
 }
 
 static void print_structure(const Structure *structure, FILE *output) {
-    fputs("type ", output);
+    fputs(structure->is_exported ? "export type " : "type ", output);
     print_token(structure->name, output);
     fputs(" = {", output);
     for (const Field *field = structure->fields; field != NULL; field = field->next) {
@@ -369,6 +400,13 @@ static void print_structure(const Structure *structure, FILE *output) {
 }
 
 void ast_print_module(const Module *module, FILE *output) {
+    for (const Import *import = module->imports; import != NULL; import = import->next) {
+        fputs("import ", output);
+        print_token(import->path, output);
+        fputs(" as ", output);
+        print_token(import->name, output);
+        fputc('\n', output);
+    }
     for (const Structure *structure = module->structures; structure != NULL;
          structure = structure->next) {
         print_structure(structure, output);

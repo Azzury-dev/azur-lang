@@ -19,7 +19,7 @@
 
 typedef struct {
     Diagnostics *diagnostics;
-    Module *modules;       // Tous les fichiers du programme.
+    Module *modules;       // Tous les fichiers. Un module suit ceux qu'il importe.
     const Module *module;  // Fichier en cours de vérification.
     TypeList *types;       // Reçoit les types déduits.
     Function *function;   // Fonction dont on vérifie le corps.
@@ -125,10 +125,44 @@ static Builtin find_builtin(Token name) {
     return BUILTIN_NONE;
 }
 
+static Structure *find_structure(const Module *module, Token name) {
+    for (Structure *structure = module->structures; structure != NULL;
+         structure = structure->next) {
+        if (same_name(structure->name, name)) {
+            return structure;
+        }
+    }
+    return NULL;
+}
+
+static bool is_imported(const Checker *checker, const Module *module) {
+    for (const Import *import = checker->module->imports; import != NULL;
+         import = import->next) {
+        if (import->module == module) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Vrai si le fichier en cours peut utiliser cette fonction sans écrire le nom d'un module.
 // Les fonctions extern du prélude ne servent qu'à lui.
 static bool is_visible(const Checker *checker, const Function *function) {
-    return function->module == checker->module ||
-           (function->module->is_prelude && !ast_is_extern(function));
+    if (function->module == checker->module) {
+        return true;
+    }
+    if (function->module->is_prelude) {
+        return !ast_is_extern(function);
+    }
+    if (function->receiver == NULL || !function->is_exported) {
+        return false;
+    }
+    // bob:soigner() n'a pas de place pour le nom du module. Une méthode écrite dans le même
+    // fichier que son type le suit donc partout, même là où ce fichier n'est pas importé.
+    const Structure *structure = function->receiver->structure;
+    return is_imported(checker, function->module) ||
+           (structure != NULL &&
+            find_structure(function->module, structure->name) == structure);
 }
 
 // Pour parcourir toutes les fonctions visibles depuis le fichier en cours. previous est
@@ -171,11 +205,23 @@ static Function *find_method(const Checker *checker, const Type *receiver, Token
     return NULL;
 }
 
-static Structure *find_structure(const Checker *checker, Token name) {
-    for (Structure *structure = checker->module->structures; structure != NULL;
-         structure = structure->next) {
-        if (same_name(structure->name, name)) {
-            return structure;
+// Module importé sous ce nom, ou NULL.
+static const Module *find_import(const Checker *checker, Token name) {
+    for (const Import *import = checker->module->imports; import != NULL;
+         import = import->next) {
+        if (same_name(import->name, name)) {
+            return import->module;
+        }
+    }
+    return NULL;
+}
+
+// Fonction d'un module importé, même privée.
+static Function *find_module_function(const Module *module, Token name) {
+    for (Function *function = module->functions; function != NULL;
+         function = function->next) {
+        if (function->receiver == NULL && same_name(function->name, name)) {
+            return function;
         }
     }
     return NULL;
@@ -245,6 +291,14 @@ static void declare_variable(Checker *checker, Variable *variable, Token name,
     checker->variables = variable;
 }
 
+// joueur.x serait ambigu si joueur était aussi une variable ou une fonction.
+static void check_module_name(Checker *checker, Token name) {
+    if (find_import(checker, name) != NULL) {
+        diagnostic_report_source(error_at(checker, name), DIAG_NAME_OF_MODULE,
+                                 token_text(name));
+    }
+}
+
 // À appeler pour chaque local et chaque paramètre : un nom désigne soit une
 // variable, soit une fonction, jamais les deux.
 static void check_variable_name(Checker *checker, Token name) {
@@ -252,6 +306,7 @@ static void check_variable_name(Checker *checker, Token name) {
         diagnostic_report_source(error_at(checker, name), DIAG_NAME_OF_FUNCTION,
                                  token_text(name));
     }
+    check_module_name(checker, name);
 }
 
 static void enter_block(Checker *checker) {
@@ -352,10 +407,28 @@ static void resolve_derived(Checker *checker, Type *type) {
     }
 }
 
+// Pour joueur.Joueur. Renvoie NULL après avoir signalé une erreur.
+static Structure *find_imported_structure(Checker *checker, const Type *type) {
+    // Le parser ne crée ce genre de type que pour un module importé.
+    Structure *structure = find_structure(find_import(checker, type->module), type->token);
+    if (structure == NULL || !structure->is_exported) {
+        diagnostic_report_source(error_at(checker, type->token),
+                                 structure == NULL ? DIAG_UNKNOWN_IN_MODULE : DIAG_PRIVATE,
+                                 token_text(type->token));
+        return NULL;
+    }
+    return structure;
+}
+
 // Remplace un type écrit dans le source par ce qu'il désigne. Renvoie ce type.
 static const Type *resolve_type(Checker *checker, Type *type) {
     if (type->element != NULL) {
         resolve_derived(checker, type);
+        return type;
+    }
+    if (type->module.length > 0) {
+        type->structure = find_imported_structure(checker, type);
+        type->kind = type->structure != NULL ? TYPE_STRUCT : TYPE_UNKNOWN;
         return type;
     }
     type->kind = find_basic_type(type->token);
@@ -368,7 +441,7 @@ static const Type *resolve_type(Checker *checker, Type *type) {
     if (type->kind != TYPE_UNKNOWN) {
         return type;
     }
-    type->structure = find_structure(checker, type->token);
+    type->structure = find_structure(checker->module, type->token);
     if (type->structure != NULL) {
         type->kind = TYPE_STRUCT;
     } else {
@@ -555,9 +628,24 @@ static const Type *check_function_call(Checker *checker, Expression *call,
     return call->type;
 }
 
+// Fonction appelée par joueur.creer(). Renvoie NULL après avoir signalé une erreur.
+static Function *find_imported_function(Checker *checker, const Expression *call) {
+    // Le parser ne crée ce genre d'appel que pour un module importé.
+    const Module *module = find_import(checker, call->module);
+    Function *function = find_module_function(module, call->token);
+    if (function == NULL || !function->is_exported) {
+        diagnostic_report_source(error_at(checker, call->token),
+                                 function == NULL ? DIAG_UNKNOWN_IN_MODULE : DIAG_PRIVATE,
+                                 token_text(call->token));
+        return NULL;
+    }
+    return function;
+}
+
 // Peut renvoyer TYPE_NOTHING : c'est permis quand l'appel sert d'instruction.
 static const Type *check_call(Checker *checker, Expression *call) {
-    call->builtin = find_builtin(call->token);
+    bool is_imported_call = call->module.length > 0;
+    call->builtin = is_imported_call ? BUILTIN_NONE : find_builtin(call->token);
     if (call->builtin != BUILTIN_NONE) {
         for (Expression *argument = call->arguments; argument != NULL;
              argument = argument->next) {
@@ -566,15 +654,33 @@ static const Type *check_call(Checker *checker, Expression *call) {
         call->type = check_builtin_call(checker, call);
         return call->type;
     }
-    Function *function = find_function(checker, call->token);
+    Function *function = is_imported_call ? find_imported_function(checker, call)
+                                          : find_function(checker, call->token);
     check_argument_values(checker, call->arguments,
                           function != NULL ? function->parameters : NULL);
     if (function == NULL) {
-        report_unknown_function(checker, call->token);
+        if (!is_imported_call) {
+            report_unknown_function(checker, call->token);
+        }
         call->type = &type_unknown;
         return call->type;
     }
     return check_function_call(checker, call, function);
+}
+
+// Un autre fichier a-t-il cette méthode sans l'exporter ?
+static bool has_private_method(const Checker *checker, const Type *receiver, Token name) {
+    for (const Module *module = checker->modules; module != checker->module;
+         module = module->next) {
+        for (const Function *function = module->functions; function != NULL;
+             function = function->next) {
+            if (function->receiver != NULL && !function->is_exported &&
+                same_type(function->receiver, receiver) && same_name(function->name, name)) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 static void report_unknown_method(Checker *checker, Token name, const Type *receiver) {
@@ -582,6 +688,10 @@ static void report_unknown_method(Checker *checker, Token name, const Type *rece
         find_method(checker, receiver->element, name) != NULL) {
         diagnostic_report_type(error_at(checker, name), DIAG_WRONG_RECEIVER,
                                token_text(name), receiver->element->name, receiver->name);
+        return;
+    }
+    if (has_private_method(checker, receiver, name)) {
+        diagnostic_report_source(error_at(checker, name), DIAG_PRIVATE, token_text(name));
         return;
     }
     Suggestion suggestion = start_suggestion(name);
@@ -1445,7 +1555,7 @@ static void check_block(Checker *checker, Statement *statement) {
 // --- Déclarations ---
 
 static void check_structure_name(Checker *checker, const Structure *structure) {
-    const Structure *first = find_structure(checker, structure->name);
+    const Structure *first = find_structure(checker->module, structure->name);
     if (find_basic_type(structure->name) != TYPE_UNKNOWN) {
         diagnostic_report_source(error_at(checker, structure->name),
                                  DIAG_REDEFINED_TYPE, token_text(structure->name));
@@ -1470,6 +1580,7 @@ static void check_structure(Checker *checker, const Structure *structure) {
 }
 
 static void check_function_name(Checker *checker, const Function *function) {
+    check_module_name(checker, function->name);
     const Function *first = find_function(checker, function->name);
 
     if (find_builtin(function->name) != BUILTIN_NONE || first->module != function->module) {
@@ -1560,8 +1671,38 @@ static void check_extern_parameters(Checker *checker, const Function *function) 
     }
 }
 
+static bool same_optional_type(const Type *left, const Type *right) {
+    return left != NULL && right != NULL ? same_type(left, right) : left == right;
+}
+
+static bool same_signature(const Function *left, const Function *right) {
+    const Parameter *a = left->parameters;
+    const Parameter *b = right->parameters;
+    while (a != NULL && b != NULL && same_type(a->type, b->type)) {
+        a = a->next;
+        b = b->next;
+    }
+    return a == NULL && b == NULL &&
+           same_optional_type(left->return_type, right->return_type);
+}
+
+// Deux fichiers peuvent déclarer la même fonction C : il n'y en a qu'une dans
+// l'exécutable, elle doit donc avoir partout les mêmes types.
+static void check_extern_elsewhere(Checker *checker, const Function *function) {
+    for (const Module *module = checker->modules; module != checker->module;
+         module = module->next) {
+        const Function *other = find_module_function(module, function->name);
+        if (other != NULL && ast_is_extern(other) && !same_signature(function, other)) {
+            diagnostic_report_source(error_at(checker, function->name),
+                                     DIAG_DIFFERENT_EXTERN, token_text(function->name));
+            return;
+        }
+    }
+}
+
 static void check_extern(Checker *checker, const Function *function) {
     check_extern_name(checker, function->name);
+    check_extern_elsewhere(checker, function);
     // Sans les guillemets. Le nom sera donné au linker.
     const char *library = function->library.start + 1;
     size_t length = function->library.length - 2;
@@ -1692,8 +1833,27 @@ static void check_body(Checker *checker, Function *function) {
     }
 }
 
+static void check_imports(Checker *checker) {
+    for (const Import *import = checker->module->imports; import != NULL;
+         import = import->next) {
+        if (find_import(checker, import->name) != import->module) {
+            diagnostic_report_source(error_at(checker, import->name), DIAG_DUPLICATE_IMPORT,
+                                     token_text(import->name));
+        }
+        for (const Function *method = import->module->functions; method != NULL;
+             method = method->next) {
+            if (method->receiver != NULL && method->is_exported &&
+                find_method(checker, method->receiver, method->name) != method) {
+                diagnostic_report_source(error_at(checker, import->name),
+                                         DIAG_METHOD_CONFLICT, token_text(method->name));
+            }
+        }
+    }
+}
+
 // Les signatures d'abord : une fonction peut être appelée avant sa définition.
 static void check_declarations(Checker *checker, const Module *module) {
+    check_imports(checker);
     for (const Structure *structure = module->structures; structure != NULL;
          structure = structure->next) {
         check_structure(checker, structure);

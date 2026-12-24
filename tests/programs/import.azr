@@ -1,0 +1,25 @@
+-- joueur importe base lui aussi : ce fichier n'est chargé qu'une fois.
+import "modules/joueur" as joueur
+import "modules/../modules/base" as b
+
+extern "c" function abs(x: c_int): c_int
+
+-- Le même nom que dans base : c'est un autre type.
+type Point = { z: int }
+
+function secret(n: int): int
+  return n
+end
+
+function main()
+  local j = joueur.nouveau(-4)
+  local p: b.Point = j.ici
+  print(p:double())
+  print(p.nom .. j.amis[1].nom .. b.creer(0).nom:crie())
+  local q: Point = { z = abs(-3) }
+  print(secret(q.z))
+  local ok, r, message = pcall(b.echoue, 2)
+  if not ok then
+    print(message)
+  end
+end

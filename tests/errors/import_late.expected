@@ -1,0 +1,1 @@
+tests/errors/import_late.azr:2:4: erreur E0032 : les imports se placent en haut du fichier : déclaration attendue avant 'import'

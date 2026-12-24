@@ -1,0 +1,4 @@
+import "modules/syntax" as s
+
+function main()
+end

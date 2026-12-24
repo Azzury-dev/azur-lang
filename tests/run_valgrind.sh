@@ -14,7 +14,7 @@ directory=build/valgrind
 rm -rf "$directory"
 mkdir -p "$directory/logs"
 # Copies, pour ne pas créer d'exécutables dans tests/.
-cp tests/programs/*.azr "$directory"
+cp -r tests/programs/*.azr tests/programs/modules "$directory"
 
 # Avec --quiet, un journal reste vide si tout va bien.
 {

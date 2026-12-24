@@ -16,6 +16,7 @@ et le modifier seul. En cas de doute, choisis la solution la plus simple
   - ast.c : nœuds de l'arbre, création, affichage et libération.
   - types.c : création, comparaison et libération des types.
   - parser.c : jetons → arbre.
+  - modules.c : charge le fichier du programme et ceux qu'il importe.
   - checker.c : noms et types.
   - codegen.c : arbre → fichier objet.
   - diagnostic.c : tous les messages d'erreur, en français.

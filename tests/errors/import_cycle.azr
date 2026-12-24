@@ -1,0 +1,4 @@
+import "modules/cycle" as c
+
+function main()
+end

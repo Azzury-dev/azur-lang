@@ -1,0 +1,1 @@
+tests/errors/import_same_method.azr:2:27: erreur E0162 : deux modules importés ajoutent la même méthode au même type : 'crie'

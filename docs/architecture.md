@@ -14,11 +14,12 @@ Les programmes sont assemblés par `cc` (GCC), qui doit donc être installé.
 ## Le trajet d'un programme
 
 ```
-fichier.azr → main.c → lexer.c → parser.c → checker.c → codegen.c → linker → exécutable
+fichier.azr → main.c → modules.c → lexer.c → parser.c → checker.c → codegen.c → linker → exécutable
 ```
 
-1. **main.c** lit tout le fichier en mémoire. Ce texte reste chargé jusqu'à la
-   fin, car les jetons pointent dedans au lieu de le copier.
+1. **modules.c**, appelé par main.c, lit `prelude.azr`, le fichier du programme et tous
+   ceux qu'il importe. Leur texte reste chargé jusqu'à la fin, car les jetons pointent
+   dedans au lieu de le copier.
 2. **lexer.c** découpe le texte. Chaque appel à `lexer_next` renvoie un `Token` :
    son genre, son texte, sa ligne, sa colonne et sa valeur si c'est un nombre.
    Les espaces et les commentaires disparaissent ici.
@@ -26,7 +27,8 @@ fichier.azr → main.c → lexer.c → parser.c → checker.c → codegen.c → 
    `ast.h` : un `Program` contient des `Module` (un par fichier). Un `Module` contient des
    `Structure` (types déclarés), des `Function` et ses `local`. Une `Function` contient
    des `Statement` (instructions), qui contiennent des `Expression`.
-   main.c lit deux fichiers : `prelude.azr`, puis celui du programme.
+   Un module vient toujours après ceux qu'il importe : le prélude est le premier, le
+   fichier du programme le dernier. Le vérificateur et le générateur suivent cet ordre.
 
 4. **checker.c** vérifie les noms et les types, et complète l'arbre : chaque
    `Expression` reçoit son `type`, et chaque utilisation d'une variable pointe
@@ -112,6 +114,18 @@ sur un petit programme en lisant `codegen.c`.
   interdits.
 - Une « erreur interne du compilateur » (E0904) est une faute de `codegen.c`, pas
   du programme Azur.
+
+## Les modules
+
+- `load_import` (`modules.c`) charge un fichier juste avant celui qui l'importe.
+  `is_loading` est vrai tant que ses propres imports ne sont pas chargés : retomber sur
+  un tel fichier est un cycle.
+- Le parser reconnaît `joueur.creer()` et `joueur.Joueur` car il connaît déjà les imports
+  du fichier. L'appel garde le nom du module dans `Expression.module`, le type dans
+  `Type.module`.
+- `is_visible` (`checker.c`) décide si un nom écrit sans module peut désigner une fonction.
+  `find_imported_function` et `find_imported_structure` cherchent ceux écrits avec.
+- Deux fonctions de même nom dans deux fichiers ne se gênent pas : LLVM renomme la seconde.
 
 ## La mémoire
 

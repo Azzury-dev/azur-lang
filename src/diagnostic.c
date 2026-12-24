@@ -43,7 +43,7 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_EXPECTED_ASSIGN_OR_CALL] = {"E0015", "'=' ou '(' attendu"},
     [DIAG_RETURN_NOT_LAST] = {"E0016", "fin de bloc attendue après 'return'"},
     [DIAG_MISSING_END] = {"E0017", "'end' attendu pour fermer"},
-    [DIAG_EXPECTED_DECLARATION] = {"E0018", "'function', 'type', 'local' ou 'extern' attendu"},
+    [DIAG_EXPECTED_DECLARATION] = {"E0018", "'export', 'function', 'type', 'local' ou 'extern' attendu"},
     [DIAG_TOO_DEEP] = {"E0019", "code trop imbriqué ou expression trop longue, à découper"},
     [DIAG_BREAK_NOT_LAST] = {"E0020", "fin de bloc attendue après 'break'"},
     [DIAG_CALL_WITH_DOT] = {"E0021", "une méthode s'appelle avec ':' et non '.' : ':' attendu"},
@@ -57,6 +57,9 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_SEVERAL_VARIABLES] = {"E0029", "un local déclare une seule variable, sauf avec pcall (3 au plus) : 'pcall' attendu"},
     [DIAG_PCALL_ARGUMENTS] = {"E0030", "pcall reçoit le nom d'une fonction puis ses arguments, pcall(f, x) et non pcall(f(x)) : ',' ou ')' attendu"},
     [DIAG_MISPLACED_CONTRACT] = {"E0031", "requires et ensures se placent juste après la signature : instruction attendue"},
+    [DIAG_IMPORT_NOT_FIRST] = {"E0032", "les imports se placent en haut du fichier : déclaration attendue"},
+    [DIAG_WRONG_EXPORT] = {"E0033", "export s'applique à function, type ou extern : déclaration attendue"},
+    [DIAG_EXPECTED_PATH] = {"E0034", "chemin entre guillemets attendu, comme import \"joueur\" as joueur,"},
     [DIAG_UNKNOWN_VARIABLE] = {"E0101", "variable inconnue"},
     [DIAG_UNKNOWN_FUNCTION] = {"E0102", "fonction inconnue"},
     [DIAG_UNKNOWN_TYPE] = {"E0103", "type inconnu"},
@@ -108,11 +111,19 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_OPTIONAL_RECEIVER] = {"E0148", "impossible d'ajouter une méthode à un type avec '?'"},
     [DIAG_RESERVED_EXTERN] = {"E0149", "nom réservé à Azur, impossible pour une fonction extern"},
     [DIAG_CALL_IN_GLOBAL] = {"E0150", "un local en haut d'un fichier ne peut pas appeler une fonction de ce fichier"},
-    [DIAG_PROVIDED_METHOD] = {"E0151", "méthode fournie par Azur, impossible à redéfinir"},
+    [DIAG_PROVIDED_METHOD] = {"E0151", "ce type a déjà cette méthode, fournie par Azur ou par un module importé"},
     [DIAG_GLOBAL_TOO_EARLY] = {"E0152", "ce local de fichier n'a pas encore de valeur ici, déclare-le plus haut"},
     [DIAG_PCALL_FUNCTION] = {"E0153", "pcall demande une fonction écrite en Azur"},
     [DIAG_PCALL_NO_RESULT] = {"E0154", "cette fonction ne renvoie rien, écris local ok, message = pcall(...)"},
     [DIAG_PCALL_OUTSIDE] = {"E0155", "pcall est possible seulement dans une fonction"},
+    [DIAG_IMPORT_NOT_FOUND] = {"E0156", "module introuvable (chemin sans .azr, à partir du dossier de ce fichier)"},
+    [DIAG_IMPORT_CYCLE] = {"E0157", "deux modules ne peuvent pas s'importer l'un l'autre, même par un troisième"},
+    [DIAG_DUPLICATE_IMPORT] = {"E0158", "un autre module a déjà ce nom"},
+    [DIAG_NAME_OF_MODULE] = {"E0159", "ce nom est déjà celui d'un module importé"},
+    [DIAG_PRIVATE] = {"E0160", "privé dans son fichier, à déclarer avec export"},
+    [DIAG_UNKNOWN_IN_MODULE] = {"E0161", "absent de ce module"},
+    [DIAG_METHOD_CONFLICT] = {"E0162", "deux modules importés ajoutent la même méthode au même type"},
+    [DIAG_DIFFERENT_EXTERN] = {"E0163", "un autre fichier déclare cette fonction C avec d'autres types"},
     [DIAG_USAGE] = {"E0901", "utilisation : azur COMMANDE fichier.azr\n"
                    "  build   crée l'exécutable (--release à la fin : optimise, sans les contrats)\n"
                    "  run     compile puis lance (la suite est donnée au programme)\n"
@@ -165,6 +176,7 @@ static const LuaHint lua_hints[] = {
     {"math.floor", "int(x), qui coupe vers zéro, ou a // b"},
     {"math.sqrt", "extern \"m\" function sqrt(x: float): float"},
     {"assert", "requires après la signature, ou if et error(message)"},
+    {"require", "import \"fichier\" as nom, en haut du fichier"},
     {"os.exit", "return dans main, ou error(message)"},
 };
 
@@ -397,7 +409,10 @@ void diagnostic_report_type(SourcePosition position, DiagnosticKind kind,
     print_quoted(report.stream, subject);
     fprintf(report.stream, " : %s attendu, %s reçu", expected, actual);
     size_t length = strlen(expected);
-    if (strncmp(actual, expected, length) == 0 && strcmp(actual + length, "?") == 0) {
+    if (strcmp(actual, expected) == 0) {
+        fputs(" (deux types différents du même nom, déclarés dans deux fichiers)", report.stream);
+    } else if (strncmp(actual, expected, length) == 0 &&
+               strcmp(actual + length, "?") == 0) {
         fputs(" (à tester avant avec ~= nil, dans une variable)", report.stream);
     } else if (kind == DIAG_WRONG_OPERAND &&
                (subject.start[0] == 'o' || subject.start[0] == 'a')) { // or, and

@@ -1,4 +1,4 @@
-tests/errors/provided.azr:1:17: erreur E0151 : méthode fournie par Azur, impossible à redéfinir : 'sub'
+tests/errors/provided.azr:1:17: erreur E0151 : ce type a déjà cette méthode, fournie par Azur ou par un module importé : 'sub'
 tests/errors/provided.azr:5:10: erreur E0106 : fonction fournie par Azur, impossible à redéfinir : 'read_line'
 tests/errors/provided.azr:12:9: erreur E0120 : ce nom est déjà celui d'une fonction : 'program_args'
 tests/errors/provided.azr:13:9: erreur E0102 : fonction inconnue : 'azur_rt_find', essaie 'azur_rt_sub'

@@ -42,6 +42,7 @@ struct Field {
 typedef struct Structure Structure;
 struct Structure {
     Token name;
+    bool is_exported;
     Field *fields;
     Structure *next;
     void *layout;  // [codegen] Sa forme en mémoire.
@@ -52,6 +53,7 @@ struct Type {
     TypeKind kind;
     const char *name; // Tel qu'on l'écrit en Azur, pour les messages.
     Token token;      // Où il est écrit, pour la position des erreurs.
+    Token module;     // Pour joueur.Joueur : joueur. Sinon longueur 0.
     Type *element;    // Pour TYPE_OPTIONAL et TYPE_ARRAY.
     Structure *structure; // [checker] Pour TYPE_STRUCT.
     Type *next;       // Type suivant dans la TypeList.
@@ -72,6 +74,9 @@ extern const Type type_optional_string;
 
 // Type désigné par un nom, à résoudre par le vérificateur.
 Type *types_new_named(TypeList *list, Token name);
+
+// Type d'un module importé : module.name.
+Type *types_new_imported(TypeList *list, Token module, Token name);
 
 // element suivi de « ? ».
 Type *types_new_optional(TypeList *list, Type *element, Token token);

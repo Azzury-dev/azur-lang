@@ -1,0 +1,9 @@
+import "modules/base" as b
+import "modules/crie1" as b
+
+function b()
+end
+
+function main()
+  local b = 1
+end

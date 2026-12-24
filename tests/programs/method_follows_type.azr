@@ -1,0 +1,6 @@
+-- La méthode double vient de base, que ce fichier n'importe pas.
+import "modules/joueur" as joueur
+
+function main()
+  print(joueur.nouveau(5).ici:double())
+end

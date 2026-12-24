@@ -20,6 +20,7 @@ typedef struct {
     Token current;  // Prochain jeton à consommer.
     int depth; // Nombre de blocs et d'expressions en cours de lecture.
     TypeList *types; // Reçoit tous les types créés.
+    Module *module;  // Fichier en cours de lecture.
 } Parser;
 
 // --- Jetons ---
@@ -171,9 +172,26 @@ static void update_height(Parser *parser, Expression *expression) {
     }
 }
 
+// --- Modules importés ---
+
+// Le jeton courant est un point : name est-il un module importé, comme dans joueur.creer ?
+static bool is_module_access(const Parser *parser, Token name) {
+    if (!check(parser, TOKEN_DOT)) {
+        return false;
+    }
+    for (const Import *import = parser->module->imports; import != NULL;
+         import = import->next) {
+        if (import->name.length == name.length &&
+            memcmp(import->name.start, name.start, name.length) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // --- Types ---
 
-// type = (NOM | "{" type "}") ["?"]
+// type = ([NOM "."] NOM | "{" type "}") ["?"]
 static Type *parse_type(Parser *parser) {
     Token token = parser->current;
     Type *type;
@@ -186,7 +204,12 @@ static Type *parse_type(Parser *parser) {
         if (!match(parser, TOKEN_IDENTIFIER)) {
             report_syntax_error(parser, DIAG_EXPECTED_TYPE);
         }
-        type = types_new_named(parser->types, token);
+        if (is_module_access(parser, token)) {
+            advance(parser);
+            type = types_new_imported(parser->types, token, expect_name(parser));
+        } else {
+            type = types_new_named(parser->types, token);
+        }
         // int[] et array<int> viennent d'autres langages.
         if (check(parser, TOKEN_LEFT_BRACKET) || check(parser, TOKEN_LESS)) {
             report_syntax_error(parser, DIAG_WRONG_ARRAY_TYPE);
@@ -373,13 +396,25 @@ static Expression *parse_accesses(Parser *parser, Expression *start) {
     }
 }
 
-// nom = NOM [arguments] avec ses accès
+// Suite de NOM, déjà consommé : l'appel d'une fonction de ce fichier ou, avec un point, d'un
+// module importé. Les arguments restent à lire.
+static Expression *parse_callee(Parser *parser, Token name) {
+    if (!is_module_access(parser, name)) {
+        return ast_new_expression(EXPRESSION_CALL, name);
+    }
+    advance(parser);
+    Expression *call = ast_new_expression(EXPRESSION_CALL, expect_name(parser));
+    call->module = name;
+    return call;
+}
+
+// nom = [NOM "."] NOM arguments avec ses accès | NOM avec ses accès
 static Expression *parse_name(Parser *parser) {
     Token token = parser->current;
     advance(parser);
     Expression *start;
-    if (check(parser, TOKEN_LEFT_PAREN)) {
-        start = ast_new_expression(EXPRESSION_CALL, token);
+    if (check(parser, TOKEN_LEFT_PAREN) || is_module_access(parser, token)) {
+        start = parse_callee(parser, token);
         parse_arguments(parser, start, &start->arguments);
     } else {
         start = ast_new_expression(EXPRESSION_VARIABLE, token);
@@ -481,13 +516,13 @@ static Expression *parse_expression(Parser *parser) {
 
 static Statement *parse_block(Parser *parser);
 
-// pcall = "pcall" "(" NOM {"," expression} ")"
+// pcall = "pcall" "(" [NOM "."] NOM {"," expression} ")"
 // L'arbre contient l'appel protégé, comme s'il était écrit f(x).
 static Statement *parse_pcall(Parser *parser) {
     Statement *statement = ast_new_statement(STATEMENT_PCALL, parser->current);
     expect(parser, TOKEN_PCALL);
     expect(parser, TOKEN_LEFT_PAREN);
-    Expression *call = ast_new_expression(EXPRESSION_CALL, expect_name(parser));
+    Expression *call = parse_callee(parser, expect_name(parser));
     statement->value = call;
     if (match(parser, TOKEN_COMMA)) {
         parse_argument_list(parser, call, &call->arguments);
@@ -594,12 +629,13 @@ static Statement *parse_for(Parser *parser) {
     return statement;
 }
 
-// function, type et extern ne sont jamais permis dans un bloc : si on en voit un, c'est que le
+// function, type, extern et export ne sont jamais permis dans un bloc : si on en voit un, c'est que le
 // end de la fonction précédente a été oublié.
 static bool is_at_block_end(const Parser *parser) {
     return check(parser, TOKEN_END) || check(parser, TOKEN_ELSE) ||
            check(parser, TOKEN_ELSEIF) || check(parser, TOKEN_FUNCTION) ||
            check(parser, TOKEN_TYPE) || check(parser, TOKEN_EXTERN) ||
+           check(parser, TOKEN_EXPORT) ||
            check(parser, TOKEN_END_OF_FILE);
 }
 
@@ -806,27 +842,52 @@ static Function *parse_function(Parser *parser) {
     return function;
 }
 
-// module = {fonction | fonction extern | déclaration de type | local}
+// import = "import" TEXTE "as" NOM
+static Import *parse_import(Parser *parser) {
+    expect(parser, TOKEN_IMPORT);
+    Token path = parser->current;
+    if (!match(parser, TOKEN_STRING)) {
+        report_syntax_error(parser, DIAG_EXPECTED_PATH);
+    }
+    expect(parser, TOKEN_AS);
+    return ast_new_import(path, expect_name(parser));
+}
+
+// module = {import} {["export"] fonction | ["export"] fonction extern
+//          | ["export"] déclaration de type | local}
 bool parser_parse(Diagnostics *diagnostics, size_t length, Module *module,
                   TypeList *types) {
     Parser parser = {.diagnostics = diagnostics,
                      .lexer = lexer_create(module->source, length),
-                     .types = types};
+                     .types = types,
+                     .module = module};
     parser.current = next_valid_token(&parser);
 
     // Même principe que dans parse_block.
     Function **function = &module->functions;
     Structure **structure = &module->structures;
     Statement **global = &module->globals;
+    Import **import = &module->imports;
+    while (check(&parser, TOKEN_IMPORT)) {
+        *import = parse_import(&parser);
+        import = &(*import)->next;
+    }
     while (!check(&parser, TOKEN_END_OF_FILE)) {
+        bool is_exported = match(&parser, TOKEN_EXPORT);
         if (check(&parser, TOKEN_FUNCTION) || check(&parser, TOKEN_EXTERN)) {
             *function = check(&parser, TOKEN_FUNCTION) ? parse_function(&parser)
                                                        : parse_extern(&parser);
             (*function)->module = module;
+            (*function)->is_exported = is_exported;
             function = &(*function)->next;
         } else if (check(&parser, TOKEN_TYPE)) {
             *structure = parse_structure(&parser);
+            (*structure)->is_exported = is_exported;
             structure = &(*structure)->next;
+        } else if (is_exported) {
+            report_syntax_error(&parser, DIAG_WRONG_EXPORT);
+        } else if (check(&parser, TOKEN_IMPORT)) {
+            report_syntax_error(&parser, DIAG_IMPORT_NOT_FIRST);
         } else if (check(&parser, TOKEN_LOCAL)) {
             *global = parse_local(&parser);
             global = &(*global)->next;

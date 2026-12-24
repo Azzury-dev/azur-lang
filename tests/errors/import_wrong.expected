@@ -1,0 +1,2 @@
+tests/errors/modules/wrong.azr:2:10: erreur E0113 : mauvais type pour la valeur renvoyée par 'f' : int attendu, string reçu
+tests/errors/import_wrong.azr:4:5: erreur E0160 : privé dans son fichier, à déclarer avec export : 'f'

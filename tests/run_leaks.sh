@@ -10,7 +10,7 @@ compiler=$1
 directory=build/leaks
 rm -rf "$directory"
 mkdir -p "$directory/logs"
-cp tests/programs/*.azr "$directory"
+cp -r tests/programs/*.azr tests/programs/modules "$directory"
 
 # Boucle séparée : dans celle d'après, à gauche d'un |, exit ne quitterait pas le
 # script.

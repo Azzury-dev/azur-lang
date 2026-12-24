@@ -7,7 +7,7 @@
 // - Un champ inutile pour un genre de nœud reste à NULL.
 // - Les jetons pointent dans le source, qui doit rester en mémoire.
 // - Les champs marqués [checker] sont remplis par le vérificateur, ceux
-//   marqués [codegen] par le générateur.
+//   marqués [codegen] par le générateur et [modules] par modules.c.
 
 #ifndef AZUR_AST_H
 #define AZUR_AST_H
@@ -81,6 +81,7 @@ struct Expression {
     Expression *right;
     Expression *arguments;
     Expression *next; // Argument suivant du même appel, ou valeur suivante.
+    Token module; // Pour l'appel joueur.creer() : joueur. Sinon longueur 0.
     Token entry_name; // Dans une table, champ qui reçoit cette valeur.
     const Type *type;   // [checker]
     const Type *converted; // [checker] Le T? que devient cette valeur, ou NULL.
@@ -145,6 +146,7 @@ typedef struct Module Module;
 
 struct Function {
     const Module *module; // Fichier où elle est écrite.
+    bool is_exported;     // Utilisable depuis un autre fichier.
     Type *receiver; // Pour une méthode, le type avant le point. Sinon NULL.
     Token name;
     Token library; // Pour une fonction extern, sa bibliothèque. Sinon longueur 0.
@@ -158,11 +160,22 @@ struct Function {
     void *code; // [codegen] La fonction LLVM.
 };
 
+// import "joueur" as joueur
+typedef struct Import Import;
+struct Import {
+    Token path; // Guillemets compris.
+    Token name; // Celui qui suit as.
+    Module *module; // [modules]
+    Import *next;
+};
+
 // Un fichier source et ce qu'il déclare.
 struct Module {
-    const char *file; // Son chemin, pour les messages.
+    char *file;   // Son chemin, alloué.
     char *source;     // Son texte, alloué : les jetons pointent dedans.
     bool is_prelude;  // Fichier fourni par Azur, visible depuis tous les autres.
+    bool is_loading;  // [modules] Ses imports ne sont pas tous chargés.
+    Import *imports;
     Structure *structures;
     Function *functions;
     Statement *globals; // Les local en haut du fichier.
@@ -171,7 +184,7 @@ struct Module {
 };
 
 typedef struct {
-    Module *modules; // Le prélude, puis le fichier principal.
+    Module *modules; // Le prélude, les fichiers importés, puis le fichier principal.
     bool has_pcall; // [checker] Un pcall est écrit quelque part.
     TypeList types; // Tous les types écrits dans le programme ou déduits.
 } Program;
@@ -185,8 +198,11 @@ Parameter *ast_new_parameter(Token name, Type *type);
 Function *ast_new_function(Token name);
 bool ast_is_extern(const Function *function);
 Structure *ast_new_structure(Token name);
-// Ajoute un module vide à la fin du programme, qui libérera source.
-Module *ast_new_module(Program *program, const char *file, char *source);
+Import *ast_new_import(Token path, Token name);
+// Ajoute un module vide juste avant next, ou à la fin si next est NULL. Le programme
+// libérera file et source.
+Module *ast_new_module(Program *program, char *file, char *source, Module *next);
+Module *ast_main_module(const Program *program);
 Field *ast_new_field(Token name, Type *type);
 
 // Accepte un arbre incomplet, comme celui d'un programme fautif.

@@ -12,7 +12,7 @@
 #include "codegen.h"
 #include "diagnostic.h"
 #include "memory.h"
-#include "parser.h"
+#include "modules.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -24,57 +24,6 @@
 #include <string.h>
 #include <sys/wait.h>
 #include <unistd.h>
-
-// --- Lecture du source ---
-
-typedef struct {
-    char *text;
-    size_t length;
-} Source;
-
-// Lit le flux jusqu'au bout en agrandissant le tampon au besoin : demander la
-// taille à l'avance ne marche pas avec tous les fichiers (dossier, tube).
-// Renvoie false si la lecture échoue.
-static bool read_stream(FILE *stream, Source *source) {
-    size_t capacity = 4096;
-    source->length = 0;
-    source->text = malloc(capacity);
-
-    while (source->text != NULL) {
-        source->length += fread(source->text + source->length, 1,
-                                capacity - source->length, stream);
-        if (ferror(stream)) {
-            free(source->text);
-            return false;
-        }
-        if (source->length < capacity) {
-            source->text[source->length] = '\0'; // Exigé par le lexer.
-            return true;
-        }
-
-        capacity *= 2;
-        char *larger = realloc(source->text, capacity);
-        if (larger == NULL) {
-            free(source->text);
-        }
-        source->text = larger;
-    }
-    diagnostic_report_tool(DIAG_OUT_OF_MEMORY, NULL);
-    exit(EXIT_FAILURE);
-}
-
-// En cas de succès, l'appelant doit libérer source->text.
-static bool read_file(Diagnostics *diagnostics, Source *source) {
-    FILE *stream = fopen(diagnostics->file, "rb");
-    bool success = stream != NULL && read_stream(stream, source);
-    if (!success) {
-        diagnostic_report_unreadable_file(diagnostics);
-    }
-    if (stream != NULL) {
-        fclose(stream);
-    }
-    return success;
-}
 
 // --- Chemins ---
 
@@ -309,11 +258,7 @@ static bool run(char **arguments, Program *program) {
 
 static bool show_tree(char **arguments, Program *program) {
     (void)arguments;
-    for (const Module *module = program->modules; module != NULL; module = module->next) {
-        if (!module->is_prelude) {
-            ast_print_module(module, stdout);
-        }
-    }
+    ast_print_module(ast_main_module(program), stdout);
     return true;
 }
 
@@ -352,24 +297,10 @@ static const Command *find_command(const char *name) {
     return NULL;
 }
 
-// Lit un fichier et l'ajoute au programme.
-static bool load_module(Diagnostics *diagnostics, Program *program, const char *file,
-                        bool is_prelude) {
-    Source source;
-    diagnostics->file = file;
-    if (!read_file(diagnostics, &source)) {
-        return false;
-    }
-    Module *module = ast_new_module(program, file, source.text);
-    module->is_prelude = is_prelude;
-    return parser_parse(diagnostics, source.length, module, &program->types);
-}
-
 static bool compile(const Command *command, Diagnostics *diagnostics, char **arguments) {
     Program program = {0};
     char *prelude = path_beside_compiler("prelude.azr");
-    bool success = load_module(diagnostics, &program, prelude, true) &&
-                   load_module(diagnostics, &program, arguments[0], false) &&
+    bool success = modules_load(diagnostics, &program, prelude, arguments[0]) &&
                    (!command->needs_check || checker_check(diagnostics, &program)) &&
                    command->execute(arguments, &program);
     ast_free_program(&program);

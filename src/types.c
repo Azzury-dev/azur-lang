@@ -38,6 +38,16 @@ Type *types_new_named(TypeList *list, Token name) {
     return new_type(list, TYPE_NAMED, text, name);
 }
 
+Type *types_new_imported(TypeList *list, Token module, Token name) {
+    size_t size = module.length + 1 + name.length + 1;
+    char *text = allocate(size);
+    snprintf(text, size, "%.*s.%.*s", (int)module.length, module.start, (int)name.length,
+             name.start);
+    Type *type = new_type(list, TYPE_NAMED, text, name);
+    type->module = module;
+    return type;
+}
+
 // before et after entourent le nom de element, pour former celui du nouveau type.
 static Type *new_derived(TypeList *list, TypeKind kind, Type *element, Token token,
                          const char *before, const char *after) {

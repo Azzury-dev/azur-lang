@@ -1,0 +1,3 @@
+export function string.crie(self: string): string
+  return self .. "?"
+end

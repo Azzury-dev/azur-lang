@@ -1,0 +1,6 @@
+-- La position est celle du fichier importé.
+import "modules/base" as base
+
+function main()
+  print(base.plante({ 1 }))
+end

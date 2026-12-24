@@ -1,0 +1,20 @@
+import "modules/base" as b
+
+extern "c" function abs(x: float): float
+
+type Point = { x: int, nom: string }
+
+function b.Point.double(self: b.Point): int
+  return 1
+end
+
+function main()
+  b.secret(1)
+  b.rien()
+  local x: b.Rien? = nil
+  local p: Point = b.creer(1)
+  print(b.creer(1):cache())
+  print(b)
+  pcall(b.secret, 1)
+  b.creer()
+end

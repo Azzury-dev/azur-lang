@@ -1,0 +1,1 @@
+tests/errors/modules/syntax.azr:3:5: erreur E0018 : 'export', 'function', 'type', 'local' ou 'extern' attendu avant 'end'

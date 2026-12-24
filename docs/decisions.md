@@ -84,3 +84,6 @@ ou dit le contraire.
 | Texte d'un contrat | La condition telle qu'elle est écrite dans le fichier | L'auteur la retrouve d'une simple recherche. |
 | `requires x ~= nil` | N'apprend rien au compilateur | Sinon `--release`, qui retire ce contrôle, rendrait le programme faux. |
 | `--release` | Garde tous les contrôles sauf les contrats | Prudent en attendant ta décision sur `--unchecked`. Gain mesuré : 3 % au plus. |
+| Chemin d'un import | À partir du fichier qui l'écrit, sans `.azr` | Le programme marche depuis n'importe quel dossier. |
+| `export` | Pas sur un `local` | Un module garde la maîtrise de ses variables. On peut l'ajouter plus tard sans rien casser. |
+| Méthode exportée | Suit son type partout | Sinon `joueur.arme:frapper()` obligerait à importer `arme` sans le citer. |

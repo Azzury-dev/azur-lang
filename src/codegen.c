@@ -1751,7 +1751,11 @@ static void declare_function(Codegen *codegen, Function *function) {
                                   : codegen->nothing_type;
     LLVMTypeRef type = LLVMFunctionType(result_type, types, count, false);
     char *name = binary_name(function);
-    function->code = LLVMAddFunction(codegen->module, name, type);
+    // Une fonction C peut être déclarée dans plusieurs fichiers.
+    LLVMValueRef existing =
+        ast_is_extern(function) ? LLVMGetNamedFunction(codegen->module, name) : NULL;
+    function->code =
+        existing != NULL ? existing : LLVMAddFunction(codegen->module, name, type);
     // Une fonction interne n'est pas visible hors du programme : LLVM peut la fusionner
     // avec ses appels, ou la retirer.
     if (ast_is_extern(function)) {
@@ -1830,6 +1834,16 @@ static void declare_globals(Codegen *codegen, Statement *global) {
     }
 }
 
+// Un module importé peut avoir lui aussi une fonction main, qui ne sert qu'à lui.
+static LLVMValueRef main_function(const Program *program) {
+    const Function *function = ast_main_module(program)->functions;
+    while (function->receiver != NULL || function->name.length != strlen("main") ||
+           memcmp(function->name.start, "main", strlen("main")) != 0) {
+        function = function->next; // Le vérificateur garantit qu'elle existe.
+    }
+    return function->code;
+}
+
 // Produit azur_start, que runtime.c appelle : elle calcule les locaux de fichier, lance
 // le main du programme, puis libère ces locaux.
 static void generate_start(Codegen *codegen, const Program *program) {
@@ -1847,8 +1861,7 @@ static void generate_start(Codegen *codegen, const Program *program) {
                            global->variable.storage);
         }
     }
-    call_function(codegen, LLVMGetNamedFunction(codegen->module, FUNCTION_PREFIX "main"),
-                  NULL, 0);
+    call_function(codegen, main_function(program), NULL, 0);
     for (const Module *module = program->modules; module != NULL; module = module->next) {
         for (const Statement *global = module->globals; global != NULL;
              global = global->next) {

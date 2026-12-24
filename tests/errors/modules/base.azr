@@ -1,0 +1,28 @@
+extern "c" function abs(x: c_int): c_int
+export type Point = { x: int, nom: string }
+local compteur = 0
+export function creer(x: int): Point
+  compteur = compteur + 1
+  return { x = abs(x), nom = "p" .. string(compteur) }
+end
+export function Point.double(self: Point): int
+  return secret(self.x)
+end
+function secret(n: int): int
+  return n * 2
+end
+function main()
+  print("main privé")
+end
+export function echoue(n: int): string
+  if n > 1 then error("base " .. string(n)) end
+  return "ok"
+end
+
+function Point.cache(self: Point): int
+  return 1
+end
+export function plante(t: {int}): int
+  requires #t > 0
+  return t[5]
+end

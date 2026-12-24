@@ -1,0 +1,1 @@
+tests/errors/import_absent.azr:1:8: erreur E0156 : module introuvable (chemin sans .azr, à partir du dossier de ce fichier) : '"modules/absent"'

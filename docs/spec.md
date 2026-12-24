@@ -387,7 +387,14 @@ La v0.1 étend certaines de ces règles à `float` et `string` : voir la section
 - **Contrat non respecté** : erreur E0212, à la position de la condition, avec son texte : `contrat non respecté : requires montant > 0`.
 - **Contrats et `nil`** : `requires x ~= nil` ne transforme pas `x` en `T`, car `--release` retire ce contrôle.
 - **`--release`** : seulement avec `azur build`, en dernier. Retire les contrats et optimise davantage. Tous les autres contrôles restent, dont le dépassement. Une condition ne doit donc rien modifier.
-- **Mots-clés ajoutés** : `pcall`, `requires` et `ensures`. **Nom réservé ajouté** : `error`.
+- **Import** : `import "dossier/joueur" as joueur`. Le chemin part du dossier du fichier qui l’écrit, sans `.azr`. Le même fichier importé à plusieurs endroits n’est chargé qu’une fois.
+- **Utiliser un module** : `joueur.creer("Bob")`, `joueur.Joueur` pour un type, et `pcall(joueur.creer, "Bob")`. Aucune variable, aucune fonction ne peut porter le nom d’un module importé dans ce fichier.
+- **`export`** : devant `function`, `type` et `extern`. Un `local` de fichier reste privé : une fonction exportée peut le lire ou le modifier.
+- **Méthodes exportées** : une méthode écrite dans le même fichier que son type marche partout où ce type arrive. Une méthode ajoutée à un autre type, comme `string`, demande d’importer son fichier. Deux modules importés ne peuvent pas ajouter la même.
+- **Types de même nom** : deux fichiers peuvent chacun avoir un type `Point`. Ce sont deux types différents, même avec les mêmes champs.
+- **Ordre** : les `local` d’un module importé sont calculés avant ceux du fichier qui l’importe.
+- **`main`** : seule celle du fichier donné à `azur` est lancée.
+- **Mots-clés ajoutés** : `pcall`, `requires`, `ensures`, `import`, `export` et `as`. **Nom réservé ajouté** : `error`.
 
 ### Test comparatif à la v0.2
 
@@ -418,5 +425,5 @@ La spécification suppose une réponse à chacun de ces points. Ils restent à c
 - [ ] Entiers sur Roblox : un nombre Luau n’est exact que jusqu’à 2^53. Limiter `int` à cette plage dans le transpileur ?
 - [ ] Conversions entre `int` et `float` : toujours explicites ?
 - [ ] Méthodes : `function Joueur.soigner(self: Joueur, …)` comme seule écriture ?
-- [ ] Modules : `export` et `import … as …` ?
+- [x] Modules : `export` et `import … as …`, dans la v0.3.
 - [x] Messages du compilateur : en français.

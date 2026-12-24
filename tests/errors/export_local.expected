@@ -1,0 +1,1 @@
+tests/errors/export_local.azr:1:8: erreur E0033 : export s'applique à function, type ou extern : déclaration attendue avant 'local'
