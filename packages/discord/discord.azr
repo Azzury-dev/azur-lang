@@ -17,7 +17,6 @@ extern "c" function getenv(name: c_string): c_string
 export type Interaction = {
   command: string,
   user: string, -- Name of the person who wrote the command.
-  options: any, -- interaction.options.city, or nil.
   id: string,
   token: string, -- Allows only the answer, for 15 minutes.
   api: string,
@@ -37,6 +36,9 @@ export type Bot = {
 
 -- A connection to the gateway.
 type Connection = { socket: websocket.Socket, interval: float, next_beat: float, is_answered: bool }
+
+-- Attempts before the first connection: about five minutes.
+local STARTING = 10
 
 -- Values of op.
 local dispatch = 0
@@ -69,23 +71,38 @@ function send_request(method: string, url: string, body: string, headers: {[stri
   return http.request(method, url, body, headers, 10.0)
 end
 
--- The errors do not contain the address, which can hold a token. what replaces it.
-function call(what: string, method: string, url: string, data: any, token: string?): any
+-- Seconds to wait before another attempt. Discord sometimes says how long.
+function delay(response: http.Response?, attempt: int): float
+  if response ~= nil then
+    local asked = (response.headers["retry-after"] or ""):to_float()
+    if asked ~= nil then return asked:max(0.0) end
+  end
+  return math.pow(2.0, float(attempt)):min(60.0)
+end
+
+-- Tries again if Discord does not answer, has a problem (5xx) or receives too many requests
+-- (429). The errors do not contain the address, which can hold a token. what replaces it.
+function call(what: string, method: string, url: string, data: any, token: string?, attempts: int): any
   local headers: {[string]: string} = { ["Content-Type"] = "application/json", ["User-Agent"] = "DiscordBot (azur, 0.1.0)" }
   if token ~= nil then headers["Authorization"] = "Bot " .. token end
   local body = ""
   if data ~= nil then body = json.encode(data) end
-  local ok, response = pcall(send_request, method, url, body, headers)
-  if response == nil then error(`discord: {what}: no answer`) end
-  if response.status == 429 then -- Too many requests: Discord says how long to wait.
-    time.sleep(to_seconds(json.decode(response.body).retry_after))
-    return call(what, method, url, data, token)
+  for attempt = 1, attempts do
+    local _, response = pcall(send_request, method, url, body, headers)
+    if response ~= nil and response.status < 500 and response.status ~= 429 then
+      if response.status > 299 then
+        error(`discord: {what}: refused with status {response.status}`)
+      end
+      if response.body == "" then return nil end
+      return json.decode(response.body)
+    end
+    local seconds = delay(response, attempt)
+    if attempt < attempts then
+      if seconds > 5.0 then print(`Discord does not answer to {what}, new attempt in {seconds} s`) end
+      time.sleep(seconds)
+    end
   end
-  if response.status < 200 or response.status > 299 then
-    error(`discord: {what}: refused with status {response.status}`)
-  end
-  if response.body == "" then return nil end
-  return json.decode(response.body)
+  error(`discord: {what}: no answer`)
 end
 
 -- JSON has a single kind of number: 1 and 1.5 can both come.
@@ -94,12 +111,12 @@ function to_seconds(number: any): float
     local whole: int = number
     return float(whole)
   end
-  local seconds: float = number or 1.0
+  local seconds: float = number
   return seconds
 end
 
 function Interaction.send(self: Interaction, data: any)
-  call("answer to /" .. self.command, "POST", `{self.api}/interactions/{self.id}/{self.token}/callback`, { type = 4, data = data })
+  call("answer to /" .. self.command, "POST", `{self.api}/interactions/{self.id}/{self.token}/callback`, { type = 4, data = data }, nil, 2)
 end
 
 -- Answers the command. Only once for each interaction.
@@ -112,28 +129,25 @@ export function Interaction.reply_privately(self: Interaction, text: string)
   self:send({ content = text, flags = 64 })
 end
 
-function Bot.register_commands(self: Bot, application: string)
+-- Before the connection: if Discord refuses a command, connecting again would change nothing.
+function Bot.register_commands(self: Bot)
+  local application = call("reading the application", "GET", self.api .. "/applications/@me", nil, self.token, STARTING)
   local list: any = {}
   for _, command in ipairs(self.commands) do
     list[#list + 1] = { name = command.name, description = command.description, type = 1 }
   end
-  call("registering the commands", "PUT", `{self.api}/applications/{application}/commands`, list, self.token)
+  call("registering the commands", "PUT", `{self.api}/applications/{application.id}/commands`, list, self.token, STARTING)
 end
 
 -- --- Events ---
 
 function read_interaction(self: Bot, data: any): Interaction
-  local options: any = {}
-  if data.data.options ~= nil then
-    for _, option in ipairs(data.data.options) do options[option.name] = option.value end
-  end
   -- In a server, user is in member. In a private message, it is directly there.
   local user = data.user
   if data.member ~= nil then user = data.member.user end
   return {
     command = data.data.name,
     user = user.username,
-    options = options,
     id = data.id,
     token = data.token,
     api = self.api,
@@ -151,8 +165,6 @@ end
 
 function Bot.handle_event(self: Bot, name: string, data: any)
   if name == "READY" then
-    -- First: after a failure, the next attempt must start a new session and come back here.
-    self:register_commands(data.application.id)
     self.session = data.session_id
     self.session_url = data.resume_gateway_url
     print(`Connected as {data.user.username}`)
@@ -242,7 +254,9 @@ function listen(self: Bot, url: string): int
         socket:close(4000) -- With 1000, Discord would forget the session.
       end
     end
-    if socket:is_open() and time.clock() >= connection.next_beat then
+    -- If a command took long, the answer to the previous heartbeat may still be waiting.
+    local can_beat = connection.is_answered or message == nil
+    if socket:is_open() and can_beat and time.clock() >= connection.next_beat then
       connection:beat(self.sequence)
     end
   end
@@ -250,13 +264,14 @@ function listen(self: Bot, url: string): int
 end
 
 function Bot.gateway_url(self: Bot): string
-  local answer = call("connection", "GET", self.api .. "/gateway/bot", nil, self.token)
+  local answer = call("connection", "GET", self.api .. "/gateway/bot", nil, self.token, STARTING)
   return answer.url
 end
 
 -- Connects the bot, and only comes back with an error, if a new attempt would be useless.
 export function Bot.run(self: Bot)
   local first_url = self:gateway_url()
+  self:register_commands()
   local wait = 1.0
   while true do
     local start = time.clock()
@@ -271,6 +286,7 @@ export function Bot.run(self: Bot)
     if time.clock() - start > 60.0 then wait = 1.0 end -- It worked for a while.
     print(`Connection lost ({message or string(code)}), new attempt`)
     time.sleep(wait)
-    wait = (wait * 2.0):min(60.0)
+    -- Discord allows 1000 new sessions a day, one every 86 seconds.
+    wait = (wait * 2.0):min(120.0)
   end
 end

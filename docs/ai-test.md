@@ -5,7 +5,7 @@ Question: does an AI that has never seen Azur write a correct program, with only
 
 ## Method
 
-- Two rounds of 8 different exercises. Each exercise has 10 to 17 hidden tests, which
+- For rounds 1 and 2: 8 different exercises each time. Each exercise has 10 to 17 hidden tests, which
   compare the output of the program.
 - A fresh AI per exercise in Azur. A single AI for the 8 in Python, another for the
   8 in JavaScript.

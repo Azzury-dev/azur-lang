@@ -3,4 +3,4 @@ Connection lost (4000), new attempt
 Connection lost (1006), new attempt
 Connection lost (4000), new attempt
 Connected as Bot
-./pkg/discord/discord.azr:266:7: error E0211: discord: connection refused with code 4004, check the token of the bot
+./pkg/discord/discord.azr:281:7: error E0211: discord: connection refused with code 4004, check the token of the bot

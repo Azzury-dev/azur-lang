@@ -45,11 +45,18 @@ class Discord(server.Handler):
         if path == "/gateway/bot":
             port = self.server.server_address[1]
             self.answer_json(200, {"url": f"ws://127.0.0.1:{port}"})
-        elif path == "/applications/42/commands" and self.command == "PUT":
+        elif path == "/applications/@me":
             requests += 1
             if requests == 1:
+                note("application: server error")
+                self.answer(503, b"<html>")
+                return
+            self.answer_json(200, {"id": "42"})
+        elif path == "/applications/42/commands" and self.command == "PUT":
+            requests += 1
+            if requests == 3:
                 note("commands: too many requests")
-                self.answer_json(429, {"retry_after": 0.1})
+                self.answer(429, b"<html>", [("Retry-After", "0.1")])
                 return
             assert json.loads(body) == COMMANDS, body
             note("commands: registered")

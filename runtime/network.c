@@ -197,7 +197,7 @@ Array *azur_rt_http_request(const String *method, const String *url, const Array
 #define CLOSED_WITHOUT_CODE 1005 // Numbers of the WebSocket standard, never sent.
 #define CLOSED_ABNORMALLY 1006
 #define TOO_BIG 1009
-#define SEND_TIMEOUT 30.0 // Without any progress.
+#define SEND_TIMEOUT 30.0
 #define CLOSE_TIMEOUT 1.0
 
 typedef struct {
@@ -318,9 +318,10 @@ Connection *azur_rt_websocket_connect(const String *url, const Array *headers,
     return connection;
 }
 
+// timeout is the longest time without any progress.
 static bool send_frame(Connection *connection, const char *bytes, size_t length,
-                       unsigned flags) {
-    double deadline = now() + SEND_TIMEOUT;
+                       unsigned flags, double timeout) {
+    double deadline = now() + timeout;
     bool is_first = true;
     while (is_first || length > 0) { // An empty message is also sent.
         size_t sent = 0;
@@ -334,7 +335,7 @@ static bool send_frame(Connection *connection, const char *bytes, size_t length,
         if (code != CURLE_OK) {
             return false;
         }
-        deadline = now() + SEND_TIMEOUT;
+        deadline = now() + timeout;
         bytes += sent;
         length -= sent;
         is_first = false;
@@ -344,7 +345,8 @@ static bool send_frame(Connection *connection, const char *bytes, size_t length,
 
 // Returns false if the connection is lost.
 bool azur_rt_websocket_send(Connection *connection, const String *text) {
-    bool success = send_frame(connection, text->bytes, (size_t)text->length, CURLWS_TEXT);
+    bool success = send_frame(connection, text->bytes, (size_t)text->length, CURLWS_TEXT,
+                              SEND_TIMEOUT);
     if (!success) {
         disconnect(connection, CLOSED_ABNORMALLY);
     }
@@ -373,7 +375,7 @@ static void wait_for_close(Connection *connection) {
 void azur_rt_websocket_close(Connection *connection, int64_t code) {
     if (connection->curl != NULL) {
         char bytes[] = {(char)(code >> 8), (char)code};
-        if (send_frame(connection, bytes, sizeof(bytes), CURLWS_CLOSE)) {
+        if (send_frame(connection, bytes, sizeof(bytes), CURLWS_CLOSE, CLOSE_TIMEOUT)) {
             wait_for_close(connection);
         }
         disconnect(connection, code);
@@ -389,7 +391,8 @@ static void answer_close(Connection *connection) {
         code = bytes[0] << 8 | bytes[1];
         code = code < 1000 ? CLOSED_WITHOUT_CODE : code; // Not a code of the standard.
     }
-    send_frame(connection, control->bytes, control->length >= 2 ? 2 : 0, CURLWS_CLOSE);
+    send_frame(connection, control->bytes, control->length >= 2 ? 2 : 0, CURLWS_CLOSE,
+               CLOSE_TIMEOUT);
     disconnect(connection, code);
 }
 

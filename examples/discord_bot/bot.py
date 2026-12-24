@@ -29,29 +29,49 @@ class State:
     sequence = None
 
 
-def call(what, method, url, data=None, needs_token=True):
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Otherwise urllib would send the token to the new address."""
+
+    def redirect_request(self, *arguments):
+        return None
+
+
+OPENER = urllib.request.build_opener(NoRedirect)
+
+
+def call(what, method, url, data=None, needs_token=True, attempts=10):
+    """Tries again if Discord does not answer, has a problem or receives too many requests."""
     headers = {"Content-Type": "application/json", "User-Agent": "DiscordBot (python, 0.1.0)"}
     if needs_token:
         headers["Authorization"] = f"Bot {TOKEN}"
     body = json.dumps(data).encode() if data is not None else None
     request = urllib.request.Request(url, body, headers, method=method)
-    try:
-        with urllib.request.urlopen(request, timeout=10) as response:
-            text = response.read()
-    except urllib.error.HTTPError as error:
-        if error.code == 429:
-            time.sleep(json.load(error)["retry_after"])
-            return call(what, method, url, data, needs_token)
-        raise RuntimeError(f"{what}: refused with status {error.code}") from None
-    return json.loads(text) if text else None
+    for attempt in range(1, attempts + 1):
+        wait = min(2**attempt, 60)
+        try:
+            with OPENER.open(request, timeout=10) as response:
+                text = response.read()
+            return json.loads(text) if text else None
+        except urllib.error.HTTPError as error:
+            if error.code < 500 and error.code != 429:
+                raise RuntimeError(f"{what}: refused with status {error.code}") from None
+            wait = float(error.headers.get("Retry-After", wait))
+        except OSError:
+            pass  # No answer.
+        if attempt < attempts:
+            time.sleep(wait)
+    raise RuntimeError(f"{what}: no answer")
+
+
+def register_commands():
+    application = call("application", "GET", f"{API}/applications/@me")
+    commands = [{"name": name, "description": description, "type": 1}
+                for name, (description, _) in COMMANDS.items()]
+    call("commands", "PUT", f"{API}/applications/{application['id']}/commands", commands)
 
 
 def handle_event(state, name, data):
     if name == "READY":
-        commands = [{"name": name, "description": description, "type": 1}
-                    for name, (description, _) in COMMANDS.items()]
-        url = f"{API}/applications/{data['application']['id']}/commands"
-        call("commands", "PUT", url, commands)
         state.session, state.url = data["session_id"], data["resume_gateway_url"]
         print(f"Connected as {data['user']['username']}", flush=True)
     elif name == "INTERACTION_CREATE" and data["type"] == 2:
@@ -59,7 +79,7 @@ def handle_event(state, name, data):
         _, run = COMMANDS[data["data"]["name"]]
         url = f"{API}/interactions/{data['id']}/{data['token']}/callback"
         answer = {"type": 4, "data": {"content": run(user["username"])}}
-        call("answer", "POST", url, answer, needs_token=False)
+        call("answer", "POST", url, answer, needs_token=False, attempts=2)
 
 
 def start_session(state, send):
@@ -119,6 +139,7 @@ def listen(state, url):
 def main():
     state = State()
     first_url = call("connection", "GET", f"{API}/gateway/bot")["url"]
+    register_commands()
     wait = 1
     while True:
         start = time.monotonic()
@@ -135,7 +156,7 @@ def main():
             wait = 1
         print(f"Connection lost ({code}), new attempt", flush=True)
         time.sleep(wait)
-        wait = min(wait * 2, 60)
+        wait = min(wait * 2, 120)
 
 
 main()

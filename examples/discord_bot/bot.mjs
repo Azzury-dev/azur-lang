@@ -13,28 +13,33 @@ let session = null; // To continue after a lost connection.
 let sessionUrl = null;
 let sequence = null;
 
-async function call(what, method, url, data, needsToken) {
+// Tries again if Discord does not answer, has a problem or receives too many requests.
+async function call(what, method, url, data, needsToken, attempts) {
   const headers = { "Content-Type": "application/json", "User-Agent": "DiscordBot (node, 0.1.0)" };
   if (needsToken) headers.Authorization = `Bot ${token}`;
-  const response = await fetch(url, {
-    method,
-    headers,
-    body: data && JSON.stringify(data),
-    signal: AbortSignal.timeout(10000),
-  });
-  if (response.status === 429) {
-    await sleep((await response.json()).retry_after);
-    return call(what, method, url, data, needsToken);
+  const body = data && JSON.stringify(data);
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    const signal = AbortSignal.timeout(10000);
+    const response = await fetch(url, { method, headers, body, signal }).catch(() => null);
+    if (response && response.status < 500 && response.status !== 429) {
+      if (!response.ok) throw new Error(`${what}: refused with status ${response.status}`);
+      const text = await response.text();
+      return text === "" ? null : JSON.parse(text);
+    }
+    const asked = Number(response?.headers.get("Retry-After") ?? NaN);
+    if (attempt < attempts) await sleep(asked >= 0 ? asked : Math.min(2 ** attempt, 60));
   }
-  if (!response.ok) throw new Error(`${what}: refused with status ${response.status}`);
-  const text = await response.text();
-  return text === "" ? null : JSON.parse(text);
+  throw new Error(`${what}: no answer`);
+}
+
+async function registerCommands() {
+  const application = await call("application", "GET", `${api}/applications/@me`, null, true, 10);
+  const list = commands.map(({ name, description }) => ({ name, description, type: 1 }));
+  await call("commands", "PUT", `${api}/applications/${application.id}/commands`, list, true, 10);
 }
 
 async function handleEvent(name, data) {
   if (name === "READY") {
-    const list = commands.map(({ name, description }) => ({ name, description, type: 1 }));
-    await call("commands", "PUT", `${api}/applications/${data.application.id}/commands`, list, true);
     session = data.session_id;
     sessionUrl = data.resume_gateway_url;
     console.log(`Connected as ${data.user.username}`);
@@ -43,7 +48,7 @@ async function handleEvent(name, data) {
     const user = (data.member?.user ?? data.user).username;
     const url = `${api}/interactions/${data.id}/${data.token}/callback`;
     const answer = { type: 4, data: { content: command.run(user) } };
-    await call(`answer to /${command.name}`, "POST", url, answer, false);
+    await call(`answer to /${command.name}`, "POST", url, answer, false, 2);
   }
 }
 
@@ -97,7 +102,8 @@ function listen(url) {
   });
 }
 
-const firstUrl = (await call("connection", "GET", `${api}/gateway/bot`, null, true)).url;
+const firstUrl = (await call("connection", "GET", `${api}/gateway/bot`, null, true, 10)).url;
+await registerCommands();
 let wait = 1;
 while (true) {
   const start = Date.now();
@@ -109,5 +115,5 @@ while (true) {
   if (Date.now() - start > 60000) wait = 1;
   console.log(`Connection lost (${code}), new attempt`);
   await sleep(wait);
-  wait = Math.min(wait * 2, 60);
+  wait = Math.min(wait * 2, 120);
 }

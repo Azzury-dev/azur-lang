@@ -36,14 +36,15 @@ writes it in a file. Do not write it in your program either: whoever has it cont
 
 - `discord.create()`: a bot. Error if `DISCORD_TOKEN` is empty.
 - `bot:command(name, description, run)`: `run` receives an interaction, and must answer within
-  3 seconds. All the commands must be added before `bot:run()`.
-- `bot:run()`: connects the bot, and connects it again as long as needed. Error if Discord
-  refuses the token.
-- `interaction.command`, `interaction.user`, `interaction.options.NAME`.
+  3 seconds. All the commands must be added before `bot:run()`,
+  which replaces those that the application already had.
+- `bot:run()`: registers the commands, connects the bot, and connects it again as long as needed.
+  Error if Discord refuses the token or a command, or does not answer for the first five minutes.
+- `interaction.command`, `interaction.user`.
 - `interaction:reply(text)`, or `interaction:reply_privately(text)`, that only the person who
   wrote the command sees. Only one answer for each interaction.
 
 An error in a command is printed, and the bot goes on.
 
-Not there yet: options declared by the bot, messages, buttons. libcurl must be installed, version
+Not there yet: commands with options, messages, buttons. libcurl must be installed, version
 7.86 or later, with the WebSocket protocol.

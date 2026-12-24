@@ -1,6 +1,7 @@
-identify
+application: server error
 commands: too many requests
 commands: registered
+identify
 answer: type 4, Pong, Alice!
 heartbeats: received
 reconnect: {'close': 4000}
@@ -10,5 +11,4 @@ connection cut
 resume at /resume/ from 3
 invalid session: {'close': 4000}
 identify
-commands: registered
 wrong token
