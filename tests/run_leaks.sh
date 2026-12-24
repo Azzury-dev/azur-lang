@@ -28,6 +28,10 @@ for source in "$directory"/*.azr; do
 done | xargs -P "$(nproc)" -L 1 valgrind --quiet --show-leak-kinds=all \
     --errors-for-leak-kinds=all --log-file="$directory/logs/%p" >/dev/null 2>&1
 
+# xargs donne une entrée vide : celui qui en lit une est relancé à part.
+valgrind --quiet --leak-check=full --show-leak-kinds=all --errors-for-leak-kinds=all \
+    --log-file="$directory/logs/%p" "$directory/input" un deux <"$0" >/dev/null 2>&1
+
 if [ -z "$(ls "$directory/logs")" ]; then
     echo "mémoire des programmes : ÉCHEC, valgrind n'a pas démarré"
     exit 1

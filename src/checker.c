@@ -201,6 +201,15 @@ static Variable *find_variable(const Checker *checker, Token name) {
 // --- Variables ---
 
 static void report_unknown_variable(Checker *checker, Token name) {
+    // Un local de fichier déclaré plus bas existe, mais il est calculé plus tard.
+    for (const Statement *global = checker->module->globals; global != NULL;
+         global = global->next) {
+        if (checker->in_global && same_name(global->token, name)) {
+            diagnostic_report_source(error_at(checker, name), DIAG_GLOBAL_TOO_EARLY,
+                                     token_text(name));
+            return;
+        }
+    }
     Suggestion suggestion = start_suggestion(name);
     for (const Variable *variable = checker->variables; variable != NULL;
          variable = variable->previous) {
@@ -417,6 +426,9 @@ static bool expect_argument_count(Checker *checker, const Expression *call,
          argument = argument->next) {
         count++;
     }
+    if (maximum == 0 && call->kind == EXPRESSION_METHOD_CALL) {
+        return false; // Il manque self : déjà signalé dans la méthode.
+    }
     if (call->kind == EXPRESSION_METHOD_CALL) {
         // Ce qui est avant les deux-points n'est pas un argument pour l'auteur.
         count--;
@@ -438,7 +450,9 @@ static void check_arguments(Checker *checker, Expression *call,
     for (const Parameter *parameter = function->parameters; parameter != NULL;
          parameter = parameter->next) {
         maximum++;
-        if (parameter->type->kind != TYPE_OPTIONAL) {
+        // Un type inconnu est peut-être un T? mal écrit, déjà signalé.
+        if (parameter->type->kind != TYPE_OPTIONAL &&
+            parameter->type->kind != TYPE_UNKNOWN) {
             minimum = maximum;
         }
     }
@@ -466,7 +480,8 @@ static bool is_printable(const Type *type) {
            type->kind == TYPE_UNKNOWN;
 }
 
-// Les fonctions fournies ont toutes un seul argument.
+// print, int, float et string ont toutes un seul argument. Les autres fonctions fournies
+// sont dans prelude.azr.
 static const Type *check_builtin_call(Checker *checker, const Expression *call) {
     bool valid = expect_argument_count(checker, call, 1, 1);
     Expression *argument = call->arguments;

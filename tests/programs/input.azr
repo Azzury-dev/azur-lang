@@ -1,0 +1,25 @@
+-- Lit son propre texte : voir run_programs.sh.
+function premiere_ligne_avec(mot: string): string?
+  local ligne = read_line()
+  while ligne ~= nil do
+    if ligne:find(mot) ~= nil then
+      return ligne
+    end
+    ligne = read_line()
+  end
+  return nil
+end
+
+function main()
+  read_line()
+  local ligne = premiere_ligne_avec("while")
+  if ligne ~= nil then
+    print(ligne)
+  end
+  print(premiere_ligne_avec("introu" .. "vable") == nil)
+  local arguments = program_args()
+  for i = 1, #arguments do
+    print(arguments[i] .. arguments:join("+"))
+  end
+  print(#program_args())
+end

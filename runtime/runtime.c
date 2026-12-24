@@ -581,7 +581,7 @@ static bool is_stack_overflow(const char *address) {
     }
     // Marge des deux côtés : le système place aussi l'environnement dans la pile, et une
     // fonction peut écrire un peu au-delà de la fin.
-    const int64_t margin = 4 * 1024 * 1024;
+    const int64_t margin = 8 * 1024 * 1024;
     int64_t distance = (stack_start - address) - (int64_t)limit.rlim_cur;
     return distance > -margin && distance < margin;
 }

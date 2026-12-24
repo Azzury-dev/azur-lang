@@ -44,7 +44,8 @@ for source in tests/valid/*.azr; do
 done
 
 for source in tests/programs/*.azr; do
-    actual=$("$compiler" run "$source" 2>&1; echo "[code $?]")
+    # Le programme reçoit son propre texte comme entrée.
+    actual=$("$compiler" run "$source" <"$source" 2>&1; echo "[code $?]")
     check "$source" "${source%.azr}.expected" 0 0 "$actual"
 done
 

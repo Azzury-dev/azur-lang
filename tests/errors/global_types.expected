@@ -1,5 +1,5 @@
 tests/errors/global_types.azr:1:11: erreur E0150 : un local en haut d'un fichier ne peut pas appeler une fonction de ce fichier : 'f'
-tests/errors/global_types.azr:2:11: erreur E0101 : variable inconnue : 'c'
+tests/errors/global_types.azr:2:11: erreur E0152 : ce local de fichier n'a pas encore de valeur ici, déclare-le plus haut : 'c'
 tests/errors/global_types.azr:4:7: erreur E0104 : variable déjà déclarée dans ce bloc : 'c' (ligne 3)
 tests/errors/global_types.azr:5:7: erreur E0120 : ce nom est déjà celui d'une fonction : 'f'
 tests/errors/global_types.azr:6:19: erreur E0111 : mauvais type pour la variable 'd' : string attendu, int reçu

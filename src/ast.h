@@ -18,7 +18,8 @@
 #include <stdbool.h>
 #include <stdio.h>
 
-// Fonctions fournies par Azur.
+// Fonctions que le compilateur connaît, car elles acceptent plusieurs types. Les autres
+// fonctions fournies sont dans prelude.azr.
 typedef enum {
     BUILTIN_NONE,
     BUILTIN_PRINT,

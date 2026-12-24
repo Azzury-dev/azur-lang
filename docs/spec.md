@@ -358,7 +358,7 @@ La v0.1 étend certaines de ces règles à `float` et `string` : voir la section
 
 ### Détails de la v0.2.1
 
-- **`local` en haut d’un fichier** : visible dans tout le fichier, même avant sa ligne. Les valeurs sont calculées dans l’ordre, avant `main`. Leur calcul ne peut pas appeler une fonction du même fichier, qui pourrait lire un `local` encore sans valeur.
+- **`local` en haut d’un fichier** : visible dans tout le fichier, même avant sa ligne. Les valeurs sont calculées dans l’ordre, avant `main` : l’une ne peut donc pas utiliser un `local` de fichier placé plus bas. Leur calcul ne peut pas appeler une fonction du même fichier, qui pourrait lire un `local` encore sans valeur.
 - **`T?` en haut d’un fichier** : tester `nil` ne compte pas, comme pour un champ. Il faut d’abord copier la valeur dans une variable.
 - **Arguments facultatifs** : les derniers paramètres de type `T?` peuvent manquer dans un appel, et valent alors `nil`.
 - **`s:sub(i, j)`** : octets `i` à `j`, comme en Lua. `j` vaut `-1` s’il manque. Un nombre négatif compte depuis la fin.
@@ -369,8 +369,8 @@ La v0.1 étend certaines de ces règles à `float` et `string` : voir la section
 - **`s:to_int()` et `s:to_float()`** : renvoient `int?` et `float?`, ou `nil` si le texte n’est pas un nombre qui tient dans ce type. Les espaces autour sont permis. `"3.0"` n’est pas un `int`.
 - **`read_line()`** : ligne suivante de l’entrée, sans son retour à la ligne, ou `nil` à la fin.
 - **`program_args()`** : `{string}` qui contient les arguments, sans le nom du programme. `azur run main.azr a b` les transmet.
-- **Récursion infinie** : le programme s’arrête avec l’erreur E0210. Tous les `print` déjà faits sont affichés. Avec `ulimit -s unlimited`, cette erreur n’existe pas.
-- **Noms réservés ajoutés** : `read_line`, `program_args` et les méthodes ci-dessus.
+- **Récursion infinie** : le programme s’arrête avec l’erreur E0210. Tous les `print` déjà faits sont affichés. Une fonction qui finit par `return f(n)` compte comme une autre : elle ne devient jamais une boucle, et peut donc remplir la pile. Avec `ulimit -s unlimited`, cette erreur n’existe pas.
+- **Noms réservés ajoutés** : `read_line` et `program_args`. Les méthodes ci-dessus ne peuvent pas être redéfinies sur le même type, mais leurs noms restent libres ailleurs.
 
 ### Test comparatif à la v0.2
 

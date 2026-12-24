@@ -37,7 +37,8 @@ fichier.azr → main.c → lexer.c → parser.c → checker.c → codegen.c → 
    (`LLVMVerifyModule`), l'optimise et écrit un fichier objet `.o`.
 
 6. **main.c** lance `cc`, qui assemble ce `.o` et `runtime.o` en exécutable.
-   `runtime.o` vient de `runtime/runtime.c` et doit rester à côté de `azur`.
+   `runtime.o` vient de `runtime/runtime.c`. Lui et `prelude.azr` doivent rester à côté
+   de `azur`.
 
 Les commandes sont dans la table `commands` de `main.c`.
 
@@ -178,8 +179,9 @@ est déjà ouvert.
 ## Les limites connues
 
 Le message d'une récursion infinie (E0210) ne donne pas la ligne : `runtime.c` reçoit
-seulement un signal de Linux (`watch_stack`). Certaines récursions simples, dont l'appel
-est la toute dernière action, deviennent des boucles et ne s'arrêtent jamais.
+seulement un signal de Linux (`watch_stack`). LLVM ne doit pas changer `return f(n)` en
+boucle, sinon la pile ne se remplit jamais : voir `disable-tail-calls` dans
+`declare_function`.
 
 ## Les erreurs
 

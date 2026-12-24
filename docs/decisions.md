@@ -57,3 +57,4 @@ Robin a validé les choix de la v0.1 et de la v0.2 le 24 décembre 2026.
 | Arguments | `program_args()`, sans le nom du programme | `arg` de Lua serait une variable globale. |
 | `local` de fichier | Son calcul ne peut pas appeler une fonction du même fichier | Cette fonction pourrait lire un `local` qui n'a pas encore de valeur. |
 | Récursion infinie | Signal intercepté, message sans ligne | Un contrôle à chaque appel ralentissait `fib(40)` de 22 %. |
+| `return f(n)` | Ne devient jamais une boucle, contrairement à Lua | Sinon une récursion infinie, erreur fréquente, tournerait sans rien dire. |

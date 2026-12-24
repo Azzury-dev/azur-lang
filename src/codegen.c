@@ -1425,11 +1425,17 @@ static void declare_function(Codegen *codegen, Function *function) {
     LLVMTypeRef type = LLVMFunctionType(result_type, types, count, false);
     char *name = binary_name(function);
     function->code = LLVMAddFunction(codegen->module, name, type);
-    // Rendre les autres internes permet
-    // à LLVM de les fusionner avec leurs appels ou de les retirer.
+    // Une fonction interne n'est pas visible hors du programme : LLVM peut la fusionner
+    // avec ses appels, ou la retirer.
     if (ast_is_extern(function)) {
         extend_bools(codegen, function->code, types, count);
-    } else if (strcmp(name, FUNCTION_PREFIX "main") != 0) {
+    } else {
+        // LLVM changerait « return f(n) » en boucle : une récursion infinie tournerait
+        // alors sans fin, au lieu de s'arrêter avec l'erreur E0210.
+        const char *attribute = "disable-tail-calls";
+        LLVMAddAttributeAtIndex(function->code, LLVMAttributeFunctionIndex,
+                                LLVMCreateStringAttribute(codegen->context, attribute,
+                                                          strlen(attribute), "true", 4));
         LLVMSetLinkage(function->code, LLVMInternalLinkage);
     }
     free(name);
@@ -1481,10 +1487,14 @@ static void declare_globals(Codegen *codegen, Statement *global) {
     for (; global != NULL; global = global->next) {
         Variable *variable = &global->variable;
         LLVMTypeRef type = llvm_type(codegen, variable->type);
-        LLVMValueRef storage = LLVMAddGlobal(codegen->module, type, ".global");
+        // Le point évite un conflit avec un nom du runtime ou du C, comme azur_start.
+        size_t size = strlen(".global.") + variable->name.length + 1;
+        char *name = allocate(size);
+        snprintf(name, size, ".global.%.*s", (int)variable->name.length, variable->name.start);
+        LLVMValueRef storage = LLVMAddGlobal(codegen->module, type, name);
+        free(name);
         LLVMSetInitializer(storage, LLVMConstNull(type));
         LLVMSetLinkage(storage, LLVMInternalLinkage);
-        LLVMSetValueName2(storage, variable->name.start, variable->name.length);
         variable->storage = storage;
     }
 }

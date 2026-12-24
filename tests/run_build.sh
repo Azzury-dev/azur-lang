@@ -68,7 +68,7 @@ expect "code si le linker échoue" $? 1
 expect "code si la sortie est pleine" $? 1
 
 expect "--llvm montre main" \
-    "$("$compiler" --llvm "$directory/source/simple.azr" | grep -c 'define void @azur_fn_main')" 1
+    "$("$compiler" --llvm "$directory/source/simple.azr" | grep -c 'define internal void @azur_fn_main')" 1
 expect "fichiers temporaires" "$(ls -A "$TMPDIR")" ""
 
 # extern avec une bibliothèque à nous, hors des dossiers habituels du linker.
@@ -152,6 +152,23 @@ function main()
 end
 FIN
 "$compiler" build "$directory/source/infini.azr"
+cat >"$directory/source/boucle.azr" <<'FIN'
+function f(n: int): int
+  return g(n)
+end
+function g(n: int): int
+  return f(n)
+end
+function main()
+  print("avant")
+  print(f(1))
+end
+FIN
+"$compiler" build "$directory/source/boucle.azr"
+expect "récursion infinie en fin de fonction" \
+    "$(timeout 10 "$directory/source/boucle" 2>&1; echo $?)" "avant
+azur: erreur E0210 : trop d'appels imbriqués, sans doute une récursion infinie
+1"
 for size in 256 1000 8192; do
     message=$(ulimit -s $size; "$directory/source/infini" 2>&1 >"$directory/infini.txt"; echo "$?")
     expect "récursion infinie, pile de $size Ko" "$message" \

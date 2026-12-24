@@ -2,6 +2,8 @@
 type Boite = { nom: string, suivante: Boite? }
 
 local compteur = 0
+local azur_start = 1 -- Un nom du runtime ne doit gêner personne.
+local malloc = "m" .. string(azur_start)
 local noms: {string} = { "a" .. string(1), "b" }
 local peut_etre: string? = nil
 local total = #noms + 10
@@ -36,6 +38,7 @@ end
 
 function main()
   print(total)
+  print(malloc)
   print(noms[1] .. remplacer("c") .. noms[1])
   print(remplacer(noms[1]) .. noms[1])
   print(remplacer(boite.nom) .. boite.nom)

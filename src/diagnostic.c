@@ -100,6 +100,7 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_RESERVED_EXTERN] = {"E0149", "nom réservé à Azur, impossible pour une fonction extern"},
     [DIAG_CALL_IN_GLOBAL] = {"E0150", "un local en haut d'un fichier ne peut pas appeler une fonction de ce fichier"},
     [DIAG_PROVIDED_METHOD] = {"E0151", "méthode fournie par Azur, impossible à redéfinir"},
+    [DIAG_GLOBAL_TOO_EARLY] = {"E0152", "ce local de fichier n'a pas encore de valeur ici, déclare-le plus haut"},
     [DIAG_USAGE] = {"E0901", "utilisation : azur COMMANDE fichier.azr\n"
                    "  build   crée l'exécutable\n"
                    "  run     compile puis lance (la suite est donnée au programme)\n"
