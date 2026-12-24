@@ -13,17 +13,18 @@ ce fichier. `git log` donne le détail de ce qui est fini.
 - v0.2.1 (tag `v0.2.1`) : textes, clavier, `local` de fichier, récursion infinie.
 - Test avec des IA neuves, deux tours (`docs/test-ia.md`).
 - Vitesse de `strings` et `structs` : au niveau de JavaScript ou mieux.
+- v0.3 (tag `v0.3`) : `error`, `pcall`, contrats, `--release`, modules.
 
 ## En cours
 
-v0.3 : `error`, `pcall`, contrats, modules.
+v0.4 : dictionnaires, `weak`, `any`, `azur fmt`.
 
 ## Reste à faire
 
 - Test comparatif avec Rust, qui n'est pas installé.
-- v0.4 : dictionnaires, `any`, `weak`, `azur fmt`.
 
 ## Limites connues
 
 - Deux tables qui se désignent l'une l'autre ne sont jamais libérées (`weak`, v0.4).
+- Un `pcall` dans le programme ralentit les appels de fonctions : 18 % sur `fib(40)`.
 - Une récursion infinie donne un message sans ligne ni colonne.
