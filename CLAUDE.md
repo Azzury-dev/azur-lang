@@ -38,6 +38,7 @@ understand, not the cleverest one.
 - runtime/coroutine.c: the C part of std/coroutine.
 - runtime/network.c: the C part of std/http and std/websocket, the only file that uses libcurl.
 - Makefile: build, tests, Valgrind.
+- editors/vscode/: colors and errors in VS Code. .github/workflows/: tests at each push.
 - examples/: programs to try. benchmarks/: comparison programs and their results.
 - Short functions (aim for 40 lines at most), one job each.
 - Explicit names.

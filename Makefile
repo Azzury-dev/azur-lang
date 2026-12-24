@@ -2,6 +2,8 @@
 # make test       runs all the tests
 # make valgrind   reruns the tests looking for leaks and invalid accesses
 # make asan       same search with AddressSanitizer, without Valgrind
+# make install    installs azur in ~/.local (make install PREFIX=/other/folder)
+# make uninstall  removes it
 # make clean      removes build/
 
 CC = gcc
@@ -84,9 +86,24 @@ asan: $(RUNTIME) $(LIBRARY) | build
 	tests/run_format.sh build/azur_asan
 	tests/run_packages.sh build/azur_asan
 
+# azur looks for its files beside the real executable: the link in bin leads there.
+PREFIX = $(HOME)/.local
+INSTALLED = $(DESTDIR)$(PREFIX)/lib/azur
+
+install: build/azur
+	rm -rf "$(INSTALLED)"
+	mkdir -p "$(INSTALLED)" "$(DESTDIR)$(PREFIX)/bin"
+	cp -r build/azur build/runtime.o build/library.a build/prelude.azr build/std "$(INSTALLED)"
+	ln -sf ../lib/azur/azur "$(DESTDIR)$(PREFIX)/bin/azur"
+	@echo "Installed: $(PREFIX)/bin/azur"
+
+uninstall:
+	rm -rf "$(INSTALLED)"
+	rm -f "$(DESTDIR)$(PREFIX)/bin/azur"
+
 clean:
 	rm -rf build
 
 -include $(wildcard build/*.d)
 
-.PHONY: all test valgrind asan clean
+.PHONY: all test valgrind asan install uninstall clean

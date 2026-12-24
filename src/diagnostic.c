@@ -159,7 +159,8 @@ static const DiagnosticText diagnostic_texts[] = {
                    "  azur add ADDRESS     adds a package: user/repo, user/repo@1.2.0, ../folder\n"
                    "  azur remove NAME     removes a package\n"
                    "  azur install         installs what azur.toml asks for\n"
-                   "  azur update [NAME]   moves to the latest compatible versions"},
+                   "  azur update [NAME]   moves to the latest compatible versions\n"
+                   "Also: azur --version, azur --help"},
     [DIAG_CANNOT_READ_FILE] = {"E0902", "cannot read the file"},
     [DIAG_OUT_OF_MEMORY] = {"E0903", "out of memory"},
     [DIAG_INTERNAL] = {"E0904", "internal compiler error"},
@@ -575,6 +576,10 @@ void diagnostic_report_unreadable_file(Diagnostics *diagnostics) {
     Report report;
     start_report(&report, (SourcePosition){diagnostics, 0, 0}, DIAG_CANNOT_READ_FILE);
     finish_report(&report, (SourceText){0});
+}
+
+void diagnostic_print_help(void) {
+    puts(diagnostic_texts[DIAG_USAGE].message);
 }
 
 void diagnostic_report_tool(DiagnosticKind kind, const char *detail) {

@@ -495,6 +495,12 @@ v0.1 extends some of these rules to `float` and `string`: see the next section.
 - **`std/websocket`**: `websocket.connect(url, headers, timeout)` gives a `websocket.Socket`. `socket:send(text)`, `socket:receive(timeout)`, `socket:close(code)`, `socket:is_open()`, `socket:close_code()`. `receive` gives `nil` if nothing came in time, or if the connection is closed. Without a timeout, it waits as long as needed. The pings of the server get their answer during `receive`. A socket that nothing refers to is closed. A message of more than 100 MB closes the connection, with the code 1009. `close` accepts 1000, or 3000 to 4999, and waits one second at most for the other side.
 - **libcurl**: only the programs that import one of these two need it. The certificates of `https://` and `wss://` are always checked.
 
+### Details of v0.8
+
+- **`make install`**: `azur` in `~/.local/bin`, its files in `~/.local/lib/azur`. `PREFIX` changes the folder. `azur` works from any folder.
+- **`azur --version`** prints `azur 0.8.0`, **`azur --help`** the list of commands.
+- **`editors/vscode`**: colors, and the errors of `azur check --json` when a file is opened or saved.
+
 ### Comparative test at v0.2
 
 Five small programs are written in Azur, Python, JavaScript and Rust. Three measurements decide what comes next: speed, code length and the number of attempts by the AI before a correct program. If Azur wins on none, the project stops or changes its goal.

@@ -18,6 +18,7 @@
 #include "memory.h"
 #include "modules.h"
 #include "packages.h"
+#include "version.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -351,9 +352,21 @@ static bool run_compiler(int argc, char **argv) {
     return success;
 }
 
+// azur --help and azur --version. Returns false if it is another command.
+static bool run_information(int argc, char **argv) {
+    bool is_help = argc == 2 && strcmp(argv[1], "--help") == 0;
+    bool is_version = argc == 2 && strcmp(argv[1], "--version") == 0;
+    if (is_help) {
+        diagnostic_print_help();
+    } else if (is_version) {
+        puts("azur " AZUR_VERSION);
+    }
+    return is_help || is_version;
+}
+
 int main(int argc, char **argv) {
-    bool success;
-    if (!run_package_command(argc, argv, &success)) {
+    bool success = true;
+    if (!run_information(argc, argv) && !run_package_command(argc, argv, &success)) {
         success = run_compiler(argc, argv);
     }
     codegen_shutdown();

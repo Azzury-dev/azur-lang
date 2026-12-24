@@ -1,0 +1,44 @@
+{
+  "name": "azur",
+  "displayName": "Azur",
+  "description": "Colors and errors for the Azur language (.azr files)",
+  "version": "0.8.0",
+  "publisher": "azzury-dev",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "https://github.com/Azzury-dev/azur-lang.git" },
+  "engines": { "vscode": "^1.75.0" },
+  "categories": ["Programming Languages", "Linters"],
+  "activationEvents": ["onLanguage:azur"],
+  "main": "./extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": { "supported": true }
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "azur",
+        "aliases": ["Azur"],
+        "extensions": [".azr"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "azur",
+        "scopeName": "source.azur",
+        "path": "./syntaxes/azur.tmLanguage.json"
+      }
+    ],
+    "configuration": {
+      "title": "Azur",
+      "properties": {
+        "azur.path": {
+          "type": "string",
+          "default": "azur",
+          "scope": "machine",
+          "description": "The azur command: a name in the PATH, or a full path."
+        }
+      }
+    }
+  }
+}

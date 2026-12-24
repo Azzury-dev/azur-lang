@@ -1,0 +1,26 @@
+# Runs the tests at each push, in the same system as the development computer.
+name: tests
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    container: archlinux:latest
+    env:
+      # Valgrind needs the debugging information of the C library.
+      DEBUGINFOD_URLS: https://debuginfod.archlinux.org
+    steps:
+      - name: Install the tools
+        run: pacman -Syu --noconfirm base-devel llvm curl git python valgrind debuginfod
+      - uses: actions/checkout@v4
+      - name: Build
+        run: make
+      - name: Tests
+        run: make test
+      - name: Tests with AddressSanitizer
+        run: make asan

@@ -1,0 +1,68 @@
+{
+  "scopeName": "source.azur",
+  "name": "Azur",
+  "patterns": [{ "include": "#code" }],
+  "repository": {
+    "code": {
+      "patterns": [
+        { "name": "comment.line.double-dash.azur", "match": "--.*$" },
+        { "include": "#string" },
+        { "include": "#text" },
+        { "name": "constant.numeric.azur", "match": "\\b\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?\\b" },
+        { "name": "constant.language.azur", "match": "(?<![.:])\\b(?:true|false|nil)\\b" },
+        {
+          "match": "\\b(function)\\s+(?:(\\w+|\\{[^}]*\\})(\\.))?([A-Za-z_]\\w*)",
+          "captures": {
+            "1": { "name": "keyword.declaration.function.azur" },
+            "2": { "name": "entity.name.type.azur" },
+            "4": { "name": "entity.name.function.azur" }
+          }
+        },
+        {
+          "match": "^\\s*(?:(export)\\s+)?(type)\\s+([A-Za-z_]\\w*)\\s*(?==)",
+          "captures": {
+            "1": { "name": "keyword.other.azur" },
+            "2": { "name": "keyword.declaration.type.azur" },
+            "3": { "name": "entity.name.type.azur" }
+          }
+        },
+        { "name": "keyword.control.azur", "match": "(?<![.:])\\b(?:break|continue|do|else|elseif|end|for|if|in|return|then|while)\\b" },
+        { "name": "keyword.operator.word.azur", "match": "(?<![.:])\\b(?:and|not|or)\\b" },
+        { "name": "keyword.declaration.azur", "match": "(?<![.:])\\b(?:function|local)\\b" },
+        { "name": "keyword.other.azur", "match": "(?<![.:])\\b(?:as|ensures|export|extern|import|requires|weak)\\b" },
+        { "name": "support.type.azur", "match": "(?<![.:])\\b(?:any|bool|c_int|c_pointer|c_string|float|int|string)\\b(?!\\s*\\()" },
+        { "name": "support.function.azur", "match": "(?<![.:])\\b(?:char|error|float|int|ipairs|pairs|pcall|print|program_args|read_line|read_lines|string|type)\\b(?=\\s*\\()" },
+        { "name": "entity.name.function.call.azur", "match": "\\b[A-Za-z_]\\w*(?=\\s*\\()" },
+        { "name": "keyword.operator.azur", "match": "->|\\.\\.=?|[+*-]=|==|~=|<=|>=|//|[-+*/%#<>=?]" }
+      ]
+    },
+    "string": {
+      "name": "string.quoted.double.azur",
+      "begin": "\"",
+      "end": "\"|$",
+      "patterns": [{ "include": "#escape" }]
+    },
+    "text": {
+      "name": "string.interpolated.azur",
+      "begin": "`",
+      "end": "`",
+      "patterns": [
+        { "include": "#escape" },
+        {
+          "name": "meta.embedded.azur",
+          "begin": "\\{",
+          "end": "\\}",
+          "beginCaptures": { "0": { "name": "punctuation.section.embedded.azur" } },
+          "endCaptures": { "0": { "name": "punctuation.section.embedded.azur" } },
+          "patterns": [{ "include": "#braces" }, { "include": "#code" }]
+        }
+      ]
+    },
+    "braces": {
+      "begin": "\\{",
+      "end": "\\}",
+      "patterns": [{ "include": "#braces" }, { "include": "#code" }]
+    },
+    "escape": { "name": "constant.character.escape.azur", "match": "\\\\." }
+  }
+}

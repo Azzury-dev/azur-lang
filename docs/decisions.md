@@ -189,3 +189,12 @@ So the priorities are the library and `x or value`, before the shortcuts.
 | Network | Through libcurl, one call at a time | Certificates, proxies and compression are difficult to do well. Waiting is the simplest to read. With several things to watch, `receive(timeout)` gives back control. |
 | Lost WebSocket connection | `receive` gives `nil` and `close_code` 1006, as in browsers | A server that leaves is not a mistake of the program. |
 | `library.a` | An archive in place of `library.o` | The linker takes `network.o`, and so libcurl, only if it is needed. |
+
+## v0.8
+
+| Subject | Decision | Reason |
+| --- | --- | --- |
+| Installed files | All in `lib/azur`, and a link in `bin` | `azur` finds its files beside the real executable, installed or in `build/`. |
+| VS Code extension | A single JavaScript file, without dependency nor build step | Installed with a link, and easy to read. |
+| `azur.path` | Cannot be set by an opened project | A project could otherwise run its own program. |
+| Checked files | When opened and saved, not at each key | `azur check` reads the files on disk. |

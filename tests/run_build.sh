@@ -235,6 +235,24 @@ for options in "check $directory/source/full.azr --json" "--tree $directory/sour
     expect "full output: $options" "$?" 1
 done
 
+# make install: azur works from any folder, through the link in bin.
+prefix=$directory/installed
+make install PREFIX="$prefix" >/dev/null
+mkdir -p "$directory/elsewhere"
+cat >"$directory/elsewhere/main.azr" <<'END'
+import "std/json" as json
+function main()
+  print(json.encode({ 1, 2 }))
+end
+END
+expect "installed compiler" \
+    "$(cd "$directory/elsewhere" && "$prefix/bin/azur" run main.azr 2>&1)" "[1,2]"
+expect "azur --version" "$("$prefix/bin/azur" --version)" \
+    "azur $(sed -n 's/^#define AZUR_VERSION "\(.*\)"$/\1/p' src/version.h)"
+expect "azur --help" "$("$prefix/bin/azur" --help | head -n 1)" "usage: azur COMMAND file.azr"
+make uninstall PREFIX="$prefix" >/dev/null
+expect "make uninstall" "$(find "$prefix" -type f -o -type l)" ""
+
 if [ "$failures" -gt 0 ]; then
     echo "build and run: $failures failure(s)"
     exit 1

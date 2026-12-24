@@ -1,9 +1,9 @@
 #!/bin/sh
-# Role: compile all the examples of docs/ai-guide.md.
+# Role: compile all the examples of docs/ai-guide.md and README.md.
 # Receives: the compiler to test, for example build/azur.
 # Produces: the errors found, and exit code 1 if there are any.
 #
-# Each ```lua block of the guide must be a complete program.
+# Each ```lua block must be a complete program.
 
 compiler=$1
 directory=build/guide
@@ -13,7 +13,7 @@ mkdir -p "$directory"
 awk -v directory="$directory" '
     /^```lua$/ { count++; file = directory "/example" count ".azr"; next }
     /^```$/    { file = ""; next }
-    file != "" { print > file }' docs/ai-guide.md
+    file != "" { print > file }' docs/ai-guide.md README.md
 
 failures=0
 count=0

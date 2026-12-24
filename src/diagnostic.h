@@ -222,6 +222,9 @@ void diagnostic_report_misplaced_not(SourcePosition position,
 void diagnostic_report_unreadable_file(Diagnostics *diagnostics);
 
 // Error unrelated to the source code, always as text. detail may be NULL.
+// azur --help.
+void diagnostic_print_help(void);
+
 void diagnostic_report_tool(DiagnosticKind kind, const char *detail);
 
 #endif
