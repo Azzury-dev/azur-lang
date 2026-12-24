@@ -1,0 +1,8 @@
+-- L'optimiseur réduit ces tests au dernier bit de i : les autres bits ne doivent
+-- pas arriver jusqu'au runtime.
+function main()
+  for i = 1, 4 do
+    print(string(i % 2 ~= 0))
+    print(i % 2 ~= 0)
+  end
+end

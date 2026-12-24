@@ -70,6 +70,7 @@ typedef struct {
     size_t length;
     int line;             // À partir de 1.
     int column;           // À partir de 1, en caractères et non en octets.
+    int end_column;       // Colonne juste après le jeton.
     int64_t int_value;    // Seulement pour TOKEN_INTEGER.
     double float_value;   // Seulement pour TOKEN_FLOAT.
     DiagnosticKind error; // Seulement pour TOKEN_ERROR.

@@ -127,14 +127,14 @@ static void release(const Codegen *codegen, LLVMValueRef object) {
 }
 
 // Règle 1 : seule la lecture d'une variable prête son objet.
-static bool is_lent(const Expression *expression) {
+static bool reads_variable(const Expression *expression) {
     return expression->kind == EXPRESSION_VARIABLE;
 }
 
 // À appeler quand value, le résultat de expression, ne sert plus.
 static void release_temporary(const Codegen *codegen, const Expression *expression,
                               LLVMValueRef value) {
-    if (is_counted(expression->type) && !is_lent(expression)) {
+    if (is_counted(expression->type) && !reads_variable(expression)) {
         release(codegen, value);
     }
 }
@@ -328,7 +328,7 @@ static LLVMValueRef generate_expression(Codegen *codegen, const Expression *expr
 // Comme generate_expression, mais l'appelant possède toujours le résultat.
 static LLVMValueRef generate_owned(Codegen *codegen, const Expression *expression) {
     LLVMValueRef value = generate_expression(codegen, expression);
-    if (is_counted(expression->type) && is_lent(expression)) {
+    if (is_counted(expression->type) && reads_variable(expression)) {
         retain(codegen, value);
     }
     return value;
@@ -901,11 +901,27 @@ static void generate_function(Codegen *codegen, Function *function) {
 
 // --- Module ---
 
+// Un bool tient sur 1 bit pour LLVM, mais sur un octet entier pour le C. Sans
+// l'attribut zeroext, les 7 autres bits pourraient valoir n'importe quoi.
+static void extend_bool(Codegen *codegen, LLVMValueRef function, unsigned parameter) {
+    const char *name = "zeroext";
+    unsigned kind = LLVMGetEnumAttributeKindForName(name, strlen(name));
+    // Le numéro 0 désigne le résultat : les paramètres commencent à 1.
+    LLVMAddAttributeAtIndex(function, parameter + 1,
+                            LLVMCreateEnumAttribute(codegen->context, kind, 0));
+}
+
 static LLVMValueRef declare_runtime_function(Codegen *codegen, const char *name,
                                              LLVMTypeRef result, LLVMTypeRef *parameters,
                                              unsigned count) {
     LLVMTypeRef type = LLVMFunctionType(result, parameters, count, false);
-    return LLVMAddFunction(codegen->module, name, type);
+    LLVMValueRef function = LLVMAddFunction(codegen->module, name, type);
+    for (unsigned i = 0; i < count; i++) {
+        if (parameters[i] == codegen->bool_type) {
+            extend_bool(codegen, function, i);
+        }
+    }
+    return function;
 }
 
 // Fonction à un seul argument, sans résultat.

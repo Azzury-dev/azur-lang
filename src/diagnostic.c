@@ -173,6 +173,15 @@ static void close_message(Report *report) {
 }
 
 // suggestion est le texte de remplacement donné en JSON, ou un texte vide.
+// Un message peut citer un texte du source, avec des caractères de contrôle qui
+// changeraient l'affichage du terminal.
+static void print_visible(const char *text, size_t length) {
+    for (size_t i = 0; i < length; i++) {
+        unsigned char c = (unsigned char)text[i];
+        fputc(c < 0x20 || c == 0x7F ? '?' : c, stderr);
+    }
+}
+
 static void finish_report(Report *report, SourceText suggestion) {
     SourcePosition position = report->position;
     close_message(report);
@@ -183,7 +192,7 @@ static void finish_report(Report *report, SourceText suggestion) {
     } else {
         fprintf(stderr, "%s:%d:%d: erreur %s : ", position.diagnostics->file,
                 position.line, position.column, report->code);
-        fwrite(report->buffer, 1, report->length, stderr);
+        print_visible(report->buffer, report->length);
         fputc('\n', stderr);
     }
     free(report->buffer);

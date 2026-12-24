@@ -1,6 +1,6 @@
 # Architecture du compilateur
 
-État : v0 complète.
+État : v0.1 complète.
 
 ## Outils utilisés
 
@@ -20,7 +20,7 @@ fichier.azr → main.c → lexer.c → parser.c → checker.c → codegen.c → 
 1. **main.c** lit tout le fichier en mémoire. Ce texte reste chargé jusqu'à la
    fin, car les jetons pointent dedans au lieu de le copier.
 2. **lexer.c** découpe le texte. Chaque appel à `lexer_next` renvoie un `Token` :
-   son genre, son texte, sa ligne, sa colonne et sa valeur si c'est un entier.
+   son genre, son texte, sa ligne, sa colonne et sa valeur si c'est un nombre.
    Les espaces et les commentaires disparaissent ici.
 3. **parser.c** demande les jetons un par un et construit l'arbre décrit dans
    `ast.h` : un `Program` contient des `Function`, qui contiennent des

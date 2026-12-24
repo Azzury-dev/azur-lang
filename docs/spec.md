@@ -277,6 +277,8 @@ Chaque version doit compiler de vrais programmes avant de passer à la suivante.
 
 ### Détails de la v0
 
+La v0.1 étend certaines de ces règles à `float` et `string` : voir la section suivante.
+
 - **Opérateurs** : `+ - * // %`, le moins unaire `-x`, `== ~= < <= > >=`, `and or not`.
 - **Priorités**, de la plus faible à la plus forte, comme en Lua : `or`, puis `and`, puis les comparaisons, puis `+ -`, puis `* // %`, puis `not` et le moins unaire. `not a == b` signifie donc `(not a) == b`.
 - **Associativité** : à priorité égale, on calcule de gauche à droite. `1 - 2 - 3` signifie `(1 - 2) - 3`.

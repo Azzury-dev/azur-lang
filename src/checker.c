@@ -538,6 +538,7 @@ static void check_assign(Checker *checker, Statement *statement) {
     if (statement->target->is_counter) {
         diagnostic_report_source(error_at(checker, statement->token),
                                  DIAG_COUNTER_ASSIGNED, token_text(statement->token));
+        return;
     }
     expect_type(checker, statement->value, statement->target->type,
                 DIAG_WRONG_VALUE, statement->token);

@@ -128,8 +128,8 @@ void azur_rt_release(Object *object) {
 
 #define FLOAT_TEXT_SIZE 32
 
-// Écrit value avec le moins de chiffres possible, sans perdre d'information : le
-// texte relu redonne exactement la même valeur.
+// Écrit value avec 15 à 17 chiffres, sans perdre d'information : le texte relu
+// redonne exactement la même valeur.
 static void format_float(double value, char text[FLOAT_TEXT_SIZE]) {
     if (isnan(value)) {
         // printf écrirait parfois « -nan », un signe qui n'a pas de sens ici.

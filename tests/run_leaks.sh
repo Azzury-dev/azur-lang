@@ -12,10 +12,15 @@ rm -rf "$directory"
 mkdir -p "$directory/logs"
 cp tests/programs/*.azr "$directory"
 
+# Boucle séparée : dans celle d'après, à gauche d'un |, exit ne quitterait pas le
+# script.
+for source in "$directory"/*.azr; do
+    "$compiler" build "$source" || exit 1
+done
+
 for source in "$directory"/*.azr; do
     program=${source%.azr}
     name=$(basename "$program")
-    "$compiler" build "$source" || exit 1
     case $(tail -n 1 "tests/programs/$name.expected") in
     "[code 0]") echo "--leak-check=full $program" ;;
     *) echo "--leak-check=no $program" ;;

@@ -18,3 +18,4 @@ proche de Lua, compatible avec un futur transpileur Luau.
 | `string("a")` | Erreur de compilation | Conversion inutile, comme `int(n)`. |
 | Texte sur plusieurs lignes | Refusé | Un guillemet oublié est alors signalé sur la bonne ligne. |
 | Octet nul dans un texte | Refusé | Les textes peuvent ainsi être donnés tels quels aux bibliothèques C. |
+| `1e-400` | Devient `0.0`, sans erreur | Comme en Lua : un nombre trop petit est arrondi, comme tout `float`. |

@@ -65,8 +65,7 @@ static SourcePosition error_position(const Parser *parser, DiagnosticKind kind) 
     if (current_is_wrong || current.line == previous.line) {
         return (SourcePosition){parser->diagnostics, current.line, current.column};
     }
-    int after_previous = previous.column + (int)previous.length;
-    return (SourcePosition){parser->diagnostics, previous.line, after_previous};
+    return (SourcePosition){parser->diagnostics, previous.line, previous.end_column};
 }
 
 // Lit le reste du fichier sans l'analyser, pour signaler quand même les

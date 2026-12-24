@@ -195,6 +195,7 @@ static Token begin_token(const Lexer *lexer) {
 
 static Token finish_token(const Lexer *lexer, Token token, TokenKind kind) {
     token.kind = kind;
+    token.end_column = lexer->column;
     token.length = (size_t)(lexer->current - token.start);
     return token;
 }

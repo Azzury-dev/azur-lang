@@ -331,5 +331,10 @@ static bool run_compiler(int argc, char **argv) {
 int main(int argc, char **argv) {
     bool success = run_compiler(argc, argv);
     codegen_shutdown();
+    // Un disque plein, par exemple, n'apparaît qu'ici : printf garde le texte.
+    if (fflush(stdout) != 0 || ferror(stdout)) {
+        diagnostic_report_tool(DIAG_CANNOT_WRITE_FILE, "sortie standard");
+        success = false;
+    }
     return success ? EXIT_SUCCESS : EXIT_FAILURE;
 }

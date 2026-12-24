@@ -71,6 +71,14 @@ expect "--llvm montre main" \
     "$("$compiler" --llvm "$directory/source/simple.azr" | grep -c 'define void @azur_fn_main')" 1
 expect "fichiers temporaires" "$(ls -A "$TMPDIR")" ""
 
+# Une sortie impossible à écrire est un échec, pas un succès.
+write_program "$directory/source/full.azr" 42
+for arguments in "check $directory/source/full.azr --json" "--tree $directory/source/full.azr"; do
+    # Sans guillemets : le chemin de build/tests ne doit pas contenir d'espace.
+    $compiler $arguments >/dev/full 2>/dev/null
+    expect "sortie pleine : $arguments" "$?" 1
+done
+
 if [ "$failures" -gt 0 ]; then
     echo "build et run : $failures échec(s)"
     exit 1
