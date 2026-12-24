@@ -3,6 +3,8 @@
 Chaque ligne est un point que la spec laissait flou. Critères : le plus simple,
 proche de Lua, compatible avec un futur transpileur Luau.
 
+Robin a validé les choix de la v0.1 et de la v0.2 le 24 décembre 2026.
+
 ## v0.1
 
 | Sujet | Décision | Raison |

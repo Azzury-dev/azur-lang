@@ -13,13 +13,15 @@ ce fichier. `git log` donne le détail de ce qui est fini.
 
 ## En cours
 
-Rien.
+v0.2.1 : textes, clavier, `local` de fichier, récursion infinie.
 
 ## Reste à faire
 
-- Faire valider par Robin les choix de `docs/decisions.md`.
 - Test comparatif avec Rust, qui n'est pas installé.
+- `docs/guide-ia.md` et test avec des IA neuves (8 exercices, deux tours).
+- Vitesse de `strings` et `structs` face à JavaScript.
 - v0.3 : `error`, `pcall`, contrats, modules.
+- v0.4 : dictionnaires, `any`, `weak`, `azur fmt`.
 
 ## Limites connues
 

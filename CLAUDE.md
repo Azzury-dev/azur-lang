@@ -31,13 +31,15 @@ et le modifier seul. En cas de doute, choisis la solution la plus simple
 - Tout appel à LLVM reste dans src/codegen.c.
 
 ## Méthode
-- Travail en autonomie jusqu'à la fin de la v0.2, sans attendre d'accord entre
-  les étapes : v0.1 (JSON, for, float, string), puis v0.2 (structs, tableaux, T?,
-  méthodes, extern), puis test comparatif.
+- Travail en autonomie jusqu'à la fin de la v0.4, sans attendre d'accord entre
+  les étapes : v0.2.1 (textes, clavier, local de fichier, récursion infinie), test
+  avec une IA et docs/guide-ia.md, vitesse, v0.3 (error, pcall, contrats, modules),
+  v0.4 (dictionnaires, any, weak, azur fmt).
 - Un commit par fonctionnalité. make test et make asan verts avant chaque
   commit, make valgrind avant chaque tag.
-- Tags locaux v0.1 et v0.2, après relecture par un sous-agent (bugs, fuites,
-  code trop compliqué). Pas de push.
+- Tags locaux v0.2.1, v0.3 et v0.4, après relecture par un sous-agent (bugs,
+  fuites, code trop compliqué). Pas de push, pas de sudo.
+- Avant chaque tag, relance benchmarks/mesurer.py et signale les ralentissements.
 - Ne jamais affaiblir ni supprimer un test pour le faire passer.
 - Point flou : la solution la plus simple, proche de Lua et compatible avec un
   futur transpileur Luau. La noter dans docs/decisions.md avec sa raison.
