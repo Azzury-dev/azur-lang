@@ -4,7 +4,7 @@ After v1.0, a program that compiles must continue to compile and to give the sam
 what is listed here can no longer be removed or changed. Adding remains possible, if no
 existing program changes its meaning.
 
-Nothing is frozen by `v1.0-rc1`: it is the last moment to change something.
+Nothing is frozen by `v1.0-rc1` nor `v1.0-rc2`: it is the last moment to change something.
 
 ## Frozen
 
@@ -22,6 +22,7 @@ Nothing is frozen by `v1.0-rc1`: it is the last moment to change something.
 6. **Arrays**: from 1, an index outside stops the program. `t[#t + 1] = v` adds.
 7. **Dictionaries**: insertion order, `nil` if the key is absent, `#d` counts.
 8. **`nil`**: only in a `T?` or an `any`, known by the tests on a variable. `x or value`.
+   `==` between a `T?` and a `T`.
 9. **Functions**: written types, one result, closures that share their variables, methods
    `function Type.name(self: Type)`, last `T?` and `any` parameters optional.
 10. **Loops**: `for i = a, b, step`, `pairs`, `ipairs`, `while`, `break`, `continue`.
@@ -43,10 +44,10 @@ Not frozen: the text of the errors, the speed, the LLVM code, `--tree`, `--llvm`
 
 Each of these would break programs, or is impossible, after v1. The first four matter most.
 
-1. **Let a program redefine what Azur provides.** Today, `function clamp()` is refused if
-   the prelude has a `clamp`, and so is `function {int}.sum(...)`. So any function added to the
-   prelude in 1.1 would break the programs that already have one with this name. Proposal: the
-   definition of the program wins, without an error.
+1. **Names added to the prelude after v1.** Done in `v1.0-rc2`: a file can redefine a function or a
+   method of Azur. Two cases remain where a new name breaks a program: a variable with the name of
+   a new function (E0120), and an exported method with the name of a new method (E0188). So after
+   v1, prefer `std/...` for a new function, and choose the names of new methods with care.
 2. **Reserve words now**: `match`, `enum`, `const`, `repeat`, `until`, `goto`. A word added later
    breaks the programs that use it as a name.
 3. **`std/http`: a table of options.** `http.request(method, url, body, headers, timeout)` cannot
@@ -63,8 +64,8 @@ Each of these would break programs, or is impossible, after v1. The first four m
 These only accept programs that are refused today. The order comes from the third round of
 `docs/ai-test.md`.
 
-1. **`==` between a `T?` and a `T`.** `nil` is simply different. By far the first cause of errors,
-   and Lua accepts it. The spec forbids it today: to decide by Robin.
+1. **`==` between two `T?`**, equal if both are `nil`. Between a `T?` and a `T`, it is done in
+   `v1.0-rc2`.
 2. **`t:add(v)`**, in place of `t[#t + 1] = v`, asked by three AIs out of four. 74 lines in the 8 programs.
 3. **`t:map(f)`, `t:slice(i, j)`, `t:copy()`, `d:copy()`**. `filter` exists, not these.
 4. **`local x = if a then b else c`**, as in Luau. No choice expression today.

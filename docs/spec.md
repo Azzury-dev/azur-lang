@@ -277,8 +277,9 @@ Each version must compile real programs before moving to the next.
 8. **v0.7**: opaque pointers and Azur functions passed to C, coroutines, `std/http` and `std/websocket`.
 9. **v0.8**: `make install`, README, VS Code extension, automatic tests on GitHub.
 10. **v1.0-rc1**: Discord package and demo bot, second test with an AI, full review, list of what will be frozen.
-11. **v1**: after Robin's real-world trial.
-12. **Afterwards**: Windows, Luau transpiler for Roblox, then a compiler rewritten in Azur, able to compile itself.
+11. **v1.0-rc2**: `==` between a `T?` and a `T`, a file can redefine what Azur provides.
+12. **v1**: after Robin's real-world trial.
+13. **Afterwards**: Windows, Luau transpiler for Roblox, then a compiler rewritten in Azur, able to compile itself.
 
 ### Details of v0
 
@@ -291,9 +292,9 @@ v0.1 extends some of these rules to `float` and `string`: see the next section.
 - **`return`**: always last in its block, with or without a value.
 - **Statements**: only a function call can serve as a statement, not an expression like `x + 1`.
 - **Scope**: a variable is visible until the end of its block. Redeclaring it in the same block is an error, in an inner block it is allowed. `_`, for the values that are not used, can be redeclared everywhere. A file `local` is not visible in the values of the file `local`s written above it, even inside an anonymous function. The parameters belong to the same block as the body of the function.
-- **Types**: the type of a variable never changes. `+ - * // %` and `< <= > >=` need two `int`s. `==` and `~=` need two values of the same type. The conditions of `if` and `while` are `bool`s.
+- **Types**: the type of a variable never changes. `+ - * // %` and `< <= > >=` need two `int`s. `==` and `~=` need two values of the same type, or a `T?` and a `T`. The conditions of `if` and `while` are `bool`s.
 - **`not a == b` with `int`s**: error that suggests `not (a == b)` or `a ~= b`. Same with the other comparisons.
-- **Functions**: a function can be called before its definition. Two functions cannot have the same name, and `print` cannot be redefined. A variable or a parameter cannot have the name of a function of the file, nor `print`.
+- **Functions**: a function can be called before its definition. Two functions of a file cannot have the same name. A file can redefine a function provided by Azur, see "Details of v1.0". A variable or a parameter cannot have the name of a function of the file, nor of a function provided by Azur.
 - **`main`**: mandatory, without parameter or return type.
 - **Function without a return type**: it returns nothing. Using its result is an error, a bare `return` is allowed there.
 - **Function with a return type**: every path must end with a `return` with a value. A `while` never counts as a safe path, even `while true`.
@@ -358,7 +359,7 @@ v0.1 extends some of these rules to `float` and `string`: see the next section.
 - **Not yet possible with `extern`**: functions with a variable number of arguments like `printf`, pointers and C structs.
 - **Keywords added**: `type`, `nil` and `extern`.
 - **`T?`**: a `T` or `nil` is stored directly in a `T?`. The reverse needs a test. `T??` is refused, and so is `local x = nil`, because the type is unknown.
-- **Testing `nil`**: `==` and `~=` compare a `T?` only to `nil`. The compiler then follows the variable: in `if x ~= nil then`, after `if x == nil then return end`, to the right of `x ~= nil and`, after `while x == nil do … end`, or after `x = 5`. Putting a `T?` value back into `x` cancels what was known. A loop that modifies `x`, even with a `T`, also forgets it from its start: use a variable of type `T` then.
+- **Testing `nil`**: `==` and `~=` compare a `T?` to `nil`, or to a `T`: see "Details of v1.0". After a test of `nil`, the compiler then follows the variable: in `if x ~= nil then`, after `if x == nil then return end`, to the right of `x ~= nil and`, after `while x == nil do … end`, or after `x = 5`. Putting a `T?` value back into `x` cancels what was known. A loop that modifies `x`, even with a `T`, also forgets it from its start: use a variable of type `T` then.
 - **`T?` field**: the test only counts for a variable. You must therefore write `local target = p.target`, then test `target`.
 
 ### Details of v0.2.1
@@ -375,7 +376,7 @@ v0.1 extends some of these rules to `float` and `string`: see the next section.
 - **`read_line()`**: next line of the input, without its line break, or `nil` at the end.
 - **`program_args()`**: `{string}` that contains the arguments, without the program name. `azur run main.azr a b` passes them.
 - **Infinite recursion**: the program stops with error E0210. All the `print`s already done are shown. A function that ends with `return f(n)` counts like any other: it never becomes a loop, and can therefore fill the stack. With `ulimit -s unlimited`, this error does not exist.
-- **Reserved names added**: `read_line` and `program_args`. The methods above cannot be redefined on the same type, but their names remain free elsewhere.
+- **Reserved names added**: `read_line` and `program_args`. No variable can have these names. The names of the methods above remain free.
 
 ### Details of v0.3
 
@@ -512,6 +513,13 @@ The same bot is written in Azur, JavaScript and Python, with the same commands. 
 The response time seen by the user will be close in the three languages, because the network dominates. The expected advantage of Azur is RAM and deployment as a single binary.
 
 The connection to Discord goes through a C library: libcurl or Concord. A first bot limited to `/ping` serves as a trial from v0.4.
+
+### Details of v1.0
+
+- **`==` and `~=` between a `T?` and a `T`**: `nil` is different from every `T`. So `maybe == 5` is `false` if `maybe` is `nil`, and `maybe ~= 5` is `true`. Works for every `T`, in both directions. The comparison does not tell the compiler that `maybe` is not `nil`: only a test of `nil` does. Two `T?` cannot be compared together: replace the `nil` of one with `or`.
+- **Redefining what Azur provides**: a file can write its own `function char(...)`, `function print(...)`, `function string.trim(...)` or `function {int}.sort(...)`, with the parameters and the result it wants. The function of the file wins everywhere in this file, and only there: the other files, and the functions of Azur, keep the one of Azur.
+- **`export` and redefinition**: a redefined method cannot be exported (E0188), since it is only for its own file. A redefined function can be, because the other files write the name of the module: `player.char(65)`.
+- **What cannot be redefined**: the types of Azur, `type(x)` and `pcall`, whose names are keywords, `pairs` and `ipairs` in a `for`, and the methods that an imported file adds to a type (E0151).
 
 ## Evolution rules
 

@@ -1,6 +1,6 @@
 # Compiler architecture
 
-State: v1.0-rc1.
+State: v1.0-rc2.
 
 ## Tools used
 
@@ -308,6 +308,11 @@ checked nor translated. When `find_or_create_method` meets a new receiver, for e
 `parser_parse_instance` reads its text again with `int` in place of `T`. This gives an ordinary
 function, placed just after the generic one: the next calls find it like any other. A program
 cannot write one: `T` would be an unknown type there.
+
+A file can redefine what Azur provides. `find_function` and `find_method` (`checker.c`) look first
+in the current file, then in the others. The library is not affected: a generic method is checked
+as a part of the prelude, which only sees the methods that a file exports with their struct, and
+never calls one.
 
 The files of `runtime/std/` are ordinary modules, read only if a program imports them
 (`is_library_import` in `modules.c`). `library.c` is their C part. The linker leaves out of the

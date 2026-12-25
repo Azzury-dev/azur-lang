@@ -31,7 +31,7 @@ Robin validated the choices of v0.1 and v0.2 on 24 December 2026.
 | `==` between tables | Compares the reference | As in Lua and Luau. |
 | `print` of a table | Refused | Lua prints an address, which helps nobody. |
 | `nil` test on a field | Does not count, a variable is needed | A call could modify the field between the test and the use. |
-| `x == 5` with `x: int?` | Error, test `nil` first | A single way to use a `T?`. |
+| `x == 5` with `x: int?` | Error, test `nil` first. Changed in v1.0-rc2 | A single way to use a `T?`. |
 | `T?` field missing from a table | Is `nil` | As in Lua, without risk since the type says so. |
 | Cycles between tables | Known leak until `weak` (v0.4) | Planned by the spec. |
 | `t[#t + 1] = v` and `t[#t] = nil` | Only ways to add and remove | Usual writing in Lua and Luau, no function to add. |
@@ -213,3 +213,15 @@ So the priorities are the library and `x or value`, before the shortcuts.
 | Module, function or `local` used in the wrong place | Its own message (E0185, E0152) | "Unknown variable" was false: the name exists. |
 | `checker.c` | Three independent parts have their own file | 2,800 lines were too many to read. |
 | Place of the `int` keys | One more term, for the keys above 16 million | `d[y * 1048576 + x]` was 100 times too slow. Reading a small dictionary costs 1 to 5 % more; the usual methods cost up to 40 % more on a large one. |
+
+## v1.0-rc2
+
+| Subject | Decision | Reason |
+| --- | --- | --- |
+| `==` between a `T?` and a `T` | Allowed, `nil` is different (Robin) | The first cause of errors of the AIs, and Lua accepts it. |
+| `if x == 5 then` | Does not make `x` a `T` | Only a test of `nil` does: a single rule. Can be added later. |
+| Redefining what Azur provides | Allowed, for the file that does it only (Robin) | A function added to Azur later does not break the programs that already have it. |
+| `print`, `error`, `int`... | Can be redefined too | The same rule for everything that Azur provides. |
+| Methods of the types of `std/` | Can be redefined too | They are also provided by Azur. |
+| Exporting a redefined method | Error E0188 | `s:trim()` has no room for the name of a module: another file would not know which one it calls. |
+| Variable with the name of a provided function | Still refused | Robin only decided for functions. A name designates a variable or a function, never both. |

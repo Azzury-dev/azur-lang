@@ -52,6 +52,7 @@ understand, not the cleverest one.
 - Every LLVM call stays in src/codegen.c.
 
 ## Method
+- No tag v1.0 before Robin has tried the bot with the real Discord.
 - Work autonomously up to v1.0-rc1, without waiting for approval between steps:
   v0.5 (English, functions as values, standard library, shorthands),
   v0.6 (packages), v0.7 (network, coroutines), v0.8 (install, README, VS Code,

@@ -66,8 +66,9 @@ end
 - **`print`**: a single argument, `int`, `float`, `bool` or `string`.
 - **`T?`**: test `nil` before use, in a variable. After `if x == nil then return end`,
   `x` is also a `T`: the compiler knows that `error` and `return` do not continue. For a
-  default value: `x or 0`, on any `T?` except `bool?`. `==` compares a `T?` only to `nil`:
-  write `(x or 0) == 5`. To test a field, copy it first:
+  default value: `x or 0`, on any `T?` except `bool?`. `x == 5` works too, and is
+  `false` if `x` is `nil`, but does not make `x` a `T`. Two `T?` cannot be compared together. To
+  test a field, copy it first:
 
 ```lua
 type Node = { value: int, next: Node? }
@@ -116,8 +117,8 @@ end
 - **Modules**: `import "folder/player" as player` at the top of the file, path without `.azr` and
   relative to the file. Then `player.create()` and the type `player.Player`. The module marks
   `export` before `function` or `type`, also for methods: `export function Player.heal(self: Player)`,
-  then `bob:heal()` works in every file. No variable or parameter may be named like a module or
-  a function of the file; a field may. No
+  then `bob:heal()` works in every file. No variable or parameter may be named like a module,
+  a function of the file or a function of Azur; a field may. No
   `require`, no returned table. A package installed by `azur add user/repo` is imported with
   `import "pkg/name" as name`.
 - **Cycles**: two tables that refer to each other are never freed. Write `weak parent: Node?`
@@ -172,6 +173,10 @@ end
 ```
 
 ## Provided functions
+
+A file can write its own version of any of them, for itself only: `function char(n: int): string`,
+or `function string.trim(self: string): string` without `export`. The other files keep the one of
+Azur.
 
 | Call | Result |
 | --- | --- |

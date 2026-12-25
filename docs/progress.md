@@ -20,6 +20,7 @@ this file. `git log` gives the detail of what is done.
 - v0.7 (tag `v0.7`): C pointers and callbacks, coroutines, HTTP and WebSocket.
 - v0.8 (tag `v0.8`): installation, README, VS Code, automatic tests.
 - v1.0-rc1 (tag `v1.0-rc1`): Discord package, test with AIs, full review.
+- v1.0-rc2 (tag `v1.0-rc2`): `==` between a `T?` and a `T`, redefining what Azur provides.
 
 ## Summary of v0.5
 
@@ -96,13 +97,26 @@ this file. `git log` gives the detail of what is done.
 10. No slowdown on the five programs of `benchmarks/`. Reading a small dictionary with `int`
     keys costs up to 5 % more, the price of the repair in 7.
 
+## Summary of v1.0-rc2
+
+1. `==` and `~=` work between a `T?` and a `T`: `nil` is simply different.
+2. They work for every type, in both directions. Two `T?` still cannot be compared together.
+3. `not x == 5` with a `T?` gets the usual advice: `not (x == 5)` or `x ~= 5`.
+4. A file can redefine a function or a method that Azur provides, even `print` or `error`.
+5. The other files and the library keep the one of Azur.
+6. A redefined method cannot be exported (E0188). A redefined function can.
+7. Not covered: a variable still cannot have the name of a provided function.
+8. Specification, guide for AIs, architecture and decisions updated.
+9. The review found no wrong result and no leak, only messages and docs to correct.
+10. No slowdown on the five programs of `benchmarks/`.
+
 ## In progress
 
-Nothing. `v1.0` waits for the answers of Robin.
+Nothing. `v1.0` waits for the trial of Robin with the real Discord: no tag `v1.0` before.
 
 ## To do
 
-- Decide the points of `docs/v1-freeze.md`, first `T? == T` and redefining a provided function.
+- Decide the remaining points of `docs/v1-freeze.md`.
 - Try the bot with the real Discord.
 - Put `packages/discord` in its own repository.
 - After v1: Windows, transpiler to Luau, compiler written in Azur.
