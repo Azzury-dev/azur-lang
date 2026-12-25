@@ -1,4 +1,3 @@
-tests/errors/floats.azr:23:10: error E0106: function provided by Azur, cannot be redefined: 'int'
 tests/errors/floats.azr:4:18: error E0109: wrong type for operator '+': expected float, got int
 tests/errors/floats.azr:5:18: error E0109: wrong type for operator '*': expected int, got float
 tests/errors/floats.azr:6:14: error E0109: wrong type for operator '//': expected int, got float

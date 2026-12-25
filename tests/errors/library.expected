@@ -1,4 +1,4 @@
-tests/errors/library.azr:4:17: error E0151: this type already has this method, provided by Azur or by an imported module: 'sort'
+tests/errors/library.azr:4:24: error E0188: a method provided by Azur can only be redefined for its own file, remove export: 'sort'
 tests/errors/library.azr:9:11: error E0114: wrong number of arguments for 'sort': expected 1, got 0 (in Azur: t:sort(function(a, b) return a.field < b.field end))
 tests/errors/library.azr:10:40: error E0113: wrong type for the value returned by 'function': expected bool, got int
 tests/errors/library.azr:11:20: error E0112: wrong type for an argument of 'contains': expected Player, got int

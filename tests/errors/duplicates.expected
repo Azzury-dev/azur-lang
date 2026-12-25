@@ -1,5 +1,4 @@
 tests/errors/duplicates.azr:14:10: error E0105: function already defined: 'twice' (line 10)
-tests/errors/duplicates.azr:17:10: error E0106: function provided by Azur, cannot be redefined: 'print'
 tests/errors/duplicates.azr:3:9: error E0104: variable already declared in this block: 'x' (line 2)
 tests/errors/duplicates.azr:6:11: error E0104: variable already declared in this block: 'x' (line 5)
 tests/errors/duplicates.azr:10:24: error E0104: variable already declared in this block: 'a' (line 10)

@@ -4,7 +4,7 @@ extern "" function b()
 extern "c -o x" function c(): c_string?
 extern "c" function d(n: c_int, s: c_string): c_string
 extern "c" function d()
-extern "c" function print(s: c_string)
+extern "c" function puts(s: c_string)
 extern "c" function e(b: bool, i: int, f: float): bool
 
 function f(n: c_int)

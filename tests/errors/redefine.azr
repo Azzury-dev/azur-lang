@@ -1,0 +1,37 @@
+import "std/websocket" as websocket
+import "modules/base" as base
+
+type Item = { price: int }
+
+function string.trim(self: string): int
+  return #self
+end
+
+function string.trim(self: string): int
+  return 1
+end
+
+function char(byte: int): string
+  return "mine"
+end
+
+function char(byte: int): string
+  return "mine again"
+end
+
+export function {Item}.find(self: {Item}, price: int): int
+  return price
+end
+
+export function websocket.Socket.close(self: websocket.Socket)
+end
+
+export function base.Point.double(self: base.Point): int
+  return 1
+end
+
+function main()
+  local trimmed: string = (" a "):trim()
+  print(char("a"))
+  local char = 1
+end

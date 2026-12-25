@@ -1,0 +1,28 @@
+-- This file does not redefine anything, except starts_with: it sees what Azur provides.
+
+export type Score = { points: int }
+
+function string.starts_with(self: string, start: string): bool
+  return false
+end
+
+export function show(names: {string}, scores: {Score})
+  print(("  a  "):trim())
+  print(char(65))
+  print(names:contains("Bob"))
+  print(names:find("Bob") or 0)
+  print(scores:contains(scores[1]))
+  print(("abc"):starts_with("a"))
+  local numbers = { 3, 1, 2 }
+  print(numbers:sorted_text())
+end
+
+function {int}.sorted_text(self: {int}): string
+  self:sort()
+  return `{self[1]}{self[2]}{self[3]}`
+end
+
+-- Reached with redefine.read_line(): the others keep the read_line of Azur.
+export function read_line(): string
+  return "read_line of the module"
+end

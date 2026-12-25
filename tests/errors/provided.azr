@@ -1,4 +1,4 @@
-function string.sub(self: string): int
+export function string.upper(self: string): int
   return 1
 end
 

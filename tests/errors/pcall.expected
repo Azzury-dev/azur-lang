@@ -1,4 +1,3 @@
-tests/errors/pcall.azr:56:10: error E0106: function provided by Azur, cannot be redefined: 'error'
 tests/errors/pcall.azr:3:25: error E0155: pcall is only possible inside a function: 'pcall'
 tests/errors/pcall.azr:18:9: error E0112: wrong type for an argument of 'print': expected int, float, bool or string, got string?
 tests/errors/pcall.azr:20:11: error E0112: wrong type for an argument of 'print': expected int, float, bool or string, got string?

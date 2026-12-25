@@ -53,5 +53,5 @@ function main()
   end
 end
 
-function error()
+function failure()
 end

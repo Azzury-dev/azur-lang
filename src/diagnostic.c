@@ -68,7 +68,7 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_UNKNOWN_TYPE] = {"E0103", "unknown type"},
     [DIAG_DUPLICATE_VARIABLE] = {"E0104", "variable already declared in this block"},
     [DIAG_DUPLICATE_FUNCTION] = {"E0105", "function already defined"},
-    [DIAG_REDEFINED_BUILTIN] = {"E0106", "function provided by Azur, cannot be redefined"},
+    [DIAG_REDEFINED_BUILTIN] = {"E0106", "name reserved by Azur, not allowed for a module"},
     [DIAG_MISSING_MAIN] = {"E0107", "missing required function"},
     [DIAG_WRONG_MAIN] = {"E0108", "this function must have no parameter and no return type"},
     // Followed by the subject and both types: see diagnostic_report_type.
@@ -114,7 +114,7 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_OPTIONAL_RECEIVER] = {"E0148", "cannot add a method to a type with '?'"},
     [DIAG_RESERVED_EXTERN] = {"E0149", "name reserved by Azur, not allowed for an extern function"},
     [DIAG_CALL_IN_GLOBAL] = {"E0150", "a local at the top of a file can neither call a function of this file nor give one to a call"},
-    [DIAG_PROVIDED_METHOD] = {"E0151", "this type already has this method, provided by Azur or by an imported module"},
+    [DIAG_PROVIDED_METHOD] = {"E0151", "this type already has this method, provided by an imported module"},
     [DIAG_GLOBAL_TOO_EARLY] = {"E0152", "this file local has no value yet here, declare it higher up"},
     [DIAG_PCALL_FUNCTION] = {"E0153", "pcall needs a function written in Azur"},
     [DIAG_PCALL_NO_RESULT] = {"E0154", "this function returns nothing, write local ok, message = pcall(...)"},
@@ -151,6 +151,7 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_MODULE_VALUE] = {"E0185", "a module is not a value, use one of its functions or types: name.something"},
     [DIAG_NIL_RESULT] = {"E0186", "the type of the result cannot be guessed from nil, write it after the parameters, like (n: int): string?"},
     [DIAG_UNREADABLE_PROJECT] = {"E0187", "the project file is wrong, azur check without --json explains it"},
+    [DIAG_EXPORTED_REDEFINITION] = {"E0188", "a method provided by Azur can only be redefined for its own file, remove export"},
     [DIAG_USAGE] = {"E0901", "usage: azur COMMAND file.azr\n"
                    "  build   creates the executable (--release at the end: optimized, no contracts)\n"
                    "  run     compiles then runs (the rest is given to the program)\n"

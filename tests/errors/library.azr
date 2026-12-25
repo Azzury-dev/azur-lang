@@ -1,7 +1,7 @@
 type Player = { hp: int }
 type Item = { price: int }
 
-function {Item}.sort(self: {Item})
+export function {Item}.sort(self: {Item})
 end
 
 function main()

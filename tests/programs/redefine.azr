@@ -1,0 +1,74 @@
+-- A program redefines what Azur provides, for its own file only.
+
+import "modules/redefine" as redefine
+
+function char(byte: int): string
+  return `char {byte}`
+end
+
+function string.trim(self: string): string
+  return "<" .. self:upper() .. ">"
+end
+
+-- Azur has it for every array: only {string} changes here.
+function {string}.find(self: {string}, value: string): string
+  return `find {value}`
+end
+
+function {int}.sort(self: {int})
+  self[1] = 100
+end
+
+function {redefine.Score}.contains(self: {redefine.Score}, score: redefine.Score): bool
+  return false
+end
+
+function int(text: string): int
+  return text:to_int() or -1
+end
+
+function error(message: string)
+  print(`no error: {message}`)
+end
+
+-- Azur gives string(x) for the numbers too: here, only this one remains.
+function string(value: bool): string
+  if value then return "yes" end
+  return "no"
+end
+
+function check(n: int): int
+  if n > 0 then
+    error("the function goes on")
+  end
+  return n
+end
+
+function main()
+  local names = { "Ann", "Bob" }
+  local scores: {redefine.Score} = { { points = 1 } }
+  redefine.show(names, scores)
+
+  print(("  a  "):trim())
+  print(char(65))
+  print(names:contains("Bob")) -- The library calls its own find.
+  print(names:find("Bob"))
+  print(scores:contains(scores[1]))
+  print(("abc"):starts_with("a"))
+  local numbers = { 3, 1, 2 }
+  numbers:sort()
+  print(`{numbers[1]} {numbers[2]}`)
+  local floats = { 2.5, 1.5 }
+  floats:sort()
+  print(floats[1])
+
+  print(int("12") + int("x"))
+  print(string(true) .. string(false))
+  print(check(1))
+  print(redefine.read_line())
+  print(read_line() or "end")
+  local convert: (string) -> int = int
+  print(convert("7"))
+  local ok, message = pcall(error, "given to pcall")
+  print(ok)
+end

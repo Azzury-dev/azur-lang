@@ -1,0 +1,8 @@
+tests/errors/redefine.azr:10:17: error E0105: function already defined: 'trim' (line 6)
+tests/errors/redefine.azr:18:10: error E0105: function already defined: 'char' (line 14)
+tests/errors/redefine.azr:22:24: error E0188: a method provided by Azur can only be redefined for its own file, remove export: 'find'
+tests/errors/redefine.azr:26:34: error E0188: a method provided by Azur can only be redefined for its own file, remove export: 'close'
+tests/errors/redefine.azr:29:28: error E0151: this type already has this method, provided by an imported module: 'double'
+tests/errors/redefine.azr:34:35: error E0111: wrong type for variable 'trimmed': expected string, got int
+tests/errors/redefine.azr:35:14: error E0112: wrong type for an argument of 'char': expected int, got string (to convert: s:to_int() or s:to_float())
+tests/errors/redefine.azr:36:9: error E0120: this name is already a function: 'char'

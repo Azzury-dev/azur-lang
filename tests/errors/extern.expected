@@ -7,7 +7,6 @@ tests/errors/extern.azr:3:8: error E0147: invalid library name (letters, digits,
 tests/errors/extern.azr:4:8: error E0147: invalid library name (letters, digits, _ - . +): '"c -o x"'
 tests/errors/extern.azr:4:31: error E0146: type not allowed in an extern function (allowed: c_int c_string c_pointer int float bool, and functions of these types): 'c_string?'
 tests/errors/extern.azr:6:21: error E0105: function already defined: 'd' (line 5)
-tests/errors/extern.azr:7:21: error E0106: function provided by Azur, cannot be redefined: 'print'
 tests/errors/extern.azr:10:15: error E0145: type reserved for extern functions: 'c_int'
 tests/errors/extern.azr:14:12: error E0145: type reserved for extern functions: 'c_int'
 tests/errors/extern.azr:15:5: error E0112: wrong type for an argument of 'd': expected int, got string (to convert: s:to_int() or s:to_float())

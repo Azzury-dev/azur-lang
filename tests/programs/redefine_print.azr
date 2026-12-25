@@ -1,0 +1,12 @@
+-- Even print. The other files keep the one of Azur.
+
+import "modules/redefine" as redefine
+
+function print(n: int): int
+  return n + 1
+end
+
+function main()
+  local score: redefine.Score = { points = print(1) }
+  redefine.show({ `{print(2)}`, "Bob" }, { score })
+end

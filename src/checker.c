@@ -120,7 +120,23 @@ static Function *next_function(const Checker *checker, const Function *previous)
     return next_visible(checker, previous, false);
 }
 
+// Function of this module, even private.
+static Function *find_module_function(const Module *module, Token name) {
+    for (Function *function = module->functions; function != NULL;
+         function = function->next) {
+        if (function->receiver == NULL && same_name(function->name, name)) {
+            return function;
+        }
+    }
+    return NULL;
+}
+
+// A function of the current file hides the one that Azur provides under the same name.
 static Function *find_function(const Checker *checker, Token name) {
+    Function *own = find_module_function(checker->module, name);
+    if (own != NULL) {
+        return own;
+    }
     for (Function *function = next_function(checker, NULL); function != NULL;
          function = next_function(checker, function)) {
         if (function->receiver == NULL && same_name(function->name, name)) {
@@ -142,15 +158,23 @@ static Function *find_generic_method(const Checker *checker, const Type *receive
     return NULL;
 }
 
-static Function *find_method(const Checker *checker, const Type *receiver, Token name) {
+// is_own chooses between the methods written in the current file and those of the others.
+static Function *find_method_in(const Checker *checker, const Type *receiver, Token name,
+                                bool is_own) {
     for (Function *function = next_function(checker, NULL); function != NULL;
          function = next_function(checker, function)) {
-        if (function->receiver != NULL && same_type(function->receiver, receiver) &&
-            same_name(function->name, name)) {
+        if (function->receiver != NULL && (function->module == checker->module) == is_own &&
+            same_type(function->receiver, receiver) && same_name(function->name, name)) {
             return function;
         }
     }
     return NULL;
+}
+
+// A method of the current file hides the one that Azur provides under the same name.
+static Function *find_method(const Checker *checker, const Type *receiver, Token name) {
+    Function *own = find_method_in(checker, receiver, name, true);
+    return own != NULL ? own : find_method_in(checker, receiver, name, false);
 }
 
 // Module imported under this name, or NULL.
@@ -159,17 +183,6 @@ static const Module *find_import(const Checker *checker, Token name) {
          import = import->next) {
         if (same_name(import->name, name)) {
             return import->module;
-        }
-    }
-    return NULL;
-}
-
-// Function of an imported module, even private.
-static Function *find_module_function(const Module *module, Token name) {
-    for (Function *function = module->functions; function != NULL;
-         function = function->next) {
-        if (function->receiver == NULL && same_name(function->name, name)) {
-            return function;
         }
     }
     return NULL;
@@ -853,16 +866,18 @@ static const Type *check_value_call(Checker *checker, Expression *call) {
 // May return TYPE_NOTHING: this is allowed when the call is used as a statement.
 static const Type *check_call(Checker *checker, Expression *call) {
     bool is_imported_call = call->module.length > 0;
-    bool is_function_name =
-        find_function(checker, call->token) != NULL || find_builtin(call->token) != BUILTIN_NONE;
-    if (call->left == NULL && !is_imported_call && !is_function_name &&
-        find_variable(checker, call->token) != NULL) {
+    Function *function = is_imported_call ? NULL : find_function(checker, call->token);
+    // A function of the file hides even print.
+    Builtin builtin = is_imported_call || function != NULL ? BUILTIN_NONE
+                                                           : find_builtin(call->token);
+    if (call->left == NULL && !is_imported_call && function == NULL &&
+        builtin == BUILTIN_NONE && find_variable(checker, call->token) != NULL) {
         call->left = ast_new_expression(EXPRESSION_VARIABLE, call->token);
     }
     if (call->left != NULL) {
         return check_value_call(checker, call);
     }
-    call->builtin = is_imported_call ? BUILTIN_NONE : find_builtin(call->token);
+    call->builtin = builtin;
     if (call->builtin != BUILTIN_NONE) {
         for (Expression *argument = call->arguments; argument != NULL;
              argument = argument->next) {
@@ -871,8 +886,9 @@ static const Type *check_call(Checker *checker, Expression *call) {
         call->type = check_builtin_call(checker, call);
         return call->type;
     }
-    Function *function = is_imported_call ? find_imported_function(checker, call)
-                                          : find_function(checker, call->token);
+    if (is_imported_call) {
+        function = find_imported_function(checker, call);
+    }
     check_argument_values(checker, call->arguments,
                           function != NULL ? function->type : NULL, 0);
     if (function == NULL) {
@@ -2140,14 +2156,27 @@ static void check_structure(Checker *checker, const Structure *structure) {
 static void check_function_name(Checker *checker, const Function *function) {
     const Function *first = find_function(checker, function->name);
 
-    if (find_builtin(function->name) != BUILTIN_NONE || first->module != function->module) {
-        diagnostic_report_source(error_at(checker, function->name),
-                                 DIAG_REDEFINED_BUILTIN, token_text(function->name));
-    } else if (first != function) {
+    if (first != function) {
         diagnostic_report_duplicate(error_at(checker, function->name),
                                     DIAG_DUPLICATE_FUNCTION,
                                     token_text(function->name), first->name.line);
     }
+}
+
+// Another file, visible from here, already gives this method to this type. A program can
+// redefine what Azur provides, but only for its own file: so without export.
+static void check_method_elsewhere(Checker *checker, const Function *method) {
+    const Function *other = find_method_in(checker, method->receiver, method->name, false);
+    if (other == NULL && !method->module->is_library) {
+        other = find_generic_method(checker, method->receiver, method->name);
+    }
+    if (other == NULL || (other->module->is_library && !method->is_exported)) {
+        return;
+    }
+    diagnostic_report_source(error_at(checker, method->name),
+                             other->module->is_library ? DIAG_EXPORTED_REDEFINITION
+                                                       : DIAG_PROVIDED_METHOD,
+                             token_text(method->name));
 }
 
 static void check_method_name(Checker *checker, const Function *method) {
@@ -2160,12 +2189,8 @@ static void check_method_name(Checker *checker, const Function *method) {
         diagnostic_report_source(error_at(checker, receiver->token),
                                  DIAG_OPTIONAL_RECEIVER, type_text(receiver));
     }
-    bool hides_generic = !method->module->is_library &&
-                         find_generic_method(checker, receiver, method->name) != NULL;
-    if (first->module != method->module || hides_generic) {
-        diagnostic_report_source(error_at(checker, method->name), DIAG_PROVIDED_METHOD,
-                                 token_text(method->name));
-    } else if (first != method) {
+    check_method_elsewhere(checker, method);
+    if (first != method) {
         diagnostic_report_duplicate(error_at(checker, method->name),
                                     DIAG_DUPLICATE_FUNCTION, token_text(method->name),
                                     first->name.line);
@@ -2448,7 +2473,7 @@ static void check_imports(Checker *checker) {
         for (const Function *method = import->module->functions; method != NULL;
              method = method->next) {
             if (method->receiver != NULL && method->is_exported &&
-                find_method(checker, method->receiver, method->name) != method) {
+                find_method_in(checker, method->receiver, method->name, false) != method) {
                 diagnostic_report_source(error_at(checker, import->name),
                                          DIAG_METHOD_CONFLICT, token_text(method->name));
             }

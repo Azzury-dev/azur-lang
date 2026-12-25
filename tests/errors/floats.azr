@@ -20,7 +20,7 @@ function main()
   print()
 end
 
-function int(x: float)
+function whole(x: float)
 end
 
 function other(float: int)
