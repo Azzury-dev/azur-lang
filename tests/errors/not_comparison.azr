@@ -10,4 +10,22 @@ function main()
   end
   if not (a == b) and not flag == flag then
   end
+  local maybe: int? = d()
+  local perhaps = e()
+  if not maybe == 1 then
+  end
+  if not a ~= maybe then
+  end
+  if not flag == perhaps then
+  end
+  if not perhaps == true then
+  end
+end
+
+function d(): int?
+  return nil
+end
+
+function e(): bool?
+  return nil
 end

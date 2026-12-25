@@ -83,6 +83,7 @@ typedef struct {
     LLVMValueRef string_from_bool;
     LLVMValueRef string_length;
     LLVMValueRef string_equal;
+    LLVMValueRef optional_string_equal;
     LLVMValueRef string_compare;
     LLVMValueRef string_from_c;
     LLVMValueRef concatenate;
@@ -983,7 +984,7 @@ static LLVMValueRef generate_concatenation(Codegen *codegen, const Expression *e
     return result;
 }
 
-// For == and ~= between objects.
+// For == and ~= between objects. nil is the null address: it is different from every table.
 static LLVMValueRef generate_object_comparison(Codegen *codegen,
                                                const Expression *binary) {
     Operand left = generate_operand(codegen, binary->left, !contains_call(binary->right));
@@ -995,6 +996,8 @@ static LLVMValueRef generate_object_comparison(Codegen *codegen,
         result = call_function(codegen, codegen->string_equal, arguments, 2);
     } else if (type->kind == TYPE_ANY) {
         result = call_function(codegen, codegen->any_equal, arguments, 2);
+    } else if (type->kind == TYPE_OPTIONAL && type->element->kind == TYPE_STRING) {
+        result = call_function(codegen, codegen->optional_string_equal, arguments, 2);
     } else {
         // As in Lua: two tables are equal if they are the same one.
         result = compare(codegen, LLVMIntEQ, left.value, right.value);
@@ -1070,6 +1073,27 @@ static LLVMValueRef generate_nil_comparison(Codegen *codegen, const Expression *
                : LLVMBuildNot(codegen->builder, is_nil, "exists");
 }
 
+// == and ~= between a T? and a T, which the checker converted to a T?, when T is not counted.
+// The T always exists, so two nil never meet here.
+static LLVMValueRef generate_optional_comparison(Codegen *codegen, const Expression *binary) {
+    LLVMBuilderRef builder = codegen->builder;
+    LLVMValueRef left = generate_expression(codegen, binary->left);
+    LLVMValueRef right = generate_expression(codegen, binary->right);
+    LLVMValueRef both_exist =
+        LLVMBuildAnd(builder, LLVMBuildExtractValue(builder, left, 0, "exists"),
+                     LLVMBuildExtractValue(builder, right, 0, "exists"), "both_exist");
+    LLVMValueRef left_value = LLVMBuildExtractValue(builder, left, 1, "value");
+    LLVMValueRef right_value = LLVMBuildExtractValue(builder, right, 1, "value");
+    LLVMValueRef same =
+        ast_value_type(binary->left)->element->kind == TYPE_FLOAT
+            ? LLVMBuildFCmp(builder, LLVMRealOEQ, left_value, right_value, "same")
+            : compare(codegen, LLVMIntEQ, left_value, right_value);
+    LLVMValueRef equal = LLVMBuildAnd(builder, both_exist, same, "equal");
+    return binary->token.kind == TOKEN_EQUAL_EQUAL
+               ? equal
+               : LLVMBuildNot(builder, equal, "different");
+}
+
 static LLVMValueRef take_from_any(Codegen *codegen, const Type *type, LLVMValueRef any,
                                   Token token);
 
@@ -1135,6 +1159,9 @@ static LLVMValueRef generate_binary(Codegen *codegen, const Expression *binary) 
     if (is_counted(ast_value_type(binary->left))) {
         return is_equality ? generate_object_comparison(codegen, binary)
                            : generate_string_order(codegen, binary);
+    }
+    if (ast_value_type(binary->left)->kind == TYPE_OPTIONAL) {
+        return generate_optional_comparison(codegen, binary);
     }
 
     LLVMValueRef left = generate_expression(codegen, binary->left);
@@ -3083,6 +3110,8 @@ static void declare_string_functions(Codegen *codegen) {
         codegen, "azur_rt_string_length", codegen->int_type, &string, 1);
     codegen->string_equal = declare_runtime_function(
         codegen, "azur_rt_string_equal", codegen->bool_type, two_strings, 2);
+    codegen->optional_string_equal = declare_runtime_function(
+        codegen, "azur_rt_optional_string_equal", codegen->bool_type, two_strings, 2);
     codegen->string_compare = declare_runtime_function(
         codegen, "azur_rt_string_compare", codegen->int_type, two_strings, 2);
     codegen->string_from_c = declare_runtime_function(

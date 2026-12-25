@@ -1,3 +1,6 @@
 tests/errors/not_comparison.azr:5:6: error E0119: 'not' only applies to 'a': write instead not (a == b) or a ~= b
 tests/errors/not_comparison.azr:7:6: error E0119: 'not' only applies to 'a': write instead not (a < (b + 1)) or a >= (b + 1)
 tests/errors/not_comparison.azr:9:10: error E0109: wrong type for operator 'not': expected bool, got int
+tests/errors/not_comparison.azr:15:6: error E0119: 'not' only applies to 'maybe': write instead not (maybe == 1) or maybe ~= 1
+tests/errors/not_comparison.azr:17:6: error E0119: 'not' only applies to 'a': write instead not (a ~= maybe) or a == maybe
+tests/errors/not_comparison.azr:21:6: error E0119: 'not' only applies to 'perhaps': write instead not (perhaps == true) or perhaps ~= true

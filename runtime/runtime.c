@@ -86,6 +86,7 @@ String *azur_rt_string_from_float(double value);
 String *azur_rt_string_from_bool(bool value);
 int64_t azur_rt_string_length(const String *string);
 bool azur_rt_string_equal(const String *left, const String *right);
+bool azur_rt_optional_string_equal(const String *left, const String *right);
 int64_t azur_rt_string_compare(const String *left, const String *right);
 String *azur_rt_concatenate(const String **parts, int64_t count);
 
@@ -916,6 +917,11 @@ int64_t azur_rt_string_length(const String *string) {
 bool azur_rt_string_equal(const String *left, const String *right) {
     return left->length == right->length &&
            memcmp(left->bytes, right->bytes, (size_t)left->length) == 0;
+}
+
+// Between a string? and a string: nil, the null address, is different from every string.
+bool azur_rt_optional_string_equal(const String *left, const String *right) {
+    return left != NULL && right != NULL && azur_rt_string_equal(left, right);
 }
 
 // Byte by byte, like strcmp: negative if left comes first. For UTF-8, it is the order of the

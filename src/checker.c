@@ -1315,7 +1315,8 @@ static const Type *nil_comparison_result(Checker *checker, const Expression *bin
     return &type_bool;
 }
 
-// Any type, but the same on both sides. Two T? can only be compared to nil.
+// Any type, but the same on both sides, or a T? and a T: the T is then converted to a T?.
+// Two T? can only be compared to nil.
 static const Type *equality_result(Checker *checker, const Expression *binary) {
     if (binary->right->kind == EXPRESSION_NIL) {
         return nil_comparison_result(checker, binary, binary->left);
@@ -1323,14 +1324,16 @@ static const Type *equality_result(Checker *checker, const Expression *binary) {
     if (binary->left->kind == EXPRESSION_NIL) {
         return nil_comparison_result(checker, binary, binary->right);
     }
-    const Type *type = binary->left->type;
-    if (type->kind == TYPE_ANY || binary->right->type->kind == TYPE_ANY) {
+    const Type *left = binary->left->type;
+    const Type *right = binary->right->type;
+    if (left->kind == TYPE_ANY || right->kind == TYPE_ANY) {
         return expect_operands(checker, binary, &type_any, &type_bool);
     }
-    if (type->kind == TYPE_OPTIONAL) {
-        type = type->element;
+    if (left->kind == TYPE_OPTIONAL && right->kind == TYPE_OPTIONAL) {
+        return expect_operands(checker, binary, left->element, &type_bool);
     }
-    return expect_operands(checker, binary, type, &type_bool);
+    return expect_operands(checker, binary, right->kind == TYPE_OPTIONAL ? right : left,
+                           &type_bool);
 }
 
 // Between two any, + can involve ints or floats: the type of the result is unknown.
@@ -1403,6 +1406,14 @@ static TokenKind opposite_comparison(TokenKind kind) {
     }
 }
 
+// Is one a T? and the other a T? Not if left is a bool: (not a) == b then makes sense.
+static bool is_optional_with_value(const Type *left, const Type *right) {
+    const Type *optional = left->kind == TYPE_OPTIONAL ? left : right;
+    const Type *value = optional == left ? right : left;
+    return optional->kind == TYPE_OPTIONAL && left->kind != TYPE_BOOL &&
+           same_type(optional->element, value);
+}
+
 // not a == b reads as (not a) == b. When a == b makes sense, the author surely wanted to negate
 // the comparison: we tell them so, rather than "expected bool".
 static const Type *check_comparison_after_not(Checker *checker, Expression *binary) {
@@ -1418,7 +1429,9 @@ static const Type *check_comparison_after_not(Checker *checker, Expression *bina
     bool compares_any = is_equality && left_type->kind == TYPE_ANY;
     bool tests_nil = is_equality && left_type->kind == TYPE_OPTIONAL &&
                      right_type->kind == TYPE_NIL;
-    if (tests_nil || compares_any || (same_type(left_type, right_type) && comparable)) {
+    bool tests_value = is_equality && is_optional_with_value(left_type, right_type);
+    if (tests_nil || tests_value || compares_any ||
+        (same_type(left_type, right_type) && comparable)) {
         const char *opposite = token_kind_name(opposite_comparison(comparison));
         // With NaN, every ordering comparison is false: not (a < b) is true but
         // a >= b is not. Only == and ~= stay opposite for floats.
