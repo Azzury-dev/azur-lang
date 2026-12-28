@@ -52,8 +52,8 @@ under its own license, given in this folder. The programs that azur compiles con
 them: the C libraries of the system, and curl if they use std/http or std/websocket. These
 licenses allow any use of your programs, sold or not.
 
-The code of GCC (libgcc, libstdc++) comes with the GCC Runtime Library Exception. None of these
-projects was modified.
+The code of GCC (libgcc, libstdc++) comes with the GCC Runtime Library Exception. None of them was
+modified by us.
 
 Sources of these exact versions: $place
 $(sed -n 's/^version=/curl /p' release/build_curl.sh), https://curl.se/download/

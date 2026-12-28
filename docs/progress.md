@@ -141,6 +141,22 @@ this file. `git log` gives the detail of what is done.
 9. `docs/packages.md` says how to change a package without breaking programs.
 10. Everything in `docs/v1-freeze.md` is decided. The rest can come after v1.
 
+## Summary of v1.1-rc1
+
+1. Azur works on Windows 10 (1903) and 11, x86-64, with the same tests as on Linux.
+2. azur.exe needs neither MSYS2 nor a C compiler: it comes with LLVM, a linker and the libraries.
+3. The programs are a single `.exe`, with `std/http` too. The certificates are those of Windows.
+4. What depends on the system is in pairs of files, behind the same `.h`: see `docs/architecture.md`.
+5. A Linux archive with LLVM and libcurl inside, tried on Ubuntu 22.04, the latest Ubuntu and Fedora.
+6. A tag `v*` publishes the installer, the `.zip`, the `.tar.gz`, the `.vsix` and `SHA256SUMS`, only if
+   every test passes on both systems. A tag `-rc` gives a pre-release: `docs/releasing.md`.
+7. The installer needs no administrator rights, and gives back the `PATH` when it is uninstalled.
+8. `azur fmt`, `add` and `remove` keep the line endings of Windows.
+9. The two reviews made 25 remarks, among them: `azur fmt` cut a file with a zero byte, a package
+   could make Windows contact another computer, Ctrl-C lost during a compilation, a PATH not
+   exactly restored. All are fixed, except the terminal left in UTF-8, in the known limits.
+10. No slowdown on the five programs of `benchmarks/`.
+
 ## In progress
 
 `v1.1.0`: Robin must try the installer of `v1.1.0-rc1` on a real Windows, then push the tag `v1.1.0`
