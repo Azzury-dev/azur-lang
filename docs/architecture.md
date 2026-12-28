@@ -1,6 +1,6 @@
 # Compiler architecture
 
-State: v1.0-rc2.
+State: v1.0.
 
 ## Tools used
 

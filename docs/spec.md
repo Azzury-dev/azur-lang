@@ -280,7 +280,7 @@ Each version must compile real programs before moving to the next.
 11. **v1.0-rc2**: `==` between a `T?` and a `T`, a file can redefine what Azur provides.
 12. **v1.0-rc3**: a variable or a parameter can have the name of a function provided by Azur.
 13. **v1.0-rc4**: words reserved for later, tables of options in `std/http` and `std/websocket`.
-14. **v1**: after Robin's real-world trial.
+14. **v1.0**: published on 28 December 2026, after Robin's trial with the real Discord.
 15. **Afterwards**: Windows, Luau transpiler for Roblox, then a compiler rewritten in Azur, able to compile itself.
 
 ### Details of v0
@@ -528,8 +528,8 @@ The connection to Discord goes through a C library: libcurl or Concord. A first 
 
 ## Evolution rules
 
-- Before v1, everything can change, even if existing code breaks.
-- After v1, a change that breaks code requires a new major version. `azur fmt` converts the old code when possible.
+- Before v1, everything could change, even if existing code broke.
+- Since v1.0, what `docs/v1-freeze.md` lists is frozen. A change that breaks code requires a new major version. `azur fmt` converts the old code when possible.
 - Each change updates together the compiler, a test and the guide for AIs.
 - An addition is written in Azur if possible, otherwise in the runtime, and as a last resort in the syntax.
 
@@ -541,7 +541,7 @@ The specification assumes an answer to each of these points. They remain to be c
 - [x] Overflow of an `int`: stop with an error.
 - [ ] Overflow of an `int` in `--release`. Proposal: `--release` keeps these checks, and a separate option `--unchecked` removes them. See the measurements in `docs/benchmarks.md`.
 - [ ] Integers on Roblox: a Luau number is exact only up to 2^53. Limit `int` to this range in the transpiler?
-- [ ] Conversions between `int` and `float`: always explicit?
-- [ ] Methods: `function Player.heal(self: Player, …)` as the only writing?
+- [x] Conversions between `int` and `float`: always explicit, frozen by v1.0.
+- [x] Methods: `function Player.heal(self: Player, …)` is the only writing, frozen by v1.0.
 - [x] Modules: `export` and `import … as …`, in v0.3.
 - [x] Compiler messages: in English.

@@ -1,10 +1,10 @@
 # What v1 freezes
 
-After v1.0, a program that compiles must continue to compile and to give the same result. So
-what is listed here can no longer be removed or changed. Adding remains possible, if no
-existing program changes its meaning.
+v1.0 was published on 28 December 2026. Since then, a program that compiles must continue to
+compile and to give the same result. So what is listed here can no longer be removed or changed.
+Adding remains possible, if no existing program changes its meaning.
 
-Nothing is frozen by the versions `v1.0-rc`. `v1.0-rc4` should be the last one, unless a bug is found.
+Only a new major version, 2.0, can break this rule.
 
 ## Frozen
 

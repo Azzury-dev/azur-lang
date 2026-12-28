@@ -23,6 +23,8 @@ this file. `git log` gives the detail of what is done.
 - v1.0-rc2 (tag `v1.0-rc2`): `==` between a `T?` and a `T`, redefining what Azur provides.
 - v1.0-rc3 (tag `v1.0-rc3`): a variable can have the name of a function provided by Azur.
 - v1.0-rc4 (tag `v1.0-rc4`): reserved words, tables of options for HTTP and WebSocket.
+- **v1.0** (tag `v1.0`), 28 December 2026: the same code as `v1.0-rc4`, tried by Robin with the real
+  Discord. A GitHub release holds the VS Code extension.
 
 ## Summary of v0.5
 
@@ -140,9 +142,7 @@ this file. `git log` gives the detail of what is done.
 
 ## In progress
 
-Nothing. Robin tried the `/ping` bot with the real Discord on 28 December 2026: it works.
-`v1.0-rc4` should be the last one, unless a bug is found. No tag `v1.0` before Robin writes
-"Essai validé".
+Nothing. `v1.0` is published: from now on, no change may break an existing program.
 
 ## To do
 
