@@ -68,7 +68,7 @@ end
 -- --- Requests ---
 
 function send_request(method: string, url: string, body: string, headers: {[string]: string}): http.Response
-  return http.request(method, url, body, headers, 10.0)
+  return http.request(url, { method = method, body = body, headers = headers, timeout = 10.0 })
 end
 
 -- Seconds to wait before another attempt. Discord sometimes says how long.

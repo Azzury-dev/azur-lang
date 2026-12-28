@@ -18,11 +18,17 @@ type Handle = { unused: int }
 
 export type Socket = { handle: Handle }
 
--- timeout is in seconds, 30 by default.
-export function connect(url: string, headers: {[string]: string}?, timeout: float?): Socket
-  local seconds = timeout or 30.0
+-- For connect. All the fields can be missing. Others may come in a future version.
+export type Options = {
+  headers: {[string]: string}?,
+  timeout: float?, -- In seconds, to connect. 30.0 by default.
+}
+
+export function connect(url: string, options: Options?): Socket
+  local chosen: Options = options or {}
+  local seconds = chosen.timeout or 30.0
   http.check_url(url, seconds)
-  local handle = azur_rt_websocket_connect(url, http.header_lines(headers), seconds)
+  local handle = azur_rt_websocket_connect(url, http.header_lines(chosen.headers), seconds)
   if not azur_rt_websocket_is_open(handle) then
     error(`websocket: {url}: {azur_rt_websocket_error(handle)}`)
   end
