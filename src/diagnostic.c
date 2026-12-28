@@ -63,6 +63,7 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_EXPECTED_PATH] = {"E0034", "expected a path in quotes, like import \"player\" as player,"},
     [DIAG_EMPTY_VALUE] = {"E0035", "expected a value between { and }, or \\{ for a simple brace,"},
     [DIAG_CONTINUE_NOT_LAST] = {"E0036", "expected the end of the block after 'continue'"},
+    [DIAG_RESERVED_WORD] = {"E0037", "word reserved for a future version of Azur, it cannot be used yet"},
     [DIAG_UNKNOWN_VARIABLE] = {"E0101", "unknown variable"},
     [DIAG_UNKNOWN_FUNCTION] = {"E0102", "unknown function"},
     [DIAG_UNKNOWN_TYPE] = {"E0103", "unknown type"},

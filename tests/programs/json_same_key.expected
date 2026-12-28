@@ -1,0 +1,5 @@
+{"7":"int"}
+{"7":"int","8":"string"}
+json: the keys 7 and "7" are the same in JSON
+{"8":"string","7":"string"}
+[code 0]

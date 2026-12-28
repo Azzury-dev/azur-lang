@@ -35,6 +35,10 @@ static const Keyword keywords[] = {
     {"return", TOKEN_RETURN},
     {"then", TOKEN_THEN},     {"true", TOKEN_TRUE},
     {"type", TOKEN_TYPE},     {"while", TOKEN_WHILE},
+    // Reserved for a future version.
+    {"const", TOKEN_CONST},   {"enum", TOKEN_ENUM},
+    {"match", TOKEN_MATCH},   {"repeat", TOKEN_REPEAT},
+    {"until", TOKEN_UNTIL},
 };
 
 static const char *const token_names[TOKEN_KIND_COUNT] = {
@@ -74,6 +78,11 @@ static const char *const token_names[TOKEN_KIND_COUNT] = {
     [TOKEN_TYPE] = "type",
     [TOKEN_WEAK] = "weak",
     [TOKEN_WHILE] = "while",
+    [TOKEN_CONST] = "const",
+    [TOKEN_ENUM] = "enum",
+    [TOKEN_MATCH] = "match",
+    [TOKEN_REPEAT] = "repeat",
+    [TOKEN_UNTIL] = "until",
     [TOKEN_PLUS] = "+",
     [TOKEN_MINUS] = "-",
     [TOKEN_STAR] = "*",

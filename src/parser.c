@@ -96,19 +96,64 @@ static bool has_error(const Parser *parser) {
     return parser->diagnostics->count > 0;
 }
 
+// Azur does not use these words yet. They are refused so that a future version can use them
+// without breaking programs.
+static bool is_reserved_word(TokenKind kind) {
+    return kind == TOKEN_CONST || kind == TOKEN_ENUM || kind == TOKEN_MATCH ||
+           kind == TOKEN_REPEAT || kind == TOKEN_UNTIL;
+}
+
+// Returns false if the current token is not a reserved word. Otherwise, "expected a name"
+// would not say why this word is refused.
+static bool report_reserved_word(const Parser *parser) {
+    Token token = parser->current;
+    if (!is_reserved_word(token.kind)) {
+        return false;
+    }
+    SourcePosition position = {parser->diagnostics, token.line, token.column};
+    diagnostic_report_source(position, DIAG_RESERVED_WORD, token_text(token));
+    return true;
+}
+
 static void report_syntax_error(Parser *parser, DiagnosticKind kind) {
-    if (!has_error(parser)) {
+    if (!has_error(parser) && !report_reserved_word(parser)) {
         diagnostic_report_syntax(error_position(parser, kind), kind,
                                  token_text(parser->current));
     }
     stop_parsing(parser);
 }
 
+// The words that Azur adds to those of Lua can still name a field: { type = 1 }, x.type. They
+// are frequent in JSON.
+static bool can_name_field(TokenKind kind) {
+    switch (kind) {
+    case TOKEN_IDENTIFIER:
+    case TOKEN_AS:
+    case TOKEN_CONST:
+    case TOKEN_CONTINUE:
+    case TOKEN_ENSURES:
+    case TOKEN_ENUM:
+    case TOKEN_EXPORT:
+    case TOKEN_EXTERN:
+    case TOKEN_IMPORT:
+    case TOKEN_MATCH:
+    case TOKEN_PCALL:
+    case TOKEN_REQUIRES:
+    case TOKEN_TYPE:
+    case TOKEN_WEAK:
+        return true;
+    default:
+        return false;
+    }
+}
+
 static void expect(Parser *parser, TokenKind kind) {
     if (match(parser, kind)) {
         return;
     }
-    if (!has_error(parser)) {
+    // In a table, { a = 1 match = 2 } lacks a comma: match is allowed there.
+    bool is_field = kind == TOKEN_RIGHT_BRACE && can_name_field(parser->current.kind);
+    if (!has_error(parser) && (is_field || !report_reserved_word(parser))) {
         diagnostic_report_missing_symbol(error_position(parser, DIAG_EXPECTED_SYMBOL),
                                          token_kind_name(kind),
                                          token_text(parser->current));
@@ -121,7 +166,7 @@ static void expect_end(Parser *parser, Token opener) {
     if (match(parser, TOKEN_END)) {
         return;
     }
-    if (!has_error(parser)) {
+    if (!has_error(parser) && !report_reserved_word(parser)) {
         diagnostic_report_missing_end(error_position(parser, DIAG_MISSING_END),
                                       token_kind_name(opener.kind), opener.line,
                                       token_text(parser->current));
@@ -135,27 +180,6 @@ static Token expect_name(Parser *parser) {
         report_syntax_error(parser, DIAG_EXPECTED_NAME);
     }
     return token;
-}
-
-// The words that Azur adds to those of Lua can still name a field: { type = 1 }, x.type. They
-// are frequent in JSON.
-static bool can_name_field(TokenKind kind) {
-    switch (kind) {
-    case TOKEN_IDENTIFIER:
-    case TOKEN_AS:
-    case TOKEN_CONTINUE:
-    case TOKEN_ENSURES:
-    case TOKEN_EXPORT:
-    case TOKEN_EXTERN:
-    case TOKEN_IMPORT:
-    case TOKEN_PCALL:
-    case TOKEN_REQUIRES:
-    case TOKEN_TYPE:
-    case TOKEN_WEAK:
-        return true;
-    default:
-        return false;
-    }
 }
 
 static Token expect_field_name(Parser *parser) {

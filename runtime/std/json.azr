@@ -58,7 +58,7 @@ function Reader.skip_spaces(self: Reader)
 end
 
 -- Goes past byte if it is the next one.
-function Reader.match(self: Reader, byte: int): bool
+function Reader.skip(self: Reader, byte: int): bool
   self:skip_spaces()
   if self:peek() ~= byte then return false end
   self.position += 1
@@ -66,7 +66,7 @@ function Reader.match(self: Reader, byte: int): bool
 end
 
 function Reader.expect(self: Reader, byte: int)
-  if not self:match(byte) then self:fail(`"{char(byte)}"`) end
+  if not self:skip(byte) then self:fail(`"{char(byte)}"`) end
 end
 
 function Reader.value(self: Reader): any
@@ -107,9 +107,9 @@ function Reader.object(self: Reader): any
   self.depth += 1
   check_depth(self.depth)
   self:expect(123) -- {
-  if not self:match(125) then -- }
+  if not self:skip(125) then -- }
     self:entry(object)
-    while self:match(44) do self:entry(object) end -- ,
+    while self:skip(44) do self:entry(object) end -- ,
     self:expect(125)
   end
   self.depth -= 1
@@ -129,10 +129,10 @@ function Reader.array(self: Reader): any
   self.depth += 1
   check_depth(self.depth)
   self:expect(91) -- [
-  if not self:match(93) then -- ]
+  if not self:skip(93) then -- ]
     local length = 1
     array[length] = self:value()
-    while self:match(44) do -- ,
+    while self:skip(44) do -- ,
       length += 1
       array[length] = self:value()
     end
@@ -331,6 +331,9 @@ end
 function add_object(parts: {string}, object: any, depth: int)
   local separator = "{"
   for key, value in pairs(object) do
+    if type(key) == "int" and object[string(key)] ~= nil then
+      error(`json: the keys {key} and "{key}" are the same in JSON`)
+    end
     parts[#parts + 1] = separator
     add_string(parts, string(key))
     parts[#parts + 1] = ":"

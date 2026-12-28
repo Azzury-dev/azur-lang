@@ -1,0 +1,18 @@
+-- The words reserved for a future version can name a field, if Lua does not have them.
+-- goto is not reserved.
+
+type Rule = { match: string, enum: {string}, const: bool }
+
+function main()
+  local rule: Rule = { match = "a", enum = { "b", "c" }, const = true }
+  rule.match = rule.match .. rule.enum[2]
+  print(rule.match)
+  print(rule.const)
+  local data: any = { match = 1, ["repeat"] = 2, ["until"] = 3 }
+  print(data.match)
+  print(data["repeat"])
+  print(data["until"])
+  local goto = 4
+  local matches = 5
+  print(goto + matches)
+end

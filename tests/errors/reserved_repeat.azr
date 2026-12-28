@@ -1,0 +1,6 @@
+function main()
+  local n = 0
+  repeat
+    n += 1
+  until n == 3
+end

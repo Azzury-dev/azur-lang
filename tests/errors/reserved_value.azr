@@ -1,0 +1,4 @@
+function main()
+  local settings: any = { match = 1 }
+  print(settings.match + until)
+end

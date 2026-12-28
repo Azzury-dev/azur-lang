@@ -1,0 +1,7 @@
+type Rule = {
+  name: string
+  match: string,
+}
+
+function main()
+end

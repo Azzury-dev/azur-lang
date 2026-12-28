@@ -1,0 +1,24 @@
+-- In JSON, the keys 7 and "7" are the same: writing both would lose one.
+
+import "std/json" as json
+
+function encode(value: any): string
+  return json.encode(value)
+end
+
+function try(value: any)
+  local ok, text, message = pcall(encode, value)
+  if ok then print(text or "") else print(message or "") end
+end
+
+function main()
+  local table: any = {}
+  table[7] = "int"
+  try(table)
+  table["8"] = "string"
+  try(table)
+  table["7"] = "string"
+  try({ inside = table })
+  table[7] = nil
+  try(table)
+end

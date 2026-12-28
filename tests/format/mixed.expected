@@ -61,3 +61,9 @@ function g()
   end
 end
 -- last comment
+
+type Words = { match: (int) -> int, enum: {int}, type: int }
+
+function words(w: Words): int
+  return w.match(3) - w.enum[1] - w.type - 1
+end

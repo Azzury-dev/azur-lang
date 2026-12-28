@@ -1,0 +1,1 @@
+tests/errors/reserved_repeat.azr:3:3: error E0037: word reserved for a future version of Azur, it cannot be used yet: 'repeat'

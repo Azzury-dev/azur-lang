@@ -29,7 +29,7 @@
         { "name": "keyword.control.azur", "match": "(?<![.:])\\b(?:break|continue|do|else|elseif|end|for|if|in|return|then|while)\\b" },
         { "name": "keyword.operator.word.azur", "match": "(?<![.:])\\b(?:and|not|or)\\b" },
         { "name": "keyword.declaration.azur", "match": "(?<![.:])\\b(?:function|local)\\b" },
-        { "name": "keyword.other.azur", "match": "(?<![.:])\\b(?:as|ensures|export|extern|import|requires|weak)\\b" },
+        { "name": "keyword.other.azur", "match": "(?<![.:])\\b(?:as|const|ensures|enum|export|extern|import|match|repeat|requires|until|weak)\\b" },
         { "name": "support.type.azur", "match": "(?<![.:])\\b(?:any|bool|c_int|c_pointer|c_string|float|int|string)\\b(?!\\s*\\()" },
         { "name": "support.function.azur", "match": "(?<![.:])\\b(?:char|error|float|int|ipairs|pairs|pcall|print|program_args|read_line|read_lines|string|type)\\b(?=\\s*\\()" },
         { "name": "entity.name.function.call.azur", "match": "\\b[A-Za-z_]\\w*(?=\\s*\\()" },

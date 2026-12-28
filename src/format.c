@@ -451,6 +451,9 @@ static FormattedText lay_out(const char *source, size_t length) {
     Token token = lexer_next(&lexer);
     while (token.kind != TOKEN_END_OF_FILE) {
         Token next = lexer_next(&lexer);
+        if (token.kind == TOKEN_DOT) { // Always a name, even x.type or x.match.
+            next.kind = TOKEN_IDENTIFIER;
+        }
         int line_breaks = write_comments(&formatter, position, token.start);
         write_token(&formatter, token, next, line_breaks);
         position = token.start + token.length;
