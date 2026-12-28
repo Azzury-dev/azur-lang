@@ -126,12 +126,12 @@ this file. `git log` gives the detail of what is done.
 
 ## In progress
 
-Nothing. `v1.0` waits for the trial of Robin with the real Discord: no tag `v1.0` before.
+Nothing. Robin tried the `/ping` bot with the real Discord on 28 December 2026: it works.
+`v1.0` waits for his decision.
 
 ## To do
 
 - Decide the remaining points of `docs/v1-freeze.md`.
-- Try the bot with the real Discord.
 - Put `packages/discord` in its own repository.
 - After v1: Windows, transpiler to Luau, compiler written in Azur.
 - Have the recent choices in `docs/decisions.md` validated.

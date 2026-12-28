@@ -97,6 +97,16 @@ behaves. C stays ahead: on `fib(40)`, it is about 2 times faster, because it doe
 overflows. Python programs are shorter. Details, and how to measure again:
 [docs/benchmarks.md](docs/benchmarks.md).
 
+The same `/ping` bot on the real Discord, memory (RSS) after one `/ping`:
+
+| Azur | Python | Node |
+| --- | --- | --- |
+| 15.6 MB | 34.6 MB | 76.9 MB |
+
+This is a single measurement, on one machine. The Azur bot uses `packages/discord`, on libcurl. The
+Python bot uses `websockets` and the standard library, the Node bot only what Node provides:
+neither uses `discord.py` or `discord.js`.
+
 ## Limits
 
 - Linux only, tested on x86-64.

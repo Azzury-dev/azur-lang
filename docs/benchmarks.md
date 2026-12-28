@@ -91,4 +91,23 @@ by a test: `fib(40)`, which only makes calls, goes from 0.33 to 0.40 s (18% more
 **v0.5**: no slowdown. `compute` 0.31 s, `strings` 0.22 s, `structs` 0.10 s, `arrays` 0.14 s,
 `mixed` 0.26 s.
 
-To redo the measurements: `python3 benchmarks/measure.py`.
+## Memory of the Discord bot
+
+The three `/ping` bots of `examples/discord_bot`, connected to the real Discord. Measured by
+Robin on his machine, noted on 28 December 2026: the memory of the process (RSS) after one
+`/ping`.
+
+| Bot | Libraries | Memory (RSS) | Compared to Azur |
+| --- | --- | --- | --- |
+| **Azur**, `main.azr` | the package `packages/discord`, on libcurl | **15.6 MB** | |
+| Python, `bot.py` | `websockets`, and `urllib` from the standard library | 34.6 MB | 2.2 times more |
+| Node, `bot.mjs` | no package: the `fetch` and `WebSocket` of Node | 76.9 MB | 4.9 times more |
+
+**This is a single measurement**, of a bot with one command, almost idle. It says nothing about
+the memory under load or after several days. The Python and Node versions do not use `discord.py`
+or `discord.js`, the usual libraries, which do much more: these numbers do not compare Azur with
+them.
+
+## Measuring again
+
+For the five programs: `python3 benchmarks/measure.py`.
