@@ -94,7 +94,7 @@ by a test: `fib(40)`, which only makes calls, goes from 0.33 to 0.40 s (18% more
 ## Memory of the Discord bot
 
 The three `/ping` bots of `examples/discord_bot`, connected to the real Discord. Measured by
-Robin on his machine, noted on 28 December 2026: the memory of the process (RSS) after one
+Robin on one machine, noted on 28 December 2026: the memory of the process (RSS) after one
 `/ping`.
 
 | Bot | Libraries | Memory (RSS) | Compared to Azur |

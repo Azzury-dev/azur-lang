@@ -127,7 +127,7 @@ this file. `git log` gives the detail of what is done.
 ## In progress
 
 Nothing. Robin tried the `/ping` bot with the real Discord on 28 December 2026: it works.
-`v1.0` waits for his decision.
+`v1.0` waits for Robin's decision.
 
 ## To do
 
