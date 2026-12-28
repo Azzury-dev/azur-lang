@@ -139,4 +139,5 @@ class Discord(server.Handler):
             self.send_frame(server.CLOSE, struct.pack(">H", 4004))
 
 
+sys.stdout.reconfigure(newline="\n")  # On Windows too.
 server.serve(Discord)
