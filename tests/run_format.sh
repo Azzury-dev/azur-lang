@@ -58,6 +58,12 @@ printf 'function main()\r\nprint(1) -- one\r\nend' >crlf.azr
 "$compiler" fmt crlf.azr || fail "CRLF" "exit code"
 printf 'function main()\r\n  print(1) -- one\r\nend\r\n' | cmp -s - crlf.azr || fail "CRLF" "changed"
 
+# A zero byte in a comment does not end the file.
+printf 'function main()\r\n-- a\0b\r\nprint(1)\r\nend\r\n' >crlf.azr
+"$compiler" fmt crlf.azr || fail "CRLF and zero" "exit code"
+printf 'function main()\r\n  -- a\0b\r\n  print(1)\r\nend\r\n' | cmp -s - crlf.azr ||
+    fail "CRLF and zero" "changed"
+
 # A link stays a link, the permissions stay the same, and nothing is left behind.
 mkdir disk
 printf 'function main()\nprint(1)\nend' >disk/real.azr

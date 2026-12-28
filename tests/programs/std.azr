@@ -54,6 +54,7 @@ function main()
   print(message5 or "")
 
   print(time.format_utc(1767225600.0, "%Y-%m-%d %H:%M:%S"))
+  print(time.format_utc(1767225600.0, "%H:%M %Z %z %%z"))
   local start = time.clock()
   time.sleep(0.02)
   local spent = time.clock() - start

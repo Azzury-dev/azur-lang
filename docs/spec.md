@@ -559,3 +559,5 @@ The language is the same on both systems. What differs:
 - **`azur run`**: Ctrl-C stops the program, then azur deletes its temporary files.
 - **Certificates**: `std/http` uses those of Windows.
 - **Messages of the system**: the same text for the usual errors. A few rare ones can differ.
+- **`time.format`**: only the patterns of standard C (`%Y`, `%H`, `%z`...) work on both systems. `%s`, `%P` or `%k` exist on Linux only.
+- **Packages**: a package cannot import a path of a disk, of another computer or of a device (`C:/x`, `//computer/x`, `con`): error E0181.

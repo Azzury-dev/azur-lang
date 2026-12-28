@@ -54,6 +54,15 @@ bool system_is_absolute(const char *path) {
     return path[0] == '/';
 }
 
+bool system_is_harmless(const char *path) {
+    (void)path;
+    return true;
+}
+
+size_t system_root_length(const char *path) {
+    return path[0] == '/';
+}
+
 char *system_real_path(const char *path) {
     return realpath(path, NULL);
 }

@@ -79,6 +79,47 @@ bool system_is_absolute(const char *path) {
     return path[0] == '/' || path[0] == '\\' || (has_letter && path[1] == ':');
 }
 
+// The names of the devices: Windows sees them in every folder, whatever follows the point.
+static bool is_device(const char *name, size_t length) {
+    static const char *const devices[] = {"con", "prn", "aux", "nul", "conin$", "conout$"};
+    while (length > 0 && name[length - 1] == ' ') {
+        length--;
+    }
+    for (size_t i = 0; i < sizeof(devices) / sizeof(devices[0]); i++) {
+        if (strlen(devices[i]) == length && _strnicmp(name, devices[i], length) == 0) {
+            return true;
+        }
+    }
+    // COM1 to COM9, or with a digit written above, which takes two bytes.
+    return (length == 4 || length == 5) &&
+           (_strnicmp(name, "com", 3) == 0 || _strnicmp(name, "lpt", 3) == 0) &&
+           ((length == 4 && name[3] >= '0' && name[3] <= '9') || (name[3] & 0x80));
+}
+
+bool system_is_harmless(const char *path) {
+    if (system_is_absolute(path) || strpbrk(path, "\\:") != NULL) {
+        return false;
+    }
+    while (*path != '\0') {
+        if (is_device(path, strcspn(path, "./"))) {
+            return false;
+        }
+        path += strcspn(path, "/");
+        path += *path == '/';
+    }
+    return true;
+}
+
+size_t system_root_length(const char *path) {
+    if (path[0] == '/' && path[1] == '/') { // //computer/folder
+        return 2;
+    }
+    if (path[0] != '/' && system_is_absolute(path)) { // C:/folder
+        return path[2] == '/' ? 3 : 2;
+    }
+    return path[0] == '/';
+}
+
 // A folder, or a file that we only want to identify. To close with CloseHandle.
 static HANDLE open_existing(const char *path) {
     return CreateFileA(path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
@@ -159,13 +200,24 @@ static bool identify(const char *path, BY_HANDLE_FILE_INFORMATION *information) 
     return success;
 }
 
+// For the shared disks that give the number 0 to every file.
+static bool has_same_path(const char *first, const char *second) {
+    char *left = system_real_path(first);
+    char *right = system_real_path(second);
+    bool result = left != NULL && right != NULL && strcmp(left, right) == 0;
+    free(left);
+    free(right);
+    return result;
+}
+
 bool system_is_same_file(const char *first, const char *second) {
     BY_HANDLE_FILE_INFORMATION left;
     BY_HANDLE_FILE_INFORMATION right;
     return identify(first, &left) && identify(second, &right) &&
            left.dwVolumeSerialNumber == right.dwVolumeSerialNumber &&
            left.nFileIndexHigh == right.nFileIndexHigh &&
-           left.nFileIndexLow == right.nFileIndexLow;
+           left.nFileIndexLow == right.nFileIndexLow &&
+           (left.nFileIndexHigh != 0 || left.nFileIndexLow != 0 || has_same_path(first, second));
 }
 
 bool system_is_replaceable(const char *path) {
@@ -252,8 +304,9 @@ char *system_create_unique_folder(const char *prefix) {
         if (CreateDirectoryA(path, NULL)) {
             return path;
         }
+        DWORD error = GetLastError();
         free(path);
-        if (GetLastError() != ERROR_ALREADY_EXISTS) {
+        if (error != ERROR_ALREADY_EXISTS) {
             return NULL;
         }
     }
@@ -296,7 +349,16 @@ char **system_list_folder(const char *path, size_t *count) {
         }
         names[(*count)++] = copy_start(entry.cFileName, strlen(entry.cFileName));
     } while (FindNextFileA(search, &entry));
+    bool is_complete = GetLastError() == ERROR_NO_MORE_FILES;
     FindClose(search);
+    if (!is_complete) { // A forgotten file would escape the fingerprint of a package.
+        for (size_t i = 0; i < *count; i++) {
+            free(names[i]);
+        }
+        free(names);
+        *count = 0;
+        return NULL;
+    }
     qsort(names, *count, sizeof(char *), compare_names);
     return names;
 }
@@ -556,6 +618,10 @@ bool system_run_command(char *const *arguments, char **output) {
 const char *system_run_program(const char *path, char **arguments,
                                void (*delete_files)(void *context), void *context) {
     HANDLE process;
+    if (has_stop_request) { // During the compilation.
+        delete_files(context);
+        exit(EXIT_AFTER_CTRL_C);
+    }
     if (!start_program(path, arguments, NULL, &process)) {
         delete_files(context);
         return "Windows refused to start it";
@@ -576,23 +642,30 @@ void system_unset_variable(const char *name) {
 
 // --- Texts ---
 
-// Windows has no stream in memory: a temporary file, that it deletes when it is closed.
+// Windows has no stream in memory: a temporary file, that it deletes when it is closed. A text
+// that is not complete could replace azur.toml: better to stop.
+static void check_text(bool is_complete) {
+    if (!is_complete) {
+        fputs("azur: cannot write in the temporary folder\n", stderr);
+        exit(EXIT_FAILURE);
+    }
+}
+
 void system_open_text(TextStream *text) {
     text->text = NULL;
     text->length = 0;
     text->stream = tmpfile();
+    check_text(text->stream != NULL);
 }
 
 void system_flush_text(TextStream *text) {
+    check_text(fflush(text->stream) == 0 && !ferror(text->stream));
     long end = ftell(text->stream);
     free(text->text);
     rewind(text->stream);
     text->text = read_stream(text->stream, &text->length);
     fseek(text->stream, end, SEEK_SET);
-    if (text->text == NULL) {
-        text->text = copy_start("", 0);
-        text->length = 0;
-    }
+    check_text(text->text != NULL && text->length == (size_t)end);
 }
 
 void system_close_text(TextStream *text) {

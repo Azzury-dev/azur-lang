@@ -130,7 +130,7 @@ String *azur_rt_format_time(int64_t seconds, const String *pattern, bool is_utc)
     // strftime would stop at a zero byte.
     if (strlen(pattern->bytes) == (size_t)pattern->length &&
         azur_sys_date(seconds, is_utc, &date)) {
-        length = strftime(text, sizeof(text), pattern->bytes, &date);
+        length = azur_sys_format_date(text, sizeof(text), pattern->bytes, &date, is_utc);
     }
     return azur_rt_copy_bytes(text, length);
 }

@@ -69,14 +69,15 @@ static bool is_remote(const char *address) {
            starts_with(address, "git@");
 }
 
-// Removes the last folder of path, for "..". Returns false if there is none to remove.
+// Removes the last folder of path, which has no / at the start, for "..". Returns false if there
+// is none to remove.
 static bool go_back(char *path) {
     char *slash = strrchr(path, '/');
     char *last = slash != NULL ? slash + 1 : path;
     if (last[0] == '\0' || strcmp(last, "..") == 0) {
         return false;
     }
-    *(slash != NULL && slash > path ? slash : last) = '\0';
+    *(slash != NULL ? slash : path) = '\0';
     return true;
 }
 
@@ -86,15 +87,16 @@ static char *local_address(const char *base, const char *address) {
     char *path = system_is_absolute(address) || strcmp(base, ".") == 0
                      ? strdup(address)
                      : format_text("%s/%s", base, address);
-    char *result = allocate(strlen(path) + 3);
-    strcpy(result, path[0] == '/' ? "/" : "");
+    char *result = allocate(strlen(path) + 3); // Filled with zeros.
+    size_t root = system_root_length(path);
+    memcpy(result, path, root);
+    char *folders = result + root;
     char *rest = NULL;
-    for (char *part = strtok_r(path, "/", &rest); part != NULL;
+    for (char *part = strtok_r(path + root, "/", &rest); part != NULL;
          part = strtok_r(NULL, "/", &rest)) {
-        bool is_done = strcmp(part, ".") == 0 || (strcmp(part, "..") == 0 && go_back(result));
+        bool is_done = strcmp(part, ".") == 0 || (strcmp(part, "..") == 0 && go_back(folders));
         if (!is_done) {
-            bool needs_slash = result[0] != '\0' && result[strlen(result) - 1] != '/';
-            strcat(strcat(result, needs_slash ? "/" : ""), part);
+            strcat(strcat(folders, folders[0] != '\0' ? "/" : ""), part);
         }
     }
     free(path);

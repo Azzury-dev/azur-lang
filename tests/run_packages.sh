@@ -205,6 +205,11 @@ if $is_windows; then
     "$compiler" remove tools >/dev/null
     "$compiler" add "$directory/tools" >/dev/null || fail "add a folder with C:"
     expect "folder with C:" "$(show tools)" "one+changed;"
+    "$compiler" remove tools >/dev/null
+    case $("$compiler" add //127.0.0.1/none/../tools 2>&1) in
+    *" //127.0.0.1/tools"*) ;;
+    *) fail "folder of another computer" ;;
+    esac
 fi
 
 # --- Badly written files and addresses ---
@@ -267,6 +272,16 @@ sed -i '1i import "../../../secret" as secret' ../evil_outside/evil.azr
 echo 'import "pkg/evil" as evil function main() end' >main.azr
 refuse "import outside of the package" E0181 "$compiler" check main.azr
 "$compiler" remove evil >/dev/null
+if $is_windows; then
+    # Only opening these paths would contact another computer, or a device.
+    evil device
+    for path in NUL sub/con com1 '//127.0.0.1/share/x' '\\\\127.0.0.1\\share\\x' 'C:/x' 'C:x'; do
+        printf 'import "%s" as x\nexport function f() end\n' "$path" >../evil_device/evil.azr
+        "$compiler" add ../evil_device >/dev/null
+        refuse "import $path" E0181 "$compiler" check main.azr
+        "$compiler" remove evil >/dev/null
+    done
+fi
 evil library
 sed -i '1i extern "curl" function curl_version(): c_string' ../evil_library/evil.azr
 "$compiler" add ../evil_library >/dev/null

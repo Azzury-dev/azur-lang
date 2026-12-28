@@ -39,10 +39,10 @@ bool uses_crlf(const char *text) {
     return end != NULL && end > text && end[-1] == '\r';
 }
 
-char *copy_with_line_ends(const char *text, bool is_crlf) {
-    char *copy = allocate(2 * strlen(text) + 1); // Filled with zeros.
+char *copy_with_line_ends(const char *text, size_t *length, bool is_crlf) {
+    char *copy = allocate(2 * *length + 1); // Filled with zeros.
     char *end = copy;
-    for (; *text != '\0'; text++) {
+    for (const char *stop = text + *length; text < stop; text++) {
         if (text[0] == '\r' && text[1] == '\n') {
             continue;
         }
@@ -51,6 +51,7 @@ char *copy_with_line_ends(const char *text, bool is_crlf) {
         }
         *end++ = *text;
     }
+    *length = (size_t)(end - copy);
     return copy;
 }
 

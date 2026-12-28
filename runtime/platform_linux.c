@@ -159,6 +159,12 @@ bool azur_sys_date(int64_t seconds, bool is_utc, struct tm *date) {
     return (is_utc ? gmtime_r(&time, date) : localtime_r(&time, date)) != NULL;
 }
 
+size_t azur_sys_format_date(char *text, size_t size, const char *pattern, const struct tm *date,
+                            bool is_utc) {
+    (void)is_utc; // date knows it.
+    return strftime(text, size, pattern, date);
+}
+
 uint64_t azur_sys_random_seed(void) {
     uint64_t seed = 0;
     if (getrandom(&seed, sizeof(seed), 0) != sizeof(seed)) {

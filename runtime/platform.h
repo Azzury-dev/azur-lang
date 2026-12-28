@@ -45,6 +45,10 @@ void azur_sys_sleep(double seconds);
 // The date in the time zone of the computer, or in UTC. Returns false if it is too far.
 bool azur_sys_date(int64_t seconds, bool is_utc, struct tm *date);
 
+// strftime, whose %z and %Z are right in UTC too.
+size_t azur_sys_format_date(char *text, size_t size, const char *pattern, const struct tm *date,
+                            bool is_utc);
+
 uint64_t azur_sys_random_seed(void);
 
 // --- Network ---

@@ -164,7 +164,7 @@ static bool locate_import(SourcePosition position, const Program *program,
         locate_beside(importer, text, location);
     }
     if (success && location->package_folder != NULL &&
-        !is_inside(location->path, location->package_folder)) {
+        (!system_is_harmless(text) || !is_inside(location->path, location->package_folder))) {
         diagnostic_report_source(position, DIAG_IMPORT_OUTSIDE, token_text(import->path));
         success = false;
     }

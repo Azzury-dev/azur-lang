@@ -162,3 +162,4 @@ this file. `git log` gives the detail of what is done.
 - An `any` cannot contain a struct, nor a typed array or dictionary.
 - `azur fmt` does not break lines that are too long.
 - An infinite recursion gives a message without line or column.
+- On Windows, a program stopped by Ctrl-C leaves the terminal in UTF-8 (`chcp 65001`).

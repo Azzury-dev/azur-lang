@@ -22,8 +22,9 @@ char *copy_start(const char *text, size_t length);
 // Does the first line end with \r\n, as on Windows, and not with \n?
 bool uses_crlf(const char *text);
 
-// The same text where every line ends with \r\n, or with \n. The caller must free the result.
-char *copy_with_line_ends(const char *text, bool is_crlf);
+// The same text where every line ends with \r\n, or with \n. Changes length to that of the
+// result, that the caller must free.
+char *copy_with_line_ends(const char *text, size_t *length, bool is_crlf);
 
 // Reads the whole stream, with a final '\0' not counted in length, which can be NULL.
 // Returns NULL if the reading fails. The caller must free the result.

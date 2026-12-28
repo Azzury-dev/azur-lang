@@ -458,7 +458,7 @@ char *project_replace_dependencies(const char *folder, const Dependency *depende
         system_open_text(&output);
         copy_with_dependencies(text, output.stream, dependencies, old.dependencies);
         system_close_text(&output);
-        new_text = copy_with_line_ends(output.text, is_crlf);
+        new_text = copy_with_line_ends(output.text, &output.length, is_crlf);
         free(output.text);
     }
     project_free(&old);

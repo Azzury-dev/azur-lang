@@ -246,25 +246,30 @@ int azur_sys_remove(const char *path) {
 
 int azur_sys_list_folder(const char *path, void (*add)(void *context, const char *name),
                          void *context) {
-    char pattern[4 * MAX_PATH];
+    wchar_t pattern[4 * MAX_PATH];
+    char name[3 * MAX_PATH + 1]; // Once in UTF-8.
     if (path[0] == '\0' || !azur_sys_is_folder(path)) {
         return azur_sys_exists(path) ? ENOTDIR : ENOENT;
     }
-    if (snprintf(pattern, sizeof(pattern), "%s/*", path) >= (int)sizeof(pattern)) {
+    int length = MultiByteToWideChar(CP_UTF8, 0, path, -1, pattern, 4 * MAX_PATH - 2);
+    if (length == 0) {
         return ENAMETOOLONG;
     }
-    WIN32_FIND_DATAA entry;
-    HANDLE search = FindFirstFileA(pattern, &entry);
+    wcscpy(pattern + length - 1, L"/*");
+    WIN32_FIND_DATAW entry;
+    HANDLE search = FindFirstFileW(pattern, &entry);
     if (search == INVALID_HANDLE_VALUE) {
         return last_error();
     }
     do {
-        if (strcmp(entry.cFileName, ".") != 0 && strcmp(entry.cFileName, "..") != 0) {
-            add(context, entry.cFileName);
+        WideCharToMultiByte(CP_UTF8, 0, entry.cFileName, -1, name, sizeof(name), NULL, NULL);
+        if (strcmp(name, ".") != 0 && strcmp(name, "..") != 0) {
+            add(context, name);
         }
-    } while (FindNextFileA(search, &entry));
+    } while (FindNextFileW(search, &entry));
+    int error = GetLastError() == ERROR_NO_MORE_FILES ? 0 : last_error();
     FindClose(search);
-    return 0;
+    return error;
 }
 
 // --- Time and random numbers ---
@@ -339,6 +344,30 @@ bool azur_sys_date(int64_t seconds, bool is_utc, struct tm *date) {
         date->tm_isdst = _mktime64(&copy) != -1 ? copy.tm_isdst : 0;
     }
     return true;
+}
+
+// struct tm has no time zone here: strftime would always write the one of the computer.
+size_t azur_sys_format_date(char *text, size_t size, const char *pattern, const struct tm *date,
+                            bool is_utc) {
+    char replaced[4096];
+    size_t length = 0;
+    while (is_utc && *pattern != '\0' && length < sizeof(replaced) - 6) {
+        if (pattern[0] == '%' && (pattern[1] == 'z' || pattern[1] == 'Z')) {
+            strcpy(replaced + length, pattern[1] == 'z' ? "+0000" : "GMT"); // As on Linux.
+            length += strlen(replaced + length);
+            pattern += 2;
+            continue;
+        }
+        if (pattern[0] == '%' && pattern[1] != '\0') { // %% and the others, in one piece.
+            replaced[length++] = *pattern++;
+        }
+        replaced[length++] = *pattern++;
+    }
+    replaced[length] = '\0';
+    if (is_utc && *pattern != '\0') {
+        return 0; // Too long.
+    }
+    return strftime(text, size, is_utc ? replaced : pattern, date);
 }
 
 uint64_t azur_sys_random_seed(void) {

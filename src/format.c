@@ -486,10 +486,9 @@ FormattedText format_module(const Module *module) {
     FormattedText result = lay_out(shortened.bytes, shortened.length);
     free(shortened.bytes);
     if (uses_crlf(module->source)) { // Written by a Windows editor: it stays so.
-        char *text = copy_with_line_ends(result.bytes, true);
+        char *text = copy_with_line_ends(result.bytes, &result.length, true);
         free(result.bytes);
         result.bytes = text;
-        result.length = strlen(text);
     }
     return result;
 }

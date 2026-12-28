@@ -34,6 +34,13 @@ void system_clean_path(char *path);
 // Does it start from the top of a disk, and not from the current folder?
 bool system_is_absolute(const char *path);
 
+// Can path, which comes from a package, be opened without danger? On Windows, some lead to
+// another disk, another computer or a device, and opening them is already an action.
+bool system_is_harmless(const char *path);
+
+// Length of what designates the disk at the start of path: 1 for /folder, 0 for folder.
+size_t system_root_length(const char *path);
+
 // The complete path, without links nor "..". NULL if there is nothing there. The caller must
 // free the result.
 char *system_real_path(const char *path);
