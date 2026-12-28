@@ -224,4 +224,6 @@ So the priorities are the library and `x or value`, before the shortcuts.
 | `print`, `error`, `int`... | Can be redefined too | The same rule for everything that Azur provides. |
 | Methods of the types of `std/` | Can be redefined too | They are also provided by Azur. |
 | Exporting a redefined method | Error E0188 | `s:trim()` has no room for the name of a module: another file would not know which one it calls. |
-| Variable with the name of a provided function | Still refused | Robin only decided for functions. A name designates a variable or a function, never both. |
+| Variable with the name of a provided function | Allowed, it hides the function until the end of its block (Robin) | As in Lua. A function added to Azur later does not break the programs that have such a variable. |
+| `local string: string? = nil`, assigned, when an anonymous function of the same function calls `string(n)` | The test of `nil` may be ignored: E0109, rename the variable | `is_shared_name` only compares names, as for two variables with the same name. It can refuse a correct program, never accept a wrong one. |
+| Variable with the name of a function of the file | Still refused (Robin) | In a file, a name designates a variable or a function, never both. |

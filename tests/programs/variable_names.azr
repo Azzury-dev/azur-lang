@@ -1,0 +1,98 @@
+-- A variable or a parameter can have the name of a function provided by Azur. It hides
+-- this function until the end of its block, and only there.
+
+import "modules/variable_names" as other
+
+local read_line = "a local of the file"
+local float = function(text: string): string return `<{text}>` end
+
+function show(string: string, int: int, error: bool)
+  print(`{string} {int} {error}`)
+end
+
+function double(print: (int) -> int, char: int): int
+  return print(char)
+end
+
+-- error is a variable here: this call does not end the function.
+function goes_on(error: (string) -> bool): int
+  error("not an error")
+  return 7
+end
+
+function sum(int: int): int
+  requires int >= 0
+  ensures result >= int
+  local total = 0
+  for float = 1, int do
+    total += float
+  end
+  return total
+end
+
+function blocks()
+  local char = char(65) -- The value is computed before the variable exists.
+  print(char)
+  if #char == 1 then
+    local print = "hidden"
+    local length = #print
+    char = `{print} {length}`
+  end
+  print(char)
+end
+
+function closures()
+  local int = 1
+  local add = function(n: int) int += n end
+  add(4)
+  print(int)
+  local function string(n: int): string -- It calls itself, not the one of Azur.
+    if n == 0 then return "." end
+    return "s" .. string(n - 1)
+  end
+  print(string(3))
+end
+
+function caught()
+  local ok, error = pcall(goes_on, function(text: string): bool
+    print(text)
+    return true
+  end)
+  print(ok)
+  print(error or 0)
+  local program_args, print, string = pcall(fails)
+  if string ~= nil then
+    show(string, 1, program_args)
+  end
+end
+
+function fails(): int
+  error("a real error")
+end
+
+function tables()
+  local names: {string} = { "Bob", "Ann" }
+  names:sort() -- The library keeps its own functions.
+  for int, string in ipairs(names) do
+    print(`{int} {string}`)
+  end
+  local pairs = 5 -- pairs in a for is not a call: it does not change.
+  local scores: {[string]: int} = { hp = pairs }
+  for string, int in pairs(scores) do
+    print(`{string} {int}`)
+  end
+end
+
+function main()
+  show("text", 3, true)
+  print(double(function(n: int): int return n * 2 end, 21))
+  print(sum(4))
+  blocks()
+  closures()
+  caught()
+  tables()
+  print(read_line)
+  print(float("mine"))
+  print(other.int(2.9))
+  print(string(5) .. char(66))
+end

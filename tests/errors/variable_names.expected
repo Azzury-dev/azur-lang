@@ -1,0 +1,11 @@
+tests/errors/variable_names.azr:1:7: error E0120: this name is already a function: 'later'
+tests/errors/variable_names.azr:9:12: error E0120: this name is already a function: 'f'
+tests/errors/variable_names.azr:9:20: error E0120: this name is already a function: 'abs'
+tests/errors/variable_names.azr:10:3: error E0175: this value cannot be called 'print': expected function, got string
+tests/errors/variable_names.azr:15:9: error E0175: this value cannot be called 'string': expected function, got string
+tests/errors/variable_names.azr:20:9: error E0112: wrong type for an argument of 'error': expected string, got int
+tests/errors/variable_names.azr:21:9: error E0175: this value cannot be called 'char': expected function, got int
+tests/errors/variable_names.azr:22:23: error E0111: wrong type for variable 'int': expected string, got int
+tests/errors/variable_names.azr:23:7: error E0120: this name is already a function: 'main'
+tests/errors/variable_names.azr:25:18: error E0120: this name is already a function: 'f'
+tests/errors/variable_names.azr:29:10: error E0118: missing 'return' on at least one path of the function: 'no_return'

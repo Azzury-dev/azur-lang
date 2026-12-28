@@ -1,0 +1,8 @@
+-- The variables of the file that imports this one change nothing here, and conversely.
+
+local print = 1
+local string = "hidden here"
+
+export function int(value: float): string
+  return `{value} {print} {string} {float(1)}`
+end

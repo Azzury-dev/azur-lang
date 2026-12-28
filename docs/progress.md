@@ -21,6 +21,7 @@ this file. `git log` gives the detail of what is done.
 - v0.8 (tag `v0.8`): installation, README, VS Code, automatic tests.
 - v1.0-rc1 (tag `v1.0-rc1`): Discord package, test with AIs, full review.
 - v1.0-rc2 (tag `v1.0-rc2`): `==` between a `T?` and a `T`, redefining what Azur provides.
+- v1.0-rc3 (tag `v1.0-rc3`): a variable can have the name of a function provided by Azur.
 
 ## Summary of v0.5
 
@@ -109,6 +110,19 @@ this file. `git log` gives the detail of what is done.
 8. Specification, guide for AIs, architecture and decisions updated.
 9. The review found no wrong result and no leak, only messages and docs to correct.
 10. No slowdown on the five programs of `benchmarks/`.
+
+## Summary of v1.0-rc3
+
+1. A variable or a parameter can have the name of a function provided by Azur: `local char = 1`.
+2. It hides this function until the end of its block, as in Lua.
+3. `local char = char(65)` works: the value is computed before the variable exists.
+4. Calling such a variable is an error (E0175), unless it holds a function.
+5. The name of a function of the same file is still refused (E0120).
+6. `pairs` and `ipairs` in a `for` do not change, nor the names of the types.
+7. The other files and the library are not affected.
+8. Only `checker.c` changed: `check_variable_name` and `is_variable_call`.
+9. Four old error tests expected the refusal: they now expect the new rule.
+10. Two rare cases remain where a new name in Azur breaks a program: see `docs/v1-freeze.md`, 1.
 
 ## In progress
 

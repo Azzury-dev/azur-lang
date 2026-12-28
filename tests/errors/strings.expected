@@ -11,4 +11,3 @@ tests/errors/strings.azr:12:16: error E0112: wrong type for an argument of 'stri
 tests/errors/strings.azr:13:6: error E0110: wrong type for the condition of 'if': expected bool, got string
 tests/errors/strings.azr:15:6: error E0119: 'not' only applies to 's': write instead not (s == "b") or s ~= "b"
 tests/errors/strings.azr:17:6: error E0119: 'not' only applies to 's': write instead not (s < s) or s >= s
-tests/errors/strings.azr:19:9: error E0120: this name is already a function: 'string'

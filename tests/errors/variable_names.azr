@@ -1,0 +1,31 @@
+local later = 1
+local char = 65
+
+extern "c" function abs(n: c_int): c_int
+
+function later()
+end
+
+function f(f: int, abs: int, print: string)
+  print("a variable is not called")
+end
+
+function main()
+  local string = "text"
+  print(string(5))
+  if true then
+    local error = 1
+  end
+  local error = function(text: string) end
+  error(3)
+  print(char(65))
+  local int: string = 5
+  for main = 1, 2 do
+  end
+  local function f()
+  end
+end
+
+function no_return(error: (string) -> bool): int
+  error("this one comes back")
+end

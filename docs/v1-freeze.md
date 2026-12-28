@@ -44,10 +44,12 @@ Not frozen: the text of the errors, the speed, the LLVM code, `--tree`, `--llvm`
 
 Each of these would break programs, or is impossible, after v1. The first four matter most.
 
-1. **Names added to the prelude after v1.** Done in `v1.0-rc2`: a file can redefine a function or a
-   method of Azur. Two cases remain where a new name breaks a program: a variable with the name of
-   a new function (E0120), and an exported method with the name of a new method (E0188). So after
-   v1, prefer `std/...` for a new function, and choose the names of new methods with care.
+1. **Names added to the prelude after v1.** Done in `v1.0-rc2` and `v1.0-rc3`: a file can redefine
+   a function or a method of Azur, and a variable can have the name of a function of Azur. Two cases
+   remain where a new name breaks a program: an exported method with the name of a new method
+   (E0188), and a module imported under the name of a new function of `builtin_names` in
+   `checker.c` (E0106). So after v1, write new functions in the prelude, and choose the names of
+   new methods with care.
 2. **Reserve words now**: `match`, `enum`, `const`, `repeat`, `until`, `goto`. A word added later
    breaks the programs that use it as a name.
 3. **`std/http`: a table of options.** `http.request(method, url, body, headers, timeout)` cannot

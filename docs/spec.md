@@ -278,8 +278,9 @@ Each version must compile real programs before moving to the next.
 9. **v0.8**: `make install`, README, VS Code extension, automatic tests on GitHub.
 10. **v1.0-rc1**: Discord package and demo bot, second test with an AI, full review, list of what will be frozen.
 11. **v1.0-rc2**: `==` between a `T?` and a `T`, a file can redefine what Azur provides.
-12. **v1**: after Robin's real-world trial.
-13. **Afterwards**: Windows, Luau transpiler for Roblox, then a compiler rewritten in Azur, able to compile itself.
+12. **v1.0-rc3**: a variable or a parameter can have the name of a function provided by Azur.
+13. **v1**: after Robin's real-world trial.
+14. **Afterwards**: Windows, Luau transpiler for Roblox, then a compiler rewritten in Azur, able to compile itself.
 
 ### Details of v0
 
@@ -294,7 +295,7 @@ v0.1 extends some of these rules to `float` and `string`: see the next section.
 - **Scope**: a variable is visible until the end of its block. Redeclaring it in the same block is an error, in an inner block it is allowed. `_`, for the values that are not used, can be redeclared everywhere. A file `local` is not visible in the values of the file `local`s written above it, even inside an anonymous function. The parameters belong to the same block as the body of the function.
 - **Types**: the type of a variable never changes. `+ - * // %` and `< <= > >=` need two `int`s. `==` and `~=` need two values of the same type, or a `T?` and a `T`. The conditions of `if` and `while` are `bool`s.
 - **`not a == b` with `int`s**: error that suggests `not (a == b)` or `a ~= b`. Same with the other comparisons.
-- **Functions**: a function can be called before its definition. Two functions of a file cannot have the same name. A file can redefine a function provided by Azur, see "Details of v1.0". A variable or a parameter cannot have the name of a function of the file, nor of a function provided by Azur.
+- **Functions**: a function can be called before its definition. Two functions of a file cannot have the same name. A file can redefine a function provided by Azur, see "Details of v1.0". A variable or a parameter cannot have the name of a function of the same file (E0120). It can have the name of a function provided by Azur.
 - **`main`**: mandatory, without parameter or return type.
 - **Function without a return type**: it returns nothing. Using its result is an error, a bare `return` is allowed there.
 - **Function with a return type**: every path must end with a `return` with a value. A `while` never counts as a safe path, even `while true`.
@@ -519,7 +520,8 @@ The connection to Discord goes through a C library: libcurl or Concord. A first 
 - **`==` and `~=` between a `T?` and a `T`**: `nil` is different from every `T`. So `maybe == 5` is `false` if `maybe` is `nil`, and `maybe ~= 5` is `true`. Works for every `T`, in both directions. The comparison does not tell the compiler that `maybe` is not `nil`: only a test of `nil` does. Two `T?` cannot be compared together: replace the `nil` of one with `or`.
 - **Redefining what Azur provides**: a file can write its own `function char(...)`, `function print(...)`, `function string.trim(...)` or `function {int}.sort(...)`, with the parameters and the result it wants. The function of the file wins everywhere in this file, and only there: the other files, and the functions of Azur, keep the one of Azur.
 - **`export` and redefinition**: a redefined method cannot be exported (E0188), since it is only for its own file. A redefined function can be, because the other files write the name of the module: `player.char(65)`.
-- **What cannot be redefined**: the types of Azur, `type(x)` and `pcall`, whose names are keywords, `pairs` and `ipairs` in a `for`, and the methods that an imported file adds to a type (E0151).
+- **Variables with the name of a function of Azur**: `local char = 1` and `function f(string: string)` are allowed. The variable hides the function until the end of its block, as in Lua: `char(65)` is then an error (E0175), unless the variable holds a function. The value is computed before: `local char = char(65)` calls the function of Azur. The types keep their names: `local int: int = 5`.
+- **What cannot be redefined**: the types of Azur, `type(x)` and `pcall`, whose names are keywords, `pairs` and `ipairs` in a `for` (a variable with this name changes nothing there), and the methods that an imported file adds to a type (E0151).
 
 ## Evolution rules
 

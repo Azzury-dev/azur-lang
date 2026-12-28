@@ -1,5 +1,4 @@
-tests/errors/function_names.azr:2:9: error E0120: this name is already a function: 'print'
 tests/errors/function_names.azr:3:9: error E0120: this name is already a function: 'later'
+tests/errors/function_names.azr:4:3: error E0175: this value cannot be called 'print': expected function, got int
 tests/errors/function_names.azr:6:11: error E0120: this name is already a function: 'main'
 tests/errors/function_names.azr:10:16: error E0120: this name is already a function: 'main'
-tests/errors/function_names.azr:10:27: error E0120: this name is already a function: 'print'

@@ -314,6 +314,9 @@ in the current file, then in the others. The library is not affected: a generic 
 as a part of the prelude, which only sees the methods that a file exports with their struct, and
 never calls one.
 
+A variable can also hide a function of Azur: `is_variable_call` looks at the variables before
+`find_function`. `check_variable_name` only refuses the names of the functions of the file.
+
 The files of `runtime/std/` are ordinary modules, read only if a program imports them
 (`is_library_import` in `modules.c`). `library.c` is their C part. The linker leaves out of the
 executable the functions of `runtime.c` and `library.c` that nobody calls (`--gc-sections`).

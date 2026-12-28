@@ -1,5 +1,4 @@
 tests/errors/provided.azr:1:24: error E0188: a method provided by Azur can only be redefined for its own file, remove export: 'upper'
-tests/errors/provided.azr:12:9: error E0120: this name is already a function: 'program_args'
 tests/errors/provided.azr:13:9: error E0102: unknown function: 'azur_rt_find', did you mean 'azur_rt_sub'?
 tests/errors/provided.azr:14:15: error E0114: wrong number of arguments for 'sub': expected 1 to 2, got 0
 tests/errors/provided.azr:15:15: error E0114: wrong number of arguments for 'sub': expected 1 to 2, got 3

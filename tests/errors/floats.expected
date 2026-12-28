@@ -15,4 +15,3 @@ tests/errors/floats.azr:15:15: error E0114: wrong number of arguments for 'int':
 tests/errors/floats.azr:16:6: error E0119: 'not' only applies to 'x': write instead not (x == 1.5) or x ~= 1.5
 tests/errors/floats.azr:18:6: error E0119: 'not' only applies to 'x': write instead not (x < 1.5)
 tests/errors/floats.azr:20:3: error E0114: wrong number of arguments for 'print': expected 1, got 0
-tests/errors/floats.azr:26:16: error E0120: this name is already a function: 'float'

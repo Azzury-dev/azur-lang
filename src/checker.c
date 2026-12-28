@@ -262,10 +262,11 @@ static void declare_variable(Checker *checker, Variable *variable, Token name,
     checker->variables = variable;
 }
 
-// To call for each local and each parameter: a name designates either a
-// variable or a function, never both.
+// To call for each local and each parameter: in a file, a name designates either a variable
+// or a function, never both. The functions of Azur are not refused: otherwise, adding one
+// to Azur would break the programs that already have a variable with this name.
 static void check_variable_name(Checker *checker, Token name) {
-    if (find_function(checker, name) != NULL || find_builtin(name) != BUILTIN_NONE) {
+    if (find_module_function(checker->module, name) != NULL) {
         diagnostic_report_source(error_at(checker, name), DIAG_NAME_OF_FUNCTION,
                                  token_text(name));
     }
@@ -863,20 +864,26 @@ static const Type *check_value_call(Checker *checker, Expression *call) {
     return call->type;
 }
 
+// Does name(...) call the function held by a variable? A variable hides the functions of
+// Azur. It cannot have the name of a function of the file: this error is already reported.
+static bool is_variable_call(const Checker *checker, Token name) {
+    return find_variable(checker, name) != NULL &&
+           find_module_function(checker->module, name) == NULL;
+}
+
 // May return TYPE_NOTHING: this is allowed when the call is used as a statement.
 static const Type *check_call(Checker *checker, Expression *call) {
     bool is_imported_call = call->module.length > 0;
-    Function *function = is_imported_call ? NULL : find_function(checker, call->token);
-    // A function of the file hides even print.
-    Builtin builtin = is_imported_call || function != NULL ? BUILTIN_NONE
-                                                           : find_builtin(call->token);
-    if (call->left == NULL && !is_imported_call && function == NULL &&
-        builtin == BUILTIN_NONE && find_variable(checker, call->token) != NULL) {
+    if (call->left == NULL && !is_imported_call && is_variable_call(checker, call->token)) {
         call->left = ast_new_expression(EXPRESSION_VARIABLE, call->token);
     }
     if (call->left != NULL) {
         return check_value_call(checker, call);
     }
+    Function *function = is_imported_call ? NULL : find_function(checker, call->token);
+    // A function of the file hides even print.
+    Builtin builtin = is_imported_call || function != NULL ? BUILTIN_NONE
+                                                           : find_builtin(call->token);
     call->builtin = builtin;
     if (call->builtin != BUILTIN_NONE) {
         for (Expression *argument = call->arguments; argument != NULL;
