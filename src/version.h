@@ -7,7 +7,7 @@
 
 #include <stdbool.h>
 
-#define AZUR_VERSION "1.0.0"
+#define AZUR_VERSION "1.1.0"
 
 // Reads exactly three numbers separated by points. Returns false for any other text, such as
 // the name of a branch: it can then only be compared to itself.

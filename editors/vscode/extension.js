@@ -3,6 +3,7 @@
 // Produces: the errors given by azur check --json, underlined in the text.
 
 const { execFile } = require("child_process");
+const fs = require("fs");
 const path = require("path");
 const vscode = require("vscode");
 
@@ -27,6 +28,11 @@ function toRange(lines, error) {
   const rest = (lines[start.line] ?? "").slice(start.character);
   const word = /^(?:\w+|"[^"]*"|\S)/.exec(rest);
   return new vscode.Range(start, start.translate(0, word ? word[0].length : 1));
+}
+
+// Uri writes a path like VS Code does: on Windows, c:\folder and not C:/folder.
+function toFullPath(checkedFile, file) {
+  return vscode.Uri.file(path.resolve(path.dirname(checkedFile), file)).fsPath;
 }
 
 async function readLines(file) {
@@ -78,16 +84,32 @@ function warnOnce(message) {
   }
 }
 
+// Windows would first look for azur.exe in the folder of the file: a downloaded project could
+// then start its own program. A name is only searched in the PATH.
+function findCommand(command) {
+  if (process.platform !== "win32" || /[\\/]/.test(command)) {
+    return command;
+  }
+  const name = /\.exe$/i.test(command) ? command : `${command}.exe`;
+  const folders = (process.env.PATH ?? "").split(";").filter((folder) => path.isAbsolute(folder));
+  return folders.map((folder) => path.join(folder, name)).find((file) => fs.existsSync(file));
+}
+
 function check(document) {
   if (document.languageId !== "azur" || document.uri.scheme !== "file") {
     return;
   }
   const file = document.uri.fsPath;
   const command = vscode.workspace.getConfiguration("azur").get("path") || "azur";
+  const program = findCommand(command);
+  if (!program) {
+    warnOnce(`"${command}" not found. See the setting azur.path.`);
+    return;
+  }
   const options = { cwd: path.dirname(file), timeout: 20000, maxBuffer: 16 * 1024 * 1024 };
   const number = (lastChecks.get(file) ?? 0) + 1;
   lastChecks.set(file, number);
-  execFile(command, ["check", file, "--json"], options, (failure, output, messages) => {
+  execFile(program, ["check", file, "--json"], options, (failure, output, messages) => {
     if (lastChecks.get(file) !== number) {
       return;
     }
@@ -103,7 +125,7 @@ function check(document) {
     if (failure && errors.length === 0) { // A wrong azur.toml, for example.
       errors = [{ message: messages.trim(), file, line: 1, column: 1 }];
     }
-    update(file, errors.map((e) => ({ ...e, file: path.resolve(path.dirname(file), e.file) })));
+    update(file, errors.map((e) => ({ ...e, file: toFullPath(file, e.file) })));
   });
 }
 

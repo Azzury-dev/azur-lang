@@ -53,8 +53,7 @@ CFLAGS += -DCURL_STATICLIB
 ifeq ($(SYSTEM),linux)
 # The code of LLVM and of the C++ library goes into azur. The C library stays that of the system.
 LLVM_LIBS = $(shell $(LLVM_CONFIG) --link-static --ldflags --libs x86 passes) \
-            -static-libstdc++ -static-libgcc \
-            $(shell $(LLVM_CONFIG) --link-static --system-libs)
+            -l:libzstd.a -l:libz.a -l:libstdc++.a -static-libgcc -lm
 endif
 endif
 

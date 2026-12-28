@@ -1,4 +1,6 @@
-# Runs the same tests on Linux and on Windows at each push.
+# Runs the same tests on Linux and on Windows at each push, then makes the files that users
+# download and tests them on computers without LLVM nor MSYS2. Nothing is published here: see
+# release.yml.
 name: tests
 
 on:
@@ -9,6 +11,9 @@ on:
 
 permissions:
   contents: read
+
+env:
+  TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
 
 jobs:
   linux:
@@ -56,3 +61,83 @@ jobs:
         run: make
       - name: Tests
         run: make test
+      # The version is the name of the tag, or the one of src/version.h without a tag.
+      - name: Make the zip and the installer
+        run: release/package.sh "$(release/version.sh "$TAG")"
+      - name: Install, use and uninstall, without MSYS2 in the PATH
+        shell: pwsh
+        run: python tests/windows/installed.py (Get-Item build/release/*-setup.exe) (Get-Item build/release/*.zip)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows
+          path: build/release/*
+          if-no-files-found: error
+
+  linux-archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container: ubuntu:22.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the tools
+        run: release/ubuntu_tools.sh
+      - name: Build
+        run: make BUNDLE=yes LLVM_CONFIG=llvm-config-23
+      - name: Make the archive
+        run: release/package.sh "$(release/version.sh "$TAG")"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux
+          path: build/release/*
+          if-no-files-found: error
+
+  linux-installed:
+    needs: linux-archive
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        include:
+          - system: ubuntu:22.04
+            install: apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev
+          - system: ubuntu:latest
+            install: apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev
+          - system: fedora:latest
+            install: dnf install -y gcc diffutils procps-ng
+    container: ${{ matrix.system }}
+    steps:
+      - name: Install a C compiler, and what the tests use
+        run: ${{ matrix.install }} git python3 openssl ca-certificates
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux
+          path: build/release
+      # root ignores the permissions of the files, which some tests check.
+      - name: Tests
+        run: |
+          useradd --create-home tester && chown -R tester .
+          runuser -u tester -- env HOME=/home/tester sh -c 'tests/run_installed.sh build/release/*.tar.gz'
+
+  extension:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check that the versions agree, and build
+        run: |
+          version=$(release/version.sh "$TAG")
+          node --check editors/vscode/extension.js
+          make vscode
+          mv build/azur.vsix "build/azur-$version.vsix"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: extension
+          path: build/*.vsix
+          if-no-files-found: error
