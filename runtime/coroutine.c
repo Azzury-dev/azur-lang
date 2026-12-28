@@ -3,19 +3,12 @@
 // Produces: coroutines, objects counted like the others.
 //
 // Each coroutine has its own stack: yield leaves the calls in progress there, and goes back
-// to the stack of whoever called resume. ucontext, from the C library, changes stacks.
-
-// Makes mmap flags and ucontext visible.
-#define _GNU_SOURCE
+// to the stack of whoever called resume. switch.h changes stacks.
 
 #include "runtime.h"
+#include "switch.h"
 
 #include <string.h>
-#include <sys/mman.h>
-#include <ucontext.h>
-
-// Reserved, but only used little by little: Linux gives each page at its first use.
-#define STACK_SIZE ((size_t)4 * 1024 * 1024)
 
 typedef enum { SUSPENDED, RUNNING, NORMAL, DEAD } Status;
 
@@ -31,61 +24,21 @@ struct Coroutine {
     int64_t unused; // The field that Azur sees: see Handle in coroutine.azr.
     Status status;
     Closure *body;  // NULL once dead.
-    char *stack;    // NULL before the first resume and once dead. Starts with the guard.
-    ucontext_t here;    // Where the coroutine stopped.
-    ucontext_t resumer; // Where to go back to.
+    Stack *stack;   // NULL before the first resume and once dead.
     Coroutine *previous; // The one that resumed it, or NULL.
-    char *previous_guard;
     int64_t pcall_depth; // Number of pcall in progress in the coroutine.
     Object *value;       // The any on its way from one side to the other.
 };
 
 static Coroutine *current; // NULL outside of any coroutine.
-// Creating a stack is slow: the last one that was freed serves again.
-static char *spare_stack;
-
-// --- Stacks ---
-
-static char *new_stack(void) {
-    if (spare_stack != NULL) {
-        char *stack = spare_stack;
-        spare_stack = NULL;
-        return stack;
-    }
-    void *stack = mmap(NULL, STACK_SIZE, PROT_READ | PROT_WRITE,
-                       MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_STACK, -1, 0);
-    // Writing in the guard causes the SIGSEGV that runtime.c recognizes.
-    if (stack == MAP_FAILED || mprotect(stack, AZUR_GUARD_SIZE, PROT_NONE) != 0) {
-        azur_rt_out_of_memory();
-    }
-    return stack;
-}
-
-static void free_stack(char *stack) {
-    if (spare_stack == NULL) {
-        spare_stack = stack;
-    } else {
-        munmap(stack, STACK_SIZE);
-    }
-}
 
 // --- Switching ---
 
-// First function on the stack of a coroutine. Never returns.
+// First function on the stack of a coroutine.
 static void run_body(void) {
     Coroutine *coroutine = current;
     coroutine->body->code(&coroutine->body->object);
     coroutine->status = DEAD;
-    swapcontext(&coroutine->here, &coroutine->resumer);
-}
-
-static void prepare_stack(Coroutine *coroutine) {
-    coroutine->stack = new_stack();
-    getcontext(&coroutine->here);
-    coroutine->here.uc_stack.ss_sp = coroutine->stack;
-    coroutine->here.uc_stack.ss_size = STACK_SIZE;
-    coroutine->here.uc_link = NULL;
-    makecontext(&coroutine->here, run_body, 0);
 }
 
 // Runs the coroutine until it stops. The pcall of the resumer also catch its errors, so
@@ -93,20 +46,17 @@ static void prepare_stack(Coroutine *coroutine) {
 static void switch_to(Coroutine *coroutine) {
     int64_t depth = azur_rt_pcall_depth;
     coroutine->previous = current;
-    coroutine->previous_guard = azur_rt_stack_guard;
     if (current != NULL) {
         current->status = NORMAL;
     }
     current = coroutine;
     coroutine->status = RUNNING;
-    azur_rt_stack_guard = coroutine->stack;
     azur_rt_pcall_depth = depth + coroutine->pcall_depth;
 
-    swapcontext(&coroutine->resumer, &coroutine->here);
+    azur_stack_enter(coroutine->stack);
 
     coroutine->pcall_depth = azur_rt_pcall_depth - depth;
     azur_rt_pcall_depth = depth;
-    azur_rt_stack_guard = coroutine->previous_guard;
     current = coroutine->previous;
     if (current != NULL) {
         current->status = RUNNING;
@@ -133,7 +83,7 @@ static void destroy_coroutine(Object *object, Object **dead) {
     Coroutine *coroutine = (Coroutine *)object;
     if (coroutine->stack != NULL) {
         cancel(coroutine);
-        free_stack(coroutine->stack);
+        azur_stack_free(coroutine->stack);
     }
     azur_rt_drop(&coroutine->body->object, dead);
 }
@@ -160,7 +110,7 @@ String *azur_rt_coroutine_status(const Coroutine *coroutine) {
 // The coroutine must be suspended. If it fails, azur_rt_has_failed is true on return.
 Object *azur_rt_coroutine_resume(Coroutine *coroutine, Object *value) {
     if (coroutine->stack == NULL) {
-        prepare_stack(coroutine);
+        coroutine->stack = azur_stack_new(run_body);
     } else {
         azur_rt_retain(value);
         coroutine->value = value;
@@ -169,7 +119,7 @@ Object *azur_rt_coroutine_resume(Coroutine *coroutine, Object *value) {
     if (coroutine->status == DEAD) {
         azur_rt_release(&coroutine->body->object);
         coroutine->body = NULL;
-        free_stack(coroutine->stack);
+        azur_stack_free(coroutine->stack);
         coroutine->stack = NULL;
     }
     Object *result = coroutine->value;
@@ -183,7 +133,7 @@ Object *azur_rt_coroutine_yield(Object *value) {
     azur_rt_retain(value);
     coroutine->value = value;
     coroutine->status = SUSPENDED;
-    swapcontext(&coroutine->here, &coroutine->resumer);
+    azur_stack_leave(coroutine->stack);
     Object *result = coroutine->value;
     coroutine->value = NULL;
     return result;

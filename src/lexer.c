@@ -202,8 +202,15 @@ static bool match(Lexer *lexer, char expected) {
     return true;
 }
 
+// A line ends with \n, or with \r\n on Windows.
+static bool is_line_end(const Lexer *lexer) {
+    return is_at_end(lexer) || *lexer->current == '\n' ||
+           (*lexer->current == '\r' && lexer->current + 1 < lexer->end &&
+            lexer->current[1] == '\n');
+}
+
 static void skip_comment(Lexer *lexer) {
-    while (!is_at_end(lexer) && *lexer->current != '\n') {
+    while (!is_line_end(lexer)) {
         advance(lexer);
     }
 }
@@ -354,7 +361,7 @@ static bool scan_string_character(Lexer *lexer, DiagnosticKind *error) {
     if (*lexer->current == '\\') {
         advance(lexer);
         *error = DIAG_UNKNOWN_ESCAPE;
-        if (is_at_end(lexer) || *lexer->current == '\n') {
+        if (is_line_end(lexer)) {
             return false; // The string is not closed: the caller will report it.
         }
     } else {
@@ -378,7 +385,7 @@ static Token scan_string(Lexer *lexer, Token token) {
     Token first_error = {0};
     advance(lexer);
 
-    while (!is_at_end(lexer) && *lexer->current != '"' && *lexer->current != '\n') {
+    while (!is_line_end(lexer) && *lexer->current != '"') {
         Token character = begin_token(lexer);
         DiagnosticKind error;
         bool valid = scan_string_character(lexer, &error);
@@ -397,7 +404,7 @@ static Token scan_string(Lexer *lexer, Token token) {
 // neither is on this line. The first invalid character is stored in error, which stays
 // empty otherwise.
 static bool skip_piece(Lexer *lexer, Token *error) {
-    while (!is_at_end(lexer) && *lexer->current != '\n') {
+    while (!is_line_end(lexer)) {
         if (*lexer->current == '`' || *lexer->current == '{') {
             return true;
         }
@@ -436,7 +443,7 @@ static bool skip_value(Lexer *lexer, Token *error) {
 
 // Skips the rest of the line: what it holds would give other unrelated errors.
 static Token finish_open_text(Lexer *lexer, Token token) {
-    while (!is_at_end(lexer) && *lexer->current != '\n') {
+    while (!is_line_end(lexer)) {
         advance(lexer);
     }
     return finish_error(lexer, token, DIAG_UNTERMINATED_TEXT);

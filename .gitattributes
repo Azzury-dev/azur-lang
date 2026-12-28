@@ -1,0 +1,2 @@
+# The same bytes on every system. The tests compare them, and azur.lock holds fingerprints.
+* text=auto eol=lf

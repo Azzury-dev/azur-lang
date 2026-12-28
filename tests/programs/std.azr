@@ -3,7 +3,7 @@ import "std/math" as math
 import "std/time" as time
 
 function main()
-  local folder = `/tmp/azur-test-{int(time.now() * 1000.0)}`
+  local folder = `build/azur-test-{int(time.now() * 1000.0)}`
   file.create_folder(folder)
   local path = folder .. "/a.txt"
   print(file.exists(path))
@@ -17,10 +17,10 @@ function main()
     local ok, text, message = pcall(file.read, name)
     print((message or "read"):replace(folder, "FOLDER"):replace(char(0), "NUL"))
   end
-  local ok, message = pcall(file.write, "/proc/no", "x")
-  print(message or "written")
-  local full, message2 = pcall(file.write, "/dev/full", "x")
-  print(message2 or "written")
+  local ok, message = pcall(file.write, folder, "x")
+  print((message or "written"):replace(folder, "FOLDER"))
+  local lost, message2 = pcall(file.write, folder .. "/missing/x", "x")
+  print((message2 or "written"):replace(folder, "FOLDER"))
   local ok3, message3 = pcall(file.create_folder, folder)
   print((message3 or "created"):replace(folder, "FOLDER"))
   file.remove(path)

@@ -5,9 +5,10 @@
 #           bot, for example valgrind and its options.
 # Produces: the failures, and exit code 1 if there are any.
 
-compiler=$(pwd)/$1
+. tests/system.sh
+compiler=$root/$1
 shift
-directory=$(pwd)/build/discord
+directory=$root/build/discord
 rm -rf "$directory"
 mkdir -p "$directory/examples"
 cp -r packages "$directory"

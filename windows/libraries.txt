@@ -1,0 +1,31 @@
+# The libraries of MinGW-w64 and GCC given with azur, one per line. The first ones are in every
+# program: see src/linker_windows.c.
+mingw32
+gcc
+gcc_eh
+mingwex
+msvcrt
+kernel32
+advapi32
+shell32
+user32
+# For std/http and std/websocket.
+ws2_32
+crypt32
+bcrypt
+secur32
+iphlpapi
+# For extern "m", as on Linux.
+m
+# Other libraries of Windows that a program can use with extern.
+gdi32
+ole32
+oleaut32
+uuid
+winmm
+opengl32
+comdlg32
+comctl32
+shlwapi
+version
+psapi

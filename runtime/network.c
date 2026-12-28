@@ -5,21 +5,17 @@
 //
 // Nothing here stops the program: the .azr file checks, then calls error.
 
-// Makes open_memstream and clock_gettime visible.
-#define _GNU_SOURCE
-
 #include "runtime.h"
+#include "platform.h"
 
 #include <curl/curl.h>
-#include <errno.h>
-#include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 
 #define USER_AGENT "azur"
 #define MAX_REDIRECTS 10L
+#define MAX_TIMEOUT 2000000.0 // 23 days.
 // For an answer or a message. Without a limit, a server could use all the memory.
 #define MAX_RECEIVED (100 * 1024 * 1024)
 
@@ -47,6 +43,20 @@ static struct curl_slist *copy_headers(const Array *lines) {
     return list;
 }
 
+// The libcurl of the system knows where the certificates are. The one of the published azur works on
+// every distribution, so it does not.
+static void set_certificates(CURL *curl) {
+    const char *file = curl_version_info(CURLVERSION_NOW)->cainfo == NULL
+                           ? azur_sys_certificates()
+                           : NULL;
+    if (file != NULL) {
+        curl_easy_setopt(curl, CURLOPT_CAINFO, file);
+    }
+    // For Windows: a revoked certificate is refused, but a list of revoked ones that cannot be
+    // reached is not an error, as in the browsers.
+    curl_easy_setopt(curl, CURLOPT_SSL_OPTIONS, (long)CURLSSLOPT_REVOKE_BEST_EFFORT);
+}
+
 // message receives the details of a failure, and must live as long as curl.
 static void set_common_options(CURL *curl, const String *url, struct curl_slist *headers,
                                const char *protocols, double timeout, char *message) {
@@ -57,7 +67,10 @@ static void set_common_options(CURL *curl, const String *url, struct curl_slist 
     curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS_STR, protocols);
     curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
     curl_easy_setopt(curl, CURLOPT_USERAGENT, USER_AGENT);
-    curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, (long)(timeout * 1000 + 0.999)); // 0 is no limit.
+    // 0 is no limit. A long has only 32 bits on Windows.
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS,
+                     timeout < MAX_TIMEOUT ? (long)(timeout * 1000 + 0.999) : 0L);
+    set_certificates(curl);
 }
 
 static const char *failure_text(CURLcode code, const char *message) {
@@ -85,16 +98,15 @@ static CURL *reset_http_handle(void) {
     return http_handle;
 }
 
-typedef struct {
-    FILE *stream;
-    size_t length;
-} Body;
-
 // Returning another number than count stops curl.
 static size_t receive_body(char *bytes, size_t size, size_t count, void *data) {
-    Body *body = data;
-    body->length += size * count;
-    return body->length > MAX_RECEIVED ? 0 : fwrite(bytes, size, count, body->stream);
+    Buffer *body = data;
+    if (body->length + size * count > MAX_RECEIVED) {
+        body->length = MAX_RECEIVED + 1; // For azur_rt_http_request.
+        return 0;
+    }
+    azur_rt_buffer_add(body, bytes, size * count);
+    return count;
 }
 
 // Called for each line of the headers. After a redirection, only the last answer counts.
@@ -105,12 +117,9 @@ static size_t receive_header(char *bytes, size_t size, size_t count, void *heade
         curl_slist_free_all(*list);
         *list = NULL;
     } else if (memchr(bytes, ':', length) != NULL) {
-        char *line = strndup(bytes, length);
-        if (line == NULL) {
-            azur_rt_out_of_memory();
-        }
-        *list = add_header(*list, line);
-        free(line);
+        String *line = azur_rt_copy_bytes(bytes, length);
+        *list = add_header(*list, line->bytes);
+        azur_rt_release(&line->object);
     }
     return length;
 }
@@ -133,15 +142,15 @@ static void set_method(CURL *curl, const String *method, const String *body) {
 }
 
 // Status, body, then the headers as "Name: value".
-static Array *http_answer(CURL *curl, const char *body, size_t length,
-                          const struct curl_slist *headers) {
+static Array *http_answer(CURL *curl, const Buffer *body, const struct curl_slist *headers) {
     long status = 0;
     curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
     char number[32];
     snprintf(number, sizeof(number), "%ld", status);
     Array *answer = azur_rt_new_array(0, sizeof(String *), true);
     azur_rt_append_string(answer, text_from_c(number));
-    azur_rt_append_string(answer, azur_rt_copy_bytes(body, length));
+    azur_rt_append_string(answer, azur_rt_copy_bytes(body->length > 0 ? body->bytes : "",
+                                                     body->length));
     for (; headers != NULL; headers = headers->next) {
         azur_rt_append_string(answer, text_from_c(headers->data));
     }
@@ -152,14 +161,9 @@ static Array *http_answer(CURL *curl, const char *body, size_t length,
 Array *azur_rt_http_request(const String *method, const String *url, const Array *headers,
                             const String *body, double timeout) {
     char message[CURL_ERROR_SIZE];
-    char *received = NULL;
-    size_t length = 0;
+    Buffer received = {0};
     struct curl_slist *received_headers = NULL;
     struct curl_slist *sent_headers = copy_headers(headers);
-    Body stored = {.stream = open_memstream(&received, &length)};
-    if (stored.stream == NULL) {
-        azur_rt_out_of_memory();
-    }
 
     CURL *curl = reset_http_handle();
     set_common_options(curl, url, sent_headers, "http,https", timeout, message);
@@ -168,19 +172,16 @@ Array *azur_rt_http_request(const String *method, const String *url, const Array
     curl_easy_setopt(curl, CURLOPT_MAXREDIRS, MAX_REDIRECTS);
     curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, ""); // Everything curl can decompress.
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, receive_body);
-    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &stored);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &received);
     curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, receive_header);
     curl_easy_setopt(curl, CURLOPT_HEADERDATA, &received_headers);
     CURLcode code = curl_easy_perform(curl);
-    if (fclose(stored.stream) != 0) {
-        azur_rt_out_of_memory();
-    }
 
     Array *answer;
     if (code == CURLE_OK) {
-        answer = http_answer(curl, received, length, received_headers);
+        answer = http_answer(curl, &received, received_headers);
     } else {
-        const char *reason = stored.length > MAX_RECEIVED ? "the answer exceeds 100 MB"
+        const char *reason = received.length > MAX_RECEIVED ? "the answer exceeds 100 MB"
                                                           : failure_text(code, message);
         answer = azur_rt_new_array(0, sizeof(String *), true);
         azur_rt_append_string(answer, text_from_c(reason));
@@ -188,7 +189,7 @@ Array *azur_rt_http_request(const String *method, const String *url, const Array
     curl_easy_reset(curl); // It must not keep the address of what follows.
     curl_slist_free_all(sent_headers);
     curl_slist_free_all(received_headers);
-    free(received);
+    free(received.bytes);
     return answer;
 }
 
@@ -199,12 +200,6 @@ Array *azur_rt_http_request(const String *method, const String *url, const Array
 #define TOO_BIG 1009
 #define SEND_TIMEOUT 30.0
 #define CLOSE_TIMEOUT 1.0
-
-typedef struct {
-    char *bytes;
-    size_t length;
-    size_t capacity;
-} Buffer;
 
 // Seen from Azur, a table: it is freed like the others, even if close was forgotten.
 typedef struct {
@@ -217,22 +212,6 @@ typedef struct {
     Buffer control; // The same for a ping or a close, which can arrive in the middle.
     int64_t close_code; // 0 as long as it is open.
 } Connection;
-
-static void append(Buffer *buffer, const char *bytes, size_t length) {
-    if (length > buffer->capacity - buffer->length) {
-        size_t capacity = 2 * (buffer->length + length);
-        char *larger = realloc(buffer->bytes, capacity);
-        if (larger == NULL) {
-            azur_rt_out_of_memory();
-        }
-        buffer->bytes = larger;
-        buffer->capacity = capacity;
-    }
-    if (length > 0) {
-        memcpy(buffer->bytes + buffer->length, bytes, length);
-        buffer->length += length;
-    }
-}
 
 static void disconnect(Connection *connection, int64_t close_code) {
     if (connection->curl != NULL) {
@@ -253,26 +232,20 @@ static void destroy_connection(Object *object, Object **dead) {
     free(connection->control.bytes);
 }
 
-static double now(void) {
-    struct timespec time;
-    clock_gettime(CLOCK_MONOTONIC, &time);
-    return (double)time.tv_sec + (double)time.tv_nsec / 1e9;
-}
-
-// Waits until the connection can be read (POLLIN) or written (POLLOUT). A negative deadline
-// is infinitely far. Returns false if it is over.
-static bool wait_for(const Connection *connection, short event, double deadline) {
+// Waits until the connection can be read or written. A negative deadline is infinitely far.
+// Returns false if it is over.
+static bool wait_for(const Connection *connection, bool must_write, double deadline) {
     curl_socket_t socket = CURL_SOCKET_BAD;
     curl_easy_getinfo(connection->curl, CURLINFO_ACTIVESOCKET, &socket);
-    struct pollfd descriptor = {.fd = socket, .events = event};
-    double left = deadline < 0 ? 3600 : deadline - now();
+    double left = deadline < 0 ? 3600 : deadline - azur_sys_clock();
     if (left <= 0) {
         left = 0;
     } else if (left > 3600) {
-        left = 3600; // poll counts in an int. The caller asks again.
+        left = 3600; // The time is given in an int. The caller asks again.
     }
-    int ready = poll(&descriptor, 1, (int)(left * 1000 + 0.999));
-    return ready != 0 || deadline < 0 || now() < deadline;
+    bool is_ready =
+        azur_sys_wait_socket((intptr_t)socket, must_write, (int)(left * 1000 + 0.999));
+    return is_ready || deadline < 0 || azur_sys_clock() < deadline;
 }
 
 // Is it a table created here? A program can write one with the same fields.
@@ -321,13 +294,13 @@ Connection *azur_rt_websocket_connect(const String *url, const Array *headers,
 // timeout is the longest time without any progress.
 static bool send_frame(Connection *connection, const char *bytes, size_t length,
                        unsigned flags, double timeout) {
-    double deadline = now() + timeout;
+    double deadline = azur_sys_clock() + timeout;
     bool is_first = true;
     while (is_first || length > 0) { // An empty message is also sent.
         size_t sent = 0;
         CURLcode code = curl_ws_send(connection->curl, bytes, length, &sent, 0, flags);
         if (code == CURLE_AGAIN) {
-            if (!wait_for(connection, POLLOUT, deadline)) {
+            if (!wait_for(connection, true, deadline)) {
                 return false;
             }
             continue;
@@ -335,7 +308,7 @@ static bool send_frame(Connection *connection, const char *bytes, size_t length,
         if (code != CURLE_OK) {
             return false;
         }
-        deadline = now() + timeout;
+        deadline = azur_sys_clock() + timeout;
         bytes += sent;
         length -= sent;
         is_first = false;
@@ -356,15 +329,15 @@ bool azur_rt_websocket_send(Connection *connection, const String *text) {
 // Reads until the other side closes too. If we left messages unread, Linux would cut the
 // connection, and the last ones we sent could be lost.
 static void wait_for_close(Connection *connection) {
-    double deadline = now() + CLOSE_TIMEOUT;
+    double deadline = azur_sys_clock() + CLOSE_TIMEOUT;
     char bytes[16 * 1024];
-    while (now() < deadline) {
+    while (azur_sys_clock() < deadline) {
         size_t length = 0;
         const struct curl_ws_frame *frame = NULL;
         CURLcode code =
             curl_ws_recv(connection->curl, bytes, sizeof(bytes), &length, &frame);
         if (code == CURLE_AGAIN) {
-            wait_for(connection, POLLIN, deadline);
+            wait_for(connection, false, deadline);
         } else if (code != CURLE_OK || frame == NULL || (frame->flags & CURLWS_CLOSE)) {
             return;
         }
@@ -400,7 +373,7 @@ static void answer_close(Connection *connection) {
 static void answer_ping(Connection *connection) {
     // If it does not read, waiting would block receive. The standard allows to answer only
     // the last ping.
-    if (wait_for(connection, POLLOUT, 0) &&
+    if (wait_for(connection, true, 0) &&
         !send_frame(connection, connection->control.bytes, connection->control.length,
                     CURLWS_PONG, SEND_TIMEOUT)) {
         disconnect(connection, CLOSED_ABNORMALLY);
@@ -413,14 +386,14 @@ static bool store(Connection *connection, const char *bytes, size_t length,
                   const struct curl_ws_frame *frame) {
     bool is_end = frame->bytesleft == 0;
     if (frame->flags & CURLWS_CLOSE) {
-        append(&connection->control, bytes, length);
+        azur_rt_buffer_add(&connection->control, bytes, length);
         if (is_end) {
             answer_close(connection);
         }
         return false;
     }
     if (frame->flags & CURLWS_PING) {
-        append(&connection->control, bytes, length);
+        azur_rt_buffer_add(&connection->control, bytes, length);
         if (is_end) {
             answer_ping(connection);
         }
@@ -431,7 +404,7 @@ static bool store(Connection *connection, const char *bytes, size_t length,
             azur_rt_websocket_close(connection, TOO_BIG);
             return false;
         }
-        append(&connection->data, bytes, length);
+        azur_rt_buffer_add(&connection->data, bytes, length);
         return is_end && !(frame->flags & CURLWS_CONT);
     }
     return false; // A pong.
@@ -440,7 +413,7 @@ static bool store(Connection *connection, const char *bytes, size_t length,
 // The next message. NULL if none came in time, or if the connection is closed. A negative
 // timeout waits forever.
 String *azur_rt_websocket_receive(Connection *connection, double timeout) {
-    double deadline = timeout < 0 ? -1 : now() + timeout;
+    double deadline = timeout < 0 ? -1 : azur_sys_clock() + timeout;
     char bytes[16 * 1024];
     while (connection->curl != NULL) {
         size_t length = 0;
@@ -448,7 +421,7 @@ String *azur_rt_websocket_receive(Connection *connection, double timeout) {
         CURLcode code =
             curl_ws_recv(connection->curl, bytes, sizeof(bytes), &length, &frame);
         if (code == CURLE_AGAIN) {
-            if (!wait_for(connection, POLLIN, deadline)) {
+            if (!wait_for(connection, false, deadline)) {
                 return NULL;
             }
         } else if (code != CURLE_OK || frame == NULL) {
@@ -458,7 +431,7 @@ String *azur_rt_websocket_receive(Connection *connection, double timeout) {
                 azur_rt_copy_bytes(connection->data.bytes, connection->data.length);
             connection->data.length = 0;
             return message;
-        } else if (deadline >= 0 && now() > deadline) {
+        } else if (deadline >= 0 && azur_sys_clock() > deadline) {
             return NULL; // The server sends without stopping, but never a whole message.
         }
     }

@@ -1,0 +1,3 @@
+# The files of tests/ that run_programs.sh leaves out on Windows, each with its reason.
+programs/std_linux.azr /proc and /dev/full only exist on Linux
+programs/extern_pointers.azr it opens /dev/null and calls ftw: extern_callbacks.azr does the same with functions of every system

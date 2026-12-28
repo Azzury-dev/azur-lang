@@ -6,10 +6,25 @@
 # make uninstall  removes it
 # make vscode     builds build/azur.vsix, the extension for VS Code
 # make clean      removes build/
+#
+# BUNDLE=yes puts libcurl and LLVM in what is built, for a computer that has neither: see
+# docs/releasing.md. It is always so on Windows.
+
+# Windows needs MSYS2, in its UCRT64 terminal. This variable comes from Windows itself.
+ifeq ($(OS),Windows_NT)
+SYSTEM = windows
+EXE = .exe
+BUNDLE = yes
+else
+SYSTEM = linux
+EXE =
+endif
 
 CC = gcc
-CFLAGS = -std=c17 -Wall -Wextra -Werror -g -I$(shell llvm-config --includedir)
-LLVM_LIBS = $(shell llvm-config --ldflags --libs)
+WINDRES = windres
+CFLAGS = -std=c17 -Wall -Wextra -Werror -g -I$(shell $(LLVM_CONFIG) --includedir)
+LLVM_CONFIG = llvm-config
+LLVM_LIBS = $(shell $(LLVM_CONFIG) --ldflags --libs)
 
 # Stop at the first error found, so that the test fails.
 SANITIZERS = -fsanitize=address,undefined -fno-sanitize-recover=all
@@ -18,7 +33,8 @@ SANITIZERS = -fsanitize=address,undefined -fno-sanitize-recover=all
 SOURCES = src/lexer.c src/memory.c src/ast.c src/types.c src/parser.c src/modules.c \
           src/checker.c src/suggestions.c src/captures.c src/nil_tracking.c src/format.c \
           src/codegen.c src/diagnostic.c src/files.c src/sha256.c src/version.c \
-          src/project.c src/source.c src/packages.c
+          src/project.c src/source.c src/packages.c src/linker.c src/linker_$(SYSTEM).c \
+          src/system_$(SYSTEM).c
 OBJECTS = $(SOURCES:src/%.c=build/%.o)
 
 # The C part of the compiled programs.
@@ -28,13 +44,47 @@ RUNTIME = build/runtime.o build/library.a
 LIBRARY = build/prelude.azr $(patsubst runtime/%,build/%,$(wildcard runtime/std/*.azr))
 
 # The lexer alone does not need LLVM.
-LEXER_SOURCES = src/lexer.c src/memory.c src/ast.c src/types.c src/diagnostic.c
+LEXER_SOURCES = src/lexer.c src/memory.c src/ast.c src/types.c src/diagnostic.c src/files.c \
+                src/sha256.c src/system_$(SYSTEM).c
 
-all: build/azur
+ifeq ($(BUNDLE),yes)
+BUNDLED = build/lib/libcurl.a
+CFLAGS += -DCURL_STATICLIB
+ifeq ($(SYSTEM),linux)
+# The code of LLVM and of the C++ library goes into azur. The C library stays that of the system.
+LLVM_LIBS = $(shell $(LLVM_CONFIG) --link-static --ldflags --libs x86 passes) \
+            -static-libstdc++ -static-libgcc \
+            $(shell $(LLVM_CONFIG) --link-static --system-libs)
+endif
+endif
+
+# On Windows: the linker, its DLLs, the libraries of MinGW-w64, and a large stack as on Linux.
+ifeq ($(SYSTEM),windows)
+BUNDLED += build/lib/crt2.o build/lib/manifest.o
+WINDOWS_PARTS = build/lib/manifest.o -Wl,--stack,16777216
+endif
+
+all: build/azur$(EXE)
 
 # RUNTIME is not in azur: azur links it into each compiled program.
-build/azur: build/main.o $(OBJECTS) $(RUNTIME) $(LIBRARY)
-	$(CC) build/main.o $(OBJECTS) $(LLVM_LIBS) -o $@
+build/azur$(EXE): build/main.o $(OBJECTS) $(RUNTIME) $(LIBRARY) $(BUNDLED)
+	$(CC) build/main.o $(OBJECTS) $(LLVM_LIBS) $(WINDOWS_PARTS) -o $@
+
+# network.c is compiled with the .h files of this libcurl.
+build/lib/libcurl.a: release/build_curl.sh | build/lib
+	SYSTEM=$(SYSTEM) CC="$(CC)" AR="$(AR)" release/build_curl.sh build/curl
+	cp build/curl/libcurl.a $@
+
+ifeq ($(BUNDLE),yes)
+build/network.o: CFLAGS := -Ibuild/curl/include $(CFLAGS)
+build/network.o: build/lib/libcurl.a
+endif
+
+build/lib/crt2.o: windows/collect.sh | build/lib
+	CC="$(CC)" windows/collect.sh build
+
+build/lib/manifest.o: windows/manifest.rc windows/azur.manifest | build/lib
+	$(WINDRES) windows/manifest.rc -O coff -o $@
 
 # The functions provided by Azur and written in Azur, read on each compilation.
 build/%.azr: runtime/%.azr | build/std
@@ -52,16 +102,17 @@ build/%.o: runtime/%.c | build
 	$(CC) $(CFLAGS) -O2 -ffunction-sections -fdata-sections -MMD -c $< -o $@
 
 # In an archive, the linker only takes the files that the program needs.
-build/library.a: build/library.o build/coroutine.o build/network.o
+build/library.a: build/library.o build/coroutine.o build/network.o build/platform_$(SYSTEM).o \
+                 build/switch_$(SYSTEM).o
 	$(AR) rcs $@ $^
 
 build/%.o: tests/%.c | build
 	$(CC) $(CFLAGS) -Isrc -MMD -c $< -o $@
 
-build build/std:
+build build/std build/lib:
 	mkdir -p $@
 
-test: build/azur build/test_lexer
+test: build/azur$(EXE) build/test_lexer
 	build/test_lexer
 	tests/run_programs.sh build/azur
 	tests/run_depth.sh build/azur
@@ -72,6 +123,9 @@ test: build/azur build/test_lexer
 	tests/run_discord.sh build/azur
 	tests/run_guide.sh build/azur
 	tests/run_leaks.sh build/azur
+ifeq ($(SYSTEM),windows)
+	python3 tests/windows/ctrl_c.py build/azur.exe build/ctrl_c
+endif
 
 valgrind: build/azur build/test_lexer
 	tests/run_valgrind.sh
@@ -89,17 +143,24 @@ asan: $(RUNTIME) $(LIBRARY) | build
 	tests/run_format.sh build/azur_asan
 	tests/run_packages.sh build/azur_asan
 
-# azur looks for its files beside the real executable: the link in bin leads there.
+# azur looks for its files beside the real executable: the link in bin leads there. Windows has no
+# such link: there, the installer of windows/setup.iss is for the users, not make install.
 PREFIX = $(HOME)/.local
 INSTALLED = $(DESTDIR)$(PREFIX)/lib/azur
 
-install: build/azur
-	@case "$(PREFIX)" in /*) ;; *) echo "PREFIX must start with /"; exit 1;; esac
+install: build/azur$(EXE)
+	@case "$(PREFIX)" in /*|[A-Z]:/*) ;; *) echo "PREFIX must start with /"; exit 1;; esac
 	rm -rf "$(INSTALLED)"
 	mkdir -p "$(INSTALLED)" "$(DESTDIR)$(PREFIX)/bin"
-	cp -r build/azur build/runtime.o build/library.a build/prelude.azr build/std "$(INSTALLED)"
+	cp -r build/azur$(EXE) build/runtime.o build/library.a build/prelude.azr build/std \
+	    $(if $(BUNDLED),build/lib) "$(INSTALLED)"
+ifeq ($(SYSTEM),windows)
+	cp build/*.exe build/*.dll "$(INSTALLED)"
+	@echo "Installed in $(PREFIX)/lib/azur: add this folder to PATH"
+else
 	ln -sfn ../lib/azur/azur "$(DESTDIR)$(PREFIX)/bin/azur"
 	@echo "Installed: $(PREFIX)/bin/azur"
+endif
 
 # A .vsix is a zip with a folder called extension.
 vscode: | build

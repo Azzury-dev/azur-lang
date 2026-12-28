@@ -6,12 +6,10 @@
 // not on the tree, which keeps neither the comments nor the parentheses. The author's line breaks are kept. Two choices remain to
 // be made: the indentation of each line, and the space between two tokens of the same line.
 
-// Makes memmem visible.
-#define _GNU_SOURCE
-
 #include "format.h"
 
 #include "diagnostic.h"
+#include "files.h"
 #include "lexer.h"
 #include "memory.h"
 
@@ -75,6 +73,15 @@ typedef struct {
     const char *position; // Everything before is already in output.
 } Shortener;
 
+static bool contains_comment(const char *start, const char *end) {
+    for (; start + 1 < end; start++) {
+        if (start[0] == '-' && start[1] == '-') {
+            return true;
+        }
+    }
+    return false;
+}
+
 // For x = x + v, the node of x + v. For x = x .. v .. w too, because the order in which
 // pieces are glued does not matter. NULL if the value has another shape.
 static const Expression *find_update(const Statement *assign) {
@@ -109,7 +116,7 @@ static bool is_same_place(const Statement *assign, const char *start, const char
             return false;
         }
         if (left.kind == TOKEN_END_OF_FILE) {
-            return memmem(start, (size_t)(end - start), "--", 2) == NULL;
+            return !contains_comment(start, end);
         }
     }
 }
@@ -478,5 +485,11 @@ FormattedText format_module(const Module *module) {
     FormattedText shortened = shorten_assignments(module);
     FormattedText result = lay_out(shortened.bytes, shortened.length);
     free(shortened.bytes);
+    if (uses_crlf(module->source)) { // Written by a Windows editor: it stays so.
+        char *text = copy_with_line_ends(result.bytes, true);
+        free(result.bytes);
+        result.bytes = text;
+        result.length = strlen(text);
+    }
     return result;
 }

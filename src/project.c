@@ -7,21 +7,21 @@
 // project_read and lock_read look for those they know. An unknown one is an error: it is
 // probably a typing mistake.
 
-// Makes strndup, strchrnul and open_memstream visible.
-#define _GNU_SOURCE
+// Makes strdup visible.
+#define _POSIX_C_SOURCE 200809L
 
 #include "project.h"
 
 #include "diagnostic.h"
 #include "files.h"
 #include "memory.h"
+#include "system.h"
 #include "version.h"
 
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
 
 // --- Settings ---
 
@@ -84,7 +84,7 @@ static char *read_name(Reader *reader) {
     while (is_name_character(*reader->next)) {
         reader->next++;
     }
-    return reader->next > start ? strndup(start, (size_t)(reader->next - start)) : NULL;
+    return reader->next > start ? copy_start(start, (size_t)(reader->next - start)) : NULL;
 }
 
 // After the opening quote. Returns NULL if the closing one is missing.
@@ -95,7 +95,7 @@ static char *read_text(Reader *reader) {
         reader->next++;
     }
     size_t length = (size_t)(reader->next - start);
-    return match(reader, '"') ? strndup(start, length) : NULL;
+    return match(reader, '"') ? copy_start(start, length) : NULL;
 }
 
 // Takes value.
@@ -143,7 +143,7 @@ static bool read_value(Reader *reader, const char *name) {
     if (reader->next == start) {
         return fail(reader, "expected a text between double quotes, a number or a list");
     }
-    add_setting(reader, name, strndup(start, (size_t)(reader->next - start)),
+    add_setting(reader, name, copy_start(start, (size_t)(reader->next - start)),
                 SETTING_NUMBER);
     return true;
 }
@@ -423,7 +423,7 @@ static void copy_with_dependencies(char *text, FILE *output, const Dependency *d
     bool has_section = false;
     char *line = text;
     while (*line != '\0') {
-        char *end = strchrnul(line, '\n');
+        char *end = line + strcspn(line, "\n");
         char *next = *end == '\n' ? end + 1 : end;
         *end = '\0';
         bool is_section = is_section_line(line);
@@ -453,10 +453,13 @@ char *project_replace_dependencies(const char *folder, const Dependency *depende
     char *text = project_read(folder, folder, &old) ? read_file(path, NULL) : NULL;
     char *new_text = NULL;
     if (text != NULL) {
-        size_t length = 0;
-        FILE *output = open_memstream(&new_text, &length);
-        copy_with_dependencies(text, output, dependencies, old.dependencies);
-        fclose(output);
+        bool is_crlf = uses_crlf(text);
+        TextStream output;
+        system_open_text(&output);
+        copy_with_dependencies(text, output.stream, dependencies, old.dependencies);
+        system_close_text(&output);
+        new_text = copy_with_line_ends(output.text, is_crlf);
+        free(output.text);
     }
     project_free(&old);
     free(text);
@@ -508,7 +511,7 @@ static bool is_complete(const LockedPackage *package) {
 bool lock_read(const char *folder, LockedPackage **packages) {
     *packages = NULL;
     char *path = format_text("%s/%s", folder, LOCK_FILE);
-    if (access(path, F_OK) != 0) {
+    if (!system_exists(path)) {
         free(path);
         return true;
     }
@@ -528,19 +531,18 @@ bool lock_read(const char *folder, LockedPackage **packages) {
 }
 
 char *lock_text(const LockedPackage *packages) {
-    char *text = NULL;
-    size_t length = 0;
-    FILE *output = open_memstream(&text, &length);
-    fprintf(output, "# Written by azur: do not change it. Keep it with the project.\n"
+    TextStream output;
+    system_open_text(&output);
+    fprintf(output.stream, "# Written by azur: do not change it. Keep it with the project.\n"
                     "format = %d\n", PROJECT_FORMAT);
     for (const LockedPackage *package = packages; package != NULL; package = package->next) {
-        fprintf(output,
+        fprintf(output.stream,
                 "\n[%s]\naddress = \"%s\"\nversion = \"%s\"\ncommit = \"%s\"\nhash = \"%s\"\n",
                 package->name, package->address, package->version, package->commit,
                 package->hash);
     }
-    fclose(output);
-    return text;
+    system_close_text(&output);
+    return output.text;
 }
 
 const LockedPackage *lock_find(const LockedPackage *packages, const char *name) {

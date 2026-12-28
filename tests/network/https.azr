@@ -1,0 +1,12 @@
+-- A certificate that nobody guarantees must be refused.
+import "std/http" as http
+import "std/websocket" as websocket
+
+function main()
+  local server = "127.0.0.1:" .. program_args()[2]
+  local ok, _, message = pcall(http.get, "https://" .. server .. "/hello")
+  print(ok)
+  print((message or ""):contains("onnect to")) -- The server must be there.
+  local ok2 = pcall(websocket.connect, "wss://" .. server .. "/ws")
+  print(ok2)
+end

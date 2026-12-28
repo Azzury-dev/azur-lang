@@ -5,14 +5,15 @@
 // An address can come from the azur.toml of an unknown package. So it is checked, git is
 // started without a shell, and nothing of what is downloaded is ever run.
 
-// Makes strndup, unsetenv and realpath visible.
-#define _XOPEN_SOURCE 700
+// Makes strdup and strtok_r visible.
+#define _POSIX_C_SOURCE 200809L
 
 #include "source.h"
 
 #include "diagnostic.h"
 #include "files.h"
 #include "memory.h"
+#include "system.h"
 #include "version.h"
 
 #include <ctype.h>
@@ -50,7 +51,7 @@ static const char *find_version(const char *text) {
 }
 
 static bool is_local(const char *address) {
-    return address[0] == '/' || starts_with(address, "./") || starts_with(address, "../") ||
+    return system_is_absolute(address) || starts_with(address, "./") || starts_with(address, "../") ||
            strcmp(address, ".") == 0 || strcmp(address, "..") == 0;
 }
 
@@ -82,7 +83,7 @@ static bool go_back(char *path) {
 // base/address without its ./ and with "a/.." removed, so that a folder has a single
 // address.
 static char *local_address(const char *base, const char *address) {
-    char *path = address[0] == '/' || strcmp(base, ".") == 0
+    char *path = system_is_absolute(address) || strcmp(base, ".") == 0
                      ? strdup(address)
                      : format_text("%s/%s", base, address);
     char *result = allocate(strlen(path) + 3);
@@ -145,7 +146,7 @@ bool source_parse(const char *text, const char *base, Source *source) {
     memset(source, 0, sizeof(*source));
     const char *version = find_version(text);
     size_t length = version != NULL ? (size_t)(version - text) - 1 : strlen(text);
-    source->address = strndup(text, length);
+    source->address = copy_start(text, length);
     source->version = strdup(version != NULL ? without_v(version) : "");
     bool success = has_safe_characters(source->address) &&
                    (version == NULL || is_safe_version(version)) &&
@@ -180,13 +181,13 @@ static bool run_git(const char *const *arguments, char **output) {
     for (size_t i = 0; arguments[i] != NULL; i++) {
         all[count++] = (char *)arguments[i];
     }
-    return run_command(all, output);
+    return system_run_command(all, output);
 }
 
 // The address to give to git. If the current folder is itself in a repository, git would start a
 // relative path from the top of this repository. The caller must free the result.
 static char *git_address(const Source *source) {
-    char *real = is_local(source->address) ? realpath(source->address, NULL) : NULL;
+    char *real = is_local(source->address) ? system_real_path(source->address) : NULL;
     return real != NULL ? real : strdup(source->address);
 }
 
@@ -196,10 +197,10 @@ static void prepare_environment(void) {
                            "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
                            "GIT_NAMESPACE"};
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
-        unsetenv(names[i]);
+        system_unset_variable(names[i]);
     }
-    setenv("GIT_ATTR_NOSYSTEM", "1", true); // The files must be the same for everybody.
-    setenv("GIT_TERMINAL_PROMPT", "0", true); // An error rather than a question.
+    system_set_variable("GIT_ATTR_NOSYSTEM", "1"); // The files must be the same for everybody.
+    system_set_variable("GIT_TERMINAL_PROMPT", "0"); // An error rather than a question.
 }
 
 static bool is_commit(const char *version) {
@@ -250,14 +251,14 @@ static bool check_out(const char *git_option, const char *folder, char **found) 
     (*found)[strcspn(*found, "\n")] = '\0';
 
     // The configuration of the user could ask to transform files with a program.
-    setenv("GIT_CONFIG_GLOBAL", "/dev/null", true);
-    setenv("GIT_CONFIG_NOSYSTEM", "1", true);
+    system_set_variable("GIT_CONFIG_GLOBAL", "/dev/null");
+    system_set_variable("GIT_CONFIG_NOSYSTEM", "1");
     char *folder_option = format_text("--work-tree=%s", folder);
     const char *arguments[] = {git_option, folder_option, "checkout", "--quiet", "--force",
                                *found, "--", ".", NULL};
     bool success = run_git(arguments, NULL);
-    unsetenv("GIT_CONFIG_GLOBAL");
-    unsetenv("GIT_CONFIG_NOSYSTEM");
+    system_unset_variable("GIT_CONFIG_GLOBAL");
+    system_unset_variable("GIT_CONFIG_NOSYSTEM");
     free(folder_option);
     return success;
 }
@@ -274,8 +275,8 @@ static bool fetch_from_git(const Source *source, const char *commit, const char 
                    (commit[0] != '\0' ? fetch_reference(git_option, address, commit)
                                       : fetch_version(git_option, address, source->version,
                                                       reason)) &&
-                   make_folder(folder) && check_out(git_option, folder, found);
-    remove_tree(repository);
+                   system_make_folder(folder) && check_out(git_option, folder, found);
+    system_remove_tree(repository);
     free(address);
     free(git_option);
     free(repository);
@@ -285,9 +286,9 @@ static bool fetch_from_git(const Source *source, const char *commit, const char 
 static bool fetch_from_folder(const Source *source, const char *folder, char **found,
                               const char **reason) {
     *found = strdup("");
-    *reason = is_folder(source->address) ? "links and special files are refused"
+    *reason = system_is_folder(source->address) ? "links and special files are refused"
                                          : "not a folder, or a link";
-    return is_folder(source->address) && copy_tree(source->address, folder);
+    return system_is_folder(source->address) && copy_tree(source->address, folder);
 }
 
 bool source_fetch(const Source *source, const char *commit, const char *folder, char **found) {

@@ -59,11 +59,6 @@ typedef struct {
 extern ErrorState azur_rt_error_state;
 extern int64_t azur_rt_pcall_depth; // Number of pcall in progress.
 
-// Start of the stack of the current coroutine, where it must not write. NULL outside of any
-// coroutine.
-#define AZUR_GUARD_SIZE ((size_t)64 * 1024)
-extern char *azur_rt_stack_guard;
-
 Array *azur_rt_new_array(int64_t length, int64_t element_size, bool has_objects);
 
 // New string, which the caller owns.
@@ -71,5 +66,13 @@ String *azur_rt_copy_bytes(const char *bytes, size_t length);
 
 // Adds a string at the end of an array of string, which then owns it.
 void azur_rt_append_string(Array *array, String *string);
+
+// Bytes that arrive little by little. Starts with zeros. To free with free(buffer.bytes).
+typedef struct {
+    char *bytes;
+    size_t length;
+    size_t capacity;
+} Buffer;
+void azur_rt_buffer_add(Buffer *buffer, const char *bytes, size_t length);
 
 #endif

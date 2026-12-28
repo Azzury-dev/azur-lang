@@ -11,8 +11,15 @@
 # tests/json/NAME.azr is checked with --json: same principle as programs.
 # Run from the root of the project: the messages contain the path.
 
+. tests/system.sh
 compiler=$1
 failures=0
+
+# is_left_out AZR_FILE: see tests/windows_skips.txt.
+is_left_out() {
+    reason=$(sed -n "s|^${1#tests/} ||p" tests/windows_skips.txt)
+    [ -n "$reason" ] && skip_on_windows "$1" "$reason"
+}
 
 # check AZR_FILE EXPECTED_FILE EXPECTED_CODE ACTUAL_CODE ACTUAL_TEXT
 check() {
@@ -44,6 +51,7 @@ for source in tests/valid/*.azr; do
 done
 
 for source in tests/programs/*.azr; do
+    is_left_out "$source" && continue
     # The program receives its own text as input.
     actual=$("$compiler" run "$source" <"$source" 2>&1; echo "[code $?]")
     check "$source" "${source%.azr}.expected" 0 0 "$actual"

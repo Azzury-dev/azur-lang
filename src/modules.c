@@ -5,8 +5,8 @@
 // Each import of a file is loaded just before it in the list, with the same
 // function. A file imported in several places is read only once.
 
-// Makes stat, strndup and realpath visible.
-#define _XOPEN_SOURCE 700
+// Makes strdup visible.
+#define _POSIX_C_SOURCE 200809L
 
 #include "modules.h"
 
@@ -15,12 +15,11 @@
 #include "packages.h"
 #include "parser.h"
 #include "project.h"
+#include "system.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
-#include <unistd.h>
 
 // --- Project ---
 
@@ -28,13 +27,13 @@
 // none: the program is not a project. The caller must free the result.
 static char *find_project_folder(const char *main_path) {
     const char *slash = strrchr(main_path, '/');
-    char *folder = slash != NULL ? strndup(main_path, (size_t)(slash - main_path) + 1)
+    char *folder = slash != NULL ? copy_start(main_path, (size_t)(slash - main_path) + 1)
                                  : strdup("./");
     while (true) {
         char *file = format_text("%s%s", folder, PROJECT_FILE);
-        char *real = realpath(folder, NULL);
-        bool is_found = access(file, F_OK) == 0;
-        bool is_last = real == NULL || strcmp(real, "/") == 0;
+        char *real = system_real_path(folder);
+        bool is_found = system_exists(file);
+        bool is_last = real == NULL || real[strlen(real) - 1] == '/';
         free(file);
         free(real);
         if (is_found) {
@@ -99,7 +98,7 @@ static bool is_loaded_package(const Program *program, const char *folder) {
 static bool locate_in_package(SourcePosition position, const Import *import,
                               const Program *program, const char *text, Location *location) {
     const char *slash = strchr(text, '/');
-    char *name = slash != NULL ? strndup(text, (size_t)(slash - text)) : strdup(text);
+    char *name = slash != NULL ? copy_start(text, (size_t)(slash - text)) : strdup(text);
     const char *project = program->project_folder;
     PackageState state = PACKAGE_MISSING;
     if (project != NULL && project_is_name(name)) {
@@ -123,8 +122,8 @@ static bool locate_in_package(SourcePosition position, const Import *import,
 // Follows the links: a package cannot reach another file of the computer. A missing file is
 // reported later.
 static bool is_inside(const char *path, const char *folder) {
-    char *real_path = realpath(path, NULL);
-    char *real_folder = realpath(folder, NULL);
+    char *real_path = system_real_path(path);
+    char *real_folder = system_real_path(folder);
     size_t length = real_folder != NULL ? strlen(real_folder) : 0;
     bool result = real_path == NULL ||
                   (length > 0 && strncmp(real_path, real_folder, length) == 0 &&
@@ -137,7 +136,7 @@ static bool is_inside(const char *path, const char *folder) {
 // Path from the folder of the importer.
 static void locate_beside(const Module *importer, const char *text, Location *location) {
     const char *slash = strrchr(importer->file, '/');
-    int length = slash != NULL && text[0] != '/' ? (int)(slash - importer->file) + 1 : 0;
+    int length = slash != NULL && !system_is_absolute(text) ? (int)(slash - importer->file) + 1 : 0;
     location->path = format_text("%.*s%s.azr", length, importer->file, text);
     if (importer->package_folder != NULL) {
         location->package_folder = strdup(importer->package_folder);
@@ -176,17 +175,9 @@ static bool locate_import(SourcePosition position, const Program *program,
 // --- Loading ---
 
 // The same file can be written in several ways: a, ./a, ../folder/a.
-static bool is_same_file(const char *first, const char *second) {
-    struct stat first_status;
-    struct stat second_status;
-    return stat(first, &first_status) == 0 && stat(second, &second_status) == 0 &&
-           first_status.st_dev == second_status.st_dev &&
-           first_status.st_ino == second_status.st_ino;
-}
-
 static Module *find_module(const Program *program, const char *path) {
     for (Module *module = program->modules; module != NULL; module = module->next) {
-        if (is_same_file(module->file, path)) {
+        if (system_is_same_file(module->file, path)) {
             return module;
         }
     }

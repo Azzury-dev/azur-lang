@@ -5,8 +5,8 @@ B a.txt
 cannot read "/missing/x": No such file or directory
 cannot read "FOLDER": Is a directory
 cannot read "FOLDER/a.txtNUL": Invalid argument
-cannot write "/proc/no": No such file or directory
-cannot write "/dev/full": No space left on device
+cannot write "FOLDER": Is a directory
+cannot write "FOLDER/missing/x": No such file or directory
 cannot create the folder "FOLDER": File exists
 false
 cannot list "FOLDER": No such file or directory

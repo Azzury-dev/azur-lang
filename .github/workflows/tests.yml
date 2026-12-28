@@ -1,16 +1,17 @@
-# Runs the tests at each push, in the same system as the development computer.
+# Runs the same tests on Linux and on Windows at each push.
 name: tests
 
 on:
   push:
-    branches: [main]
+    branches: ["**"]
   pull_request:
+  workflow_call: # From release.yml.
 
 permissions:
   contents: read
 
 jobs:
-  tests:
+  linux:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     container: archlinux:latest
@@ -19,8 +20,10 @@ jobs:
       DEBUGINFOD_URLS: https://debuginfod.archlinux.org
     steps:
       - name: Install the tools
-        run: pacman -Syu --noconfirm base-devel llvm curl git python valgrind debuginfod
-      - uses: actions/checkout@v5
+        run: pacman -Syu --noconfirm base-devel llvm curl git python valgrind debuginfod openssl
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       # root ignores the permissions of the files, which some tests check.
       - name: Create an ordinary user
         run: useradd --create-home tester && chown -R tester .
@@ -30,3 +33,26 @@ jobs:
         run: runuser -u tester -- env HOME=/home/tester make test
       - name: Tests with AddressSanitizer
         run: runuser -u tester -- env HOME=/home/tester make asan
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            make git openssl
+            mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-llvm mingw-w64-ucrt-x86_64-lld
+            mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-python
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: make
+      - name: Tests
+        run: make test

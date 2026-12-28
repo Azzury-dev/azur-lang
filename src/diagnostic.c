@@ -6,12 +6,10 @@
 // finish_report. The diagnostic_report_... functions therefore do not need to know
 // whether it will come out as text or as JSON.
 
-// Makes open_memstream visible.
-#define _POSIX_C_SOURCE 200809L
-
 #include "diagnostic.h"
 
 #include "ast.h"
+#include "system.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -346,15 +344,15 @@ void diagnostics_end(const Diagnostics *diagnostics) {
 typedef struct {
     SourcePosition position;
     const char *code;
-    FILE *stream; // Where to write the message.
-    char *buffer; // Its text, kept up to date by stream.
-    size_t length;
+    TextStream message;
+    FILE *stream; // That of message.
 } Report;
 
 static void start_report(Report *report, SourcePosition position, DiagnosticKind kind) {
     report->position = position;
     report->code = diagnostic_texts[kind].code;
-    report->stream = open_memstream(&report->buffer, &report->length);
+    system_open_text(&report->message);
+    report->stream = report->message.stream;
     if (report->stream == NULL) {
         diagnostic_report_tool(DIAG_OUT_OF_MEMORY, NULL);
         exit(EXIT_FAILURE);
@@ -362,11 +360,10 @@ static void start_report(Report *report, SourcePosition position, DiagnosticKind
     fputs(diagnostic_texts[kind].message, report->stream);
 }
 
-// Ends the text of the message. buffer may move here: keep no pointer into it
-// before this call.
+// Ends the text of the message. It may move here: keep no pointer into it before this call.
 static void close_message(Report *report) {
     if (report->stream != NULL) {
-        fclose(report->stream);
+        system_close_text(&report->message);
         report->stream = NULL;
     }
 }
@@ -386,15 +383,15 @@ static void finish_report(Report *report, SourceText suggestion) {
     close_message(report);
 
     if (position.diagnostics->json) {
-        SourceText message = {report->buffer, report->length};
+        SourceText message = {report->message.text, report->message.length};
         print_json_error(position, report->code, message, suggestion);
     } else {
         fprintf(stderr, "%s:%d:%d: error %s: ", position.diagnostics->file,
                 position.line, position.column, report->code);
-        print_visible(report->buffer, report->length);
+        print_visible(report->message.text, report->message.length);
         fputc('\n', stderr);
     }
-    free(report->buffer);
+    free(report->message.text);
     position.diagnostics->count++;
 }
 
@@ -563,22 +560,22 @@ void diagnostic_report_misplaced_not(SourcePosition position,
     ast_print_expression(left, report.stream);
     fputs("': write instead ", report.stream);
 
-    // The first fix is also the JSON suggestion. fflush updates report.length, which
+    // The first fix is also the JSON suggestion. After a flush, report.message.length
     // gives its position in the message.
-    fflush(report.stream);
-    size_t start = report.length;
+    system_flush_text(&report.message);
+    size_t start = report.message.length;
     fputs("not (", report.stream);
     print_comparison(report.stream, left, comparison, right);
     fputc(')', report.stream);
-    fflush(report.stream);
-    size_t end = report.length;
+    system_flush_text(&report.message);
+    size_t end = report.message.length;
 
     if (opposite != NULL) {
         fputs(" or ", report.stream);
         print_comparison(report.stream, left, opposite, right);
     }
     close_message(&report);
-    finish_report(&report, (SourceText){report.buffer + start, end - start});
+    finish_report(&report, (SourceText){report.message.text + start, end - start});
 }
 
 void diagnostic_report_unreadable_file(Diagnostics *diagnostics) {

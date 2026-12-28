@@ -11,7 +11,7 @@
 //    fails, it undoes the previous ones.
 // Everything is prepared in a temporary folder, pkg/.new-XXXXXX, deleted at the end.
 
-// Makes strdup and getcwd visible.
+// Makes strdup visible.
 #define _POSIX_C_SOURCE 200809L
 
 #include "packages.h"
@@ -21,15 +21,13 @@
 #include "memory.h"
 #include "project.h"
 #include "source.h"
+#include "system.h"
 #include "version.h"
 
 #include <ctype.h>
-#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
-#include <unistd.h>
 
 #define THIS_PROJECT "this project"
 // Each package can ask for others: without a limit, a hostile one would never stop.
@@ -71,7 +69,7 @@ struct Move {
 typedef struct {
     Project project;
     LockedPackage *locked;
-    int folder_lock; // Two azur at the same time would lose the changes of one of them.
+    FolderLock *folder_lock; // Two azur at the same time would lose the changes of one of them.
     char *temporary; // NULL as long as it is not needed.
     int count;       // Number of packages obtained.
     Package *packages;
@@ -117,7 +115,7 @@ static const LockedPackage *find_locked(const Resolution *resolution, const Sour
 // Uses pkg/NAME if it is there. Returns false after reporting an error.
 static bool use_installed(Package *package, const LockedPackage *locked) {
     char *folder = format_text("%s/%s", PACKAGES_FOLDER, locked->name);
-    if (!is_folder(folder)) {
+    if (!system_is_folder(folder)) {
         free(folder);
         return true;
     }
@@ -135,8 +133,8 @@ static bool create_temporary(Resolution *resolution) {
     if (resolution->temporary != NULL) {
         return true;
     }
-    if (is_folder(PACKAGES_FOLDER) || make_folder(PACKAGES_FOLDER)) {
-        resolution->temporary = create_unique_folder(PACKAGES_FOLDER "/.new");
+    if (system_is_folder(PACKAGES_FOLDER) || system_make_folder(PACKAGES_FOLDER)) {
+        resolution->temporary = system_create_unique_folder(PACKAGES_FOLDER "/.new");
     }
     return resolution->temporary != NULL ||
            fail(DIAG_CANNOT_WRITE_FILE, strdup(PACKAGES_FOLDER));
@@ -185,7 +183,7 @@ static bool obtain(Resolution *resolution, Package *package) {
         return false;
     }
     char *file = format_text("%s/%s", package->folder, PROJECT_FILE);
-    bool is_package = access(file, F_OK) == 0;
+    bool is_package = system_exists(file);
     free(file);
     if (!is_package) {
         return fail(DIAG_CANNOT_FETCH,
@@ -278,7 +276,7 @@ static bool read_source(const char *text, const char *base, const char *who, Sou
     if (!source_parse(text, base != NULL ? base : ".", source)) {
         return false;
     }
-    bool is_local = source->address[0] == '.' || source->address[0] == '/';
+    bool is_local = source->address[0] == '.' || system_is_absolute(source->address);
     if (is_local && base == NULL) {
         return fail(DIAG_WRONG_ADDRESS,
                     format_text("%s, asked by %s, is on another computer", text, who));
@@ -428,21 +426,21 @@ static bool note_move(Resolution *resolution, bool success, char *from, char *to
 }
 
 static bool move(Resolution *resolution, char *from, char *to) {
-    return note_move(resolution, rename(from, to) == 0, from, to);
+    return note_move(resolution, system_rename(from, to), from, to);
 }
 
 // Gives a second name to a file, which the new one then replaces at once: even if the computer
 // stops here, the file exists. To undo it is to rename, as for move.
 static bool set_aside(Resolution *resolution, const char *name) {
     char *old = format_text("%s/old-%s", resolution->temporary, name);
-    return note_move(resolution, link(name, old) == 0, strdup(name), old);
+    return note_move(resolution, system_link(name, old), strdup(name), old);
 }
 
 static void forget_moves(Resolution *resolution, bool must_undo) {
     while (resolution->moves != NULL) {
         Move *move = resolution->moves;
         if (must_undo) {
-            rename(move->to, move->from);
+            system_rename(move->to, move->from);
         }
         resolution->moves = move->next;
         free(move->from);
@@ -451,15 +449,10 @@ static void forget_moves(Resolution *resolution, bool must_undo) {
     }
 }
 
-static bool exists(const char *path) {
-    struct stat status;
-    return lstat(path, &status) == 0; // Unlike access, sees a link that leads nowhere.
-}
-
 // Puts pkg/NAME aside. We only touch what azur installed and nobody modified.
 static bool take_away(Resolution *resolution, const char *name) {
     char *folder = format_text("%s/%s", PACKAGES_FOLDER, name);
-    if (!exists(folder)) {
+    if (!system_exists(folder)) {
         free(folder);
         return true;
     }
@@ -512,14 +505,10 @@ static bool move_file(Resolution *resolution, const char *name, char *text) {
         return false;
     }
     char *prepared = format_text("%s/%s", resolution->temporary, name);
-    bool is_old = exists(name);
-    bool success = true;
-    struct stat status;
-    if (is_old) {
-        success = is_replaceable(name) && stat(name, &status) == 0;
-    }
-    success = success && replace_file(prepared, text, strlen(text)) &&
-              (!is_old || chmod(prepared, status.st_mode & 07777) == 0);
+    bool is_old = system_exists(name);
+    bool success = (!is_old || system_is_replaceable(name)) &&
+                   system_replace_file(prepared, text, strlen(text)) &&
+                   (!is_old || system_copy_permissions(name, prepared));
     free(text);
     if (!success) {
         diagnostic_report_tool(DIAG_CANNOT_WRITE_FILE, name);
@@ -599,18 +588,17 @@ static bool install(Resolution *resolution) {
 // The caller must call finish in every case.
 static bool start(Resolution *resolution) {
     memset(resolution, 0, sizeof(*resolution));
-    resolution->folder_lock = -1;
-    if (access(PROJECT_FILE, F_OK) != 0) {
+    if (!system_exists(PROJECT_FILE)) {
         diagnostic_report_tool(DIAG_NO_PROJECT, NULL);
         return false;
     }
-    resolution->folder_lock = lock_folder(".");
-    if (resolution->folder_lock < 0) {
+    resolution->folder_lock = system_lock_folder(".");
+    if (resolution->folder_lock == NULL) {
         diagnostic_report_tool(DIAG_CANNOT_WRITE_FILE, ".");
         return false;
     }
-    set_signals_delayed(true); // Until the temporary folder is deleted.
-    if (is_folder(PACKAGES_FOLDER)) {
+    system_set_signals_delayed(true); // Until the temporary folder is deleted.
+    if (system_is_folder(PACKAGES_FOLDER)) {
         remove_all(PACKAGES_FOLDER, ".new-"); // Left by an azur that was killed.
     }
     return project_read(".", ".", &resolution->project) && lock_read(".", &resolution->locked);
@@ -618,10 +606,10 @@ static bool start(Resolution *resolution) {
 
 static bool finish(Resolution *resolution, bool success) {
     if (resolution->temporary != NULL) {
-        if (!remove_tree(resolution->temporary)) {
+        if (!system_remove_tree(resolution->temporary)) {
             diagnostic_report_tool(DIAG_CANNOT_WRITE_FILE, resolution->temporary);
         }
-        rmdir(PACKAGES_FOLDER); // Only succeeds if it is empty.
+        system_remove_empty_folder(PACKAGES_FOLDER); // Only succeeds if it is empty.
     }
     free_packages(resolution->packages);
     free_choices(resolution->choices);
@@ -630,8 +618,8 @@ static bool finish(Resolution *resolution, bool success) {
     project_free(&resolution->project);
     lock_free(resolution->locked);
     free(resolution->temporary);
-    unlock_folder(resolution->folder_lock);
-    set_signals_delayed(false);
+    system_unlock_folder(resolution->folder_lock);
+    system_set_signals_delayed(false);
     return success;
 }
 
@@ -819,9 +807,10 @@ bool packages_update(const char *name) {
 
 // The name of the current folder, with what a package name allows.
 static char *folder_name(void) {
-    char path[PATH_MAX];
-    const char *slash = getcwd(path, sizeof(path)) != NULL ? strrchr(path, '/') : NULL;
+    char *path = system_real_path(".");
+    const char *slash = path != NULL ? strrchr(path, '/') : NULL;
     char *name = strdup(slash != NULL ? slash + 1 : "");
+    free(path);
     for (char *c = name; *c != '\0'; c++) {
         *c = isalnum((unsigned char)*c) ? (char)tolower((unsigned char)*c) : '-';
     }
@@ -834,16 +823,16 @@ static char *folder_name(void) {
 
 // Does nothing if the file already exists.
 static bool create_file(const char *path, const char *text) {
-    if (access(path, F_OK) == 0) {
+    if (system_exists(path)) {
         return true;
     }
     printf("Created %s\n", path);
-    return replace_file(path, text, strlen(text)) ||
+    return system_replace_file(path, text, strlen(text)) ||
            fail(DIAG_CANNOT_WRITE_FILE, strdup(path));
 }
 
 bool packages_init(void) {
-    if (access(PROJECT_FILE, F_OK) == 0) {
+    if (system_exists(PROJECT_FILE)) {
         return fail(DIAG_WRONG_PROJECT, strdup(PROJECT_FILE " already exists"));
     }
     char *name = folder_name();
@@ -856,7 +845,7 @@ bool packages_init(void) {
                              PROJECT_FORMAT, name, AZUR_VERSION);
     bool success = create_file(PROJECT_FILE, text) &&
                    create_file("main.azr", "function main()\n  print(\"Hello!\")\nend\n") &&
-                   create_file(".gitignore", "/" PACKAGES_FOLDER "/\n/main\n");
+                   create_file(".gitignore", "/" PACKAGES_FOLDER "/\n/main\n/main.exe\n");
     free(name);
     free(text);
     return success;
@@ -870,7 +859,7 @@ PackageState packages_check(const char *project_folder, const char *name) {
     const LockedPackage *locked =
         lock_read(project_folder, &packages) ? lock_find(packages, name) : NULL;
     char *folder = format_text("%s/%s/%s", project_folder, PACKAGES_FOLDER, name);
-    if (locked != NULL && is_folder(folder)) {
+    if (locked != NULL && system_is_folder(folder)) {
         char *hash = hash_tree(folder);
         bool is_intact = hash != NULL && strcmp(hash, locked->hash) == 0;
         state = is_intact ? PACKAGE_READY : PACKAGE_MODIFIED;

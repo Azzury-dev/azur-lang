@@ -1,12 +1,14 @@
 """Web and WebSocket server for run_network.sh, without Internet.
 
-Usage: python3 server.py PORT_FILE
-Writes its port in PORT_FILE, then answers until it is stopped.
+Usage: python3 server.py PORT_FILE [CERTIFICATE]
+Writes its port in PORT_FILE, then answers until it is stopped. With a certificate, it speaks
+HTTPS: the file contains the private key too.
 """
 
 import base64
 import hashlib
 import socketserver
+import ssl
 import struct
 import sys
 import time
@@ -35,7 +37,7 @@ class Handler(BaseHTTPRequestHandler):
     def handle(self):
         try:
             super().handle()
-        except ConnectionResetError:  # Between two requests.
+        except ConnectionError:  # Between two requests.
             pass
 
     def answer_any(self):
@@ -78,7 +80,7 @@ class Handler(BaseHTTPRequestHandler):
     def answer_unless_gone(self):
         try:
             self.answer_any()
-        except (BrokenPipeError, ConnectionResetError):  # Some tests leave early.
+        except ConnectionError:  # Some tests leave early.
             self.close_connection = True
 
     do_GET = do_POST = do_PUT = do_DELETE = do_PATCH = do_HEAD = answer_unless_gone
@@ -177,6 +179,10 @@ class Server(socketserver.ThreadingTCPServer):
 def serve(handler):
     """Writes the port in the file given on the command line, then answers forever."""
     with Server(("127.0.0.1", 0), handler) as server:
+        if len(sys.argv) > 2:
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            context.load_cert_chain(sys.argv[2])
+            server.socket = context.wrap_socket(server.socket, server_side=True)
         with open(sys.argv[1], "w") as file:
             file.write(str(server.server_address[1]))
         server.serve_forever()

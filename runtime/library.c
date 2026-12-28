@@ -4,19 +4,14 @@
 //
 // Nothing here stops the program: the .azr file checks, then calls error.
 
-// Makes the Linux functions visible.
-#define _GNU_SOURCE
-
 #include "runtime.h"
+#include "platform.h"
 
-#include <dirent.h>
 #include <errno.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/random.h>
-#include <sys/stat.h>
 #include <time.h>
 
 // --- std/file ---
@@ -41,30 +36,28 @@ static FILE *open_file(const String *path, const char *mode) {
     }
     FILE *file = fopen(path->bytes, mode);
     file_error = file == NULL ? errno : 0;
+    if (file == NULL && azur_sys_is_folder(path->bytes)) {
+        file_error = EISDIR; // Windows only says that it refuses.
+    }
     return file;
 }
 
 // The size is not asked for in advance: that of a pipe or of a file in /proc is unknown.
 String *azur_rt_read_file(const String *path) {
-    char *text = NULL;
-    size_t length = 0;
+    Buffer text = {0};
     FILE *file = open_file(path, "rb");
     if (file != NULL) {
-        FILE *copy = open_memstream(&text, &length);
-        char buffer[64 * 1024];
+        char bytes[64 * 1024];
         size_t count;
-        while (copy != NULL && (count = fread(buffer, 1, sizeof(buffer), file)) > 0) {
-            fwrite(buffer, 1, count, copy);
+        while ((count = fread(bytes, 1, sizeof(bytes), file)) > 0) {
+            azur_rt_buffer_add(&text, bytes, count);
         }
-        file_error = copy == NULL || ferror(file) ? errno : 0;
-        if (copy != NULL && fclose(copy) != 0) {
-            file_error = errno;
-        }
+        file_error = ferror(file) ? errno : 0;
         fclose(file);
     }
-    String *result = azur_rt_copy_bytes(file_error == 0 ? text : "",
-                                        file_error == 0 ? length : 0);
-    free(text);
+    String *result = azur_rt_copy_bytes(text.length > 0 ? text.bytes : "",
+                                        file_error == 0 ? text.length : 0);
+    free(text.bytes);
     return result;
 }
 
@@ -80,81 +73,63 @@ void azur_rt_write_file(const String *path, const String *text, bool at_end) {
 }
 
 bool azur_rt_file_exists(const String *path) {
-    struct stat status;
-    return is_valid_path(path) && stat(path->bytes, &status) == 0;
+    return is_valid_path(path) && azur_sys_exists(path->bytes);
 }
 
 bool azur_rt_is_folder(const String *path) {
-    struct stat status;
-    return is_valid_path(path) && stat(path->bytes, &status) == 0 && S_ISDIR(status.st_mode);
+    return is_valid_path(path) && azur_sys_is_folder(path->bytes);
+}
+
+static void add_name(void *names, const char *name) {
+    azur_rt_append_string(names, azur_rt_copy_bytes(name, strlen(name)));
 }
 
 // The names of what the folder contains, in any order.
 Array *azur_rt_list_folder(const String *path) {
     Array *names = azur_rt_new_array(0, sizeof(String *), true);
-    DIR *folder = is_valid_path(path) ? opendir(path->bytes) : NULL;
-    if (folder == NULL) {
-        file_error = file_error != 0 ? file_error : errno;
-        return names;
+    if (is_valid_path(path)) {
+        file_error = azur_sys_list_folder(path->bytes, add_name, names);
     }
-    struct dirent *entry;
-    while ((entry = readdir(folder)) != NULL) {
-        if (strcmp(entry->d_name, ".") != 0 && strcmp(entry->d_name, "..") != 0) {
-            azur_rt_append_string(names,
-                                  azur_rt_copy_bytes(entry->d_name, strlen(entry->d_name)));
-        }
-    }
-    closedir(folder);
     return names;
 }
 
 void azur_rt_create_folder(const String *path) {
     if (is_valid_path(path)) {
-        file_error = mkdir(path->bytes, 0777) == 0 ? 0 : errno;
+        file_error = azur_sys_create_folder(path->bytes);
     }
 }
 
 // A file, or an empty folder.
 void azur_rt_remove_file(const String *path) {
     if (is_valid_path(path)) {
-        file_error = remove(path->bytes) == 0 ? 0 : errno;
+        file_error = azur_sys_remove(path->bytes);
     }
 }
 
 // --- std/time ---
 
-static double read_clock(clockid_t clock) {
-    struct timespec time;
-    clock_gettime(clock, &time);
-    return (double)time.tv_sec + (double)time.tv_nsec / 1e9;
-}
-
 double azur_rt_now(void) {
-    return read_clock(CLOCK_REALTIME);
+    return azur_sys_now();
 }
 
 double azur_rt_clock(void) {
-    return read_clock(CLOCK_MONOTONIC);
+    return azur_sys_clock();
 }
 
 // seconds is between 0 and one billion.
 void azur_rt_sleep(double seconds) {
     fflush(stdout); // What was printed must be visible during the wait.
-    struct timespec left = {.tv_sec = (time_t)seconds};
-    left.tv_nsec = (long)((seconds - (double)left.tv_sec) * 1e9);
-    while (nanosleep(&left, &left) != 0 && errno == EINTR) {
-    }
+    azur_sys_sleep(seconds);
 }
 
 // Empty if the date does not exist, or if the text is longer than the buffer.
 String *azur_rt_format_time(int64_t seconds, const String *pattern, bool is_utc) {
     char text[4096];
     size_t length = 0;
-    time_t time = (time_t)seconds;
     struct tm date;
     // strftime would stop at a zero byte.
     if (strlen(pattern->bytes) == (size_t)pattern->length &&
-        (is_utc ? gmtime_r(&time, &date) : localtime_r(&time, &date)) != NULL) {
+        azur_sys_date(seconds, is_utc, &date)) {
         length = strftime(text, sizeof(text), pattern->bytes, &date);
     }
     return azur_rt_copy_bytes(text, length);
@@ -173,11 +148,7 @@ void azur_rt_seed(int64_t seed) {
 // SplitMix64: short, fast, and good enough for a game. Not for secrets.
 static uint64_t next_random(void) {
     if (!has_random_state) {
-        uint64_t seed = 0;
-        if (getrandom(&seed, sizeof(seed), 0) != sizeof(seed)) {
-            seed = (uint64_t)time(NULL);
-        }
-        azur_rt_seed((int64_t)seed);
+        azur_rt_seed((int64_t)azur_sys_random_seed());
     }
     random_state += 0x9E3779B97F4A7C15;
     uint64_t mixed = random_state;

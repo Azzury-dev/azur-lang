@@ -5,8 +5,9 @@
 #
 # Without Internet: git is told that https://github.com/ is a folder of build/.
 
-compiler=$(pwd)/$1
-directory=$(pwd)/build/packages
+. tests/system.sh
+compiler=$root/$1
+directory=$root/build/packages
 rm -rf "$directory"
 mkdir -p "$directory/github/bob" "$directory/home"
 failures=0
@@ -197,6 +198,15 @@ expect "local folder without update" "$(show tools)" "one+inner;"
 "$compiler" update tools >/dev/null || fail "update a folder"
 expect "local folder after update" "$(show tools)" "one+changed;"
 
+if $is_windows; then
+    "$compiler" remove tools >/dev/null
+    "$compiler" add '..\tools' >/dev/null || fail "add a folder with \\"
+    expect "address with \\" "$(grep tools azur.toml)" 'tools = "../tools"'
+    "$compiler" remove tools >/dev/null
+    "$compiler" add "$directory/tools" >/dev/null || fail "add a folder with C:"
+    expect "folder with C:" "$(show tools)" "one+changed;"
+fi
+
 # --- Badly written files and addresses ---
 
 for address in "--upload-pack=touch x" "-x" "ext::sh -c touch% x" "http://a.b/c" "file:///etc" \
@@ -370,16 +380,16 @@ unchanged() {
     *"1.0.0"*) fail "$1: success printed: $output" ;;
     esac
 }
-for path in pkg/one pkg/two; do
+skip_on_windows "read-only package" "a read-only folder can be moved" || for path in pkg/one pkg/two; do
     chmod 555 "$path"
     refuse "read-only $path" E0905 "$compiler" update
     chmod 755 "$path"
     unchanged "read-only $path"
 done
 for path in azur.lock azur.toml; do
-    chmod 444 "$path"
+    if $is_windows; then attrib +R "$path"; else chmod 444 "$path"; fi
     refuse "read-only $path" E0905 "$compiler" update
-    chmod 644 "$path"
+    if $is_windows; then attrib -R "$path"; else chmod 644 "$path"; fi
     unchanged "read-only $path"
 done
 mv pkg/two ../kept && ln -s /nonexistent pkg/two
@@ -388,18 +398,20 @@ rm pkg/two && mv ../kept pkg/two
 unchanged "link in place of a package"
 
 # A git that is slow and gets a stop request: everything is installed, or nothing.
-mkdir ../slow
-printf '#!/bin/sh\ncase "$*" in *" fetch "*) sleep 1 ;; esac\nexec %s "$@"\n' "$(command -v git)" \
-    >../slow/git
-chmod +x ../slow/git
-PATH="$directory/slow:$PATH" "$compiler" add bob/paint@1.0.0 >/dev/null 2>&1 &
-sleep 0.5
-kill -TERM $!
-wait $!
-if [ -d pkg/paint ]; then
-    grep -q paint azur.toml && grep -q paint azur.lock || fail "stopped: half installed"
-else
-    unchanged "stopped"
+if ! skip_on_windows "stop request" "kill cannot send one: see tests/windows/ctrl_c.py"; then
+    mkdir ../slow
+    printf '#!/bin/sh\ncase "$*" in *" fetch "*) sleep 1 ;; esac\nexec %s "$@"\n' "$(command -v git)" \
+        >../slow/git
+    chmod +x ../slow/git
+    PATH="$directory/slow:$PATH" "$compiler" add bob/paint@1.0.0 >/dev/null 2>&1 &
+    sleep 0.5
+    kill -TERM $!
+    wait $!
+    if [ -d pkg/paint ]; then
+        grep -q paint azur.toml && grep -q paint azur.lock || fail "stopped: half installed"
+    else
+        unchanged "stopped"
+    fi
 fi
 
 # Two commands at the same time: the second one waits.
@@ -442,6 +454,13 @@ cmp -s azur.lock ../lock || fail "update followed a tag that moved"
 
 # --- Names, versions and configuration ---
 
+# The line ends of Windows stay.
+new_project crlf
+printf 'format = 1\r\nname = "crlf"\r\nversion = "1.0.0"\r\n\r\n[dependencies]\r\n' >azur.toml
+"$compiler" add bob/colors@1.0.0 >/dev/null || fail "azur.toml with CRLF"
+expect "CRLF kept" "$(grep -c "$(printf '\r')\$" azur.toml)" "$(wc -l <azur.toml)"
+expect "add with CRLF" "$(show colors)" "colors 1.0.0;"
+
 new_project details
 "$compiler" add bob/colors@v1.0.0 >/dev/null || fail "version with v"
 expect "version with v" "$(grep '^version' azur.lock)" 'version = "1.0.0"'
@@ -476,6 +495,7 @@ mkdir -p ../empty/pkg && cd ../empty && refuse "no project" E0910 "$compiler" in
 [ -d pkg ] || fail "a folder of the user was deleted"
 
 # Two different folders, one of whose names imitates the separators of the fingerprint.
+skip_on_windows "imitated fingerprint" "Windows forbids a line break in a name" || {
 new_project fingerprint
 "$compiler" add ../one >/dev/null
 content=$(cat pkg/one/one.azr)
@@ -483,6 +503,7 @@ rm pkg/one/one.azr
 mv pkg/one/azur.toml "pkg/one/azur.toml
 $content"
 refuse "imitated fingerprint" E0916 "$compiler" install
+}
 
 expect "no temporary folder" "$(find "$directory" -name '.new*')" ""
 

@@ -2,11 +2,9 @@
 // Receives: the tokens chosen by the parser.
 // Produces: types described in types.h.
 
-// Makes stpcpy visible.
-#define _POSIX_C_SOURCE 200809L
-
 #include "types.h"
 
+#include "files.h"
 #include "memory.h"
 
 #include <stdio.h>
@@ -104,20 +102,21 @@ void types_add_parameter(Type *function, Type *parameter) {
     function->parameter_count++;
 }
 
+// Adds two texts at the end of name, and frees it.
+static char *lengthen(char *name, const char *first, const char *second) {
+    char *longer = format_text("%s%s%s", name, first, second);
+    free(name);
+    return longer;
+}
+
 void types_set_result(Type *function, Type *result) {
     function->element = result;
     const char *result_name = result != NULL ? result->name : "()";
-    size_t size = strlen("() -> ") + strlen(result_name) + 1;
+    char *name = format_text("(");
     for (size_t i = 0; i < function->parameter_count; i++) {
-        size += strlen(function->parameters[i]->name) + strlen(", ");
+        name = lengthen(name, i > 0 ? ", " : "", function->parameters[i]->name);
     }
-    char *name = allocate(size);
-    char *end = stpcpy(name, "(");
-    for (size_t i = 0; i < function->parameter_count; i++) {
-        end = stpcpy(end, i > 0 ? ", " : "");
-        end = stpcpy(end, function->parameters[i]->name);
-    }
-    stpcpy(stpcpy(end, ") -> "), result_name);
+    name = lengthen(name, ") -> ", result_name);
     function->name = name;
 }
 

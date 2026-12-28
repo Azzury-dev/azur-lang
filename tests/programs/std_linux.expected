@@ -1,0 +1,4 @@
+cannot write "/proc/no": No such file or directory
+cannot write "/dev/full": No space left on device
+true
+[code 0]

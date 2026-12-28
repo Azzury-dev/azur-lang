@@ -6,6 +6,8 @@
 # A program stopped by an error does not free its memory, Linux does it:
 # for such a program, only invalid accesses matter.
 
+. tests/system.sh
+skip_on_windows "leaks" "Valgrind does not exist there, the code is the same as on Linux" && exit 0
 compiler=$1
 directory=build/leaks
 rm -rf "$directory"

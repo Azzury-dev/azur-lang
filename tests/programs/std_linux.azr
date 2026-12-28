@@ -1,0 +1,10 @@
+-- Special files of Linux. The rest is in std.azr.
+import "std/file" as file
+
+function main()
+  local ok, message = pcall(file.write, "/proc/no", "x")
+  print(message or "written")
+  local full, message2 = pcall(file.write, "/dev/full", "x")
+  print(message2 or "written")
+  print(#file.read("/proc/version") > 0)
+end

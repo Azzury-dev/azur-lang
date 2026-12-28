@@ -3,11 +3,13 @@
 # Receives: the compiler to test, for example build/azur.
 # Produces: the failures, and exit code 1 if there are any.
 
-directory=$(pwd)/build/tests
+. tests/system.sh
+directory=$root/build/tests
 rm -rf "$directory"
 mkdir -p "$directory/temporary" "$directory/source"
 # azur must create its temporary files there: we check that nothing is left.
 export TMPDIR="$directory/temporary"
+export TMP="$TMPDIR" TEMP="$TMPDIR" # The names of Windows.
 compiler=$1
 failures=0
 
@@ -27,6 +29,10 @@ write_program() {
 for name in simple 'two words' "it's café" 'a"b' '$HOME' '`id`' 'x;exit 3' 'a&b|c' \
     '*' '-o' '@file' 'a%sb' '%s' 'a\b' 'point.point' '(a)' 'a,b' 'a
 b'; do
+    case $name in
+    *'"'* | *'|'* | *'*'* | *'\'* | *'
+'*) skip_on_windows "file called $name" "Windows forbids this character" && continue ;;
+    esac
     source="$directory/source/$name.azr"
     write_program "$source" 42
     expect "build $name" "$("$compiler" build "$source" 2>&1; echo $?)" 0
@@ -54,18 +60,21 @@ expect "second build" "$("$directory/source/simple")" 43
 write_program "$directory/source/faulty.azr" unknown
 "$compiler" build "$directory/source/faulty.azr" 2>/dev/null
 expect "exit code of a faulty program" $? 1
-expect "executable of a faulty program" "$(ls "$directory/source/faulty" 2>/dev/null)" ""
+expect "executable of a faulty program" "$(ls "$directory/source/faulty$exe" 2>/dev/null)" ""
 write_program "$directory/source/without_extension" 1
 "$compiler" build "$directory/source/without_extension" 2>/dev/null
 expect "exit code without .azr extension" $? 1
-mkdir "$directory/source/folder"
+mkdir "$directory/source/folder$exe"
 write_program "$directory/source/folder.azr" 1
 "$compiler" build "$directory/source/folder.azr" 2>/dev/null
 expect "exit code if the linker fails" $? 1
 
 # A full disk must not go unnoticed.
-"$directory/source/simple" >/dev/full 2>/dev/null
-expect "exit code if the output is full" $? 1
+no_full="/dev/full does not exist for a Windows program"
+if ! skip_on_windows "full disk" "$no_full"; then
+    "$directory/source/simple" >/dev/full 2>/dev/null
+    expect "exit code if the output is full" $? 1
+fi
 
 expect "--llvm montre main" \
     "$("$compiler" --llvm "$directory/source/simple.azr" | grep -c 'define internal void @azur_fn_main')" 1
@@ -101,6 +110,15 @@ true
 1.5"
 "$compiler" build "$directory/source/extern.azr" 2>/dev/null
 expect "missing C library" $? 1
+
+# A file written by a Windows editor, with \r\n at the end of the lines.
+printf '\357\273\277-- a comment\r\nfunction main()\r\n  local text = `a{1}`\r\n  print("b" .. text)\r\nend\r\n' \
+    >"$directory/source/crlf.azr"
+expect "lines that end with CRLF" "$("$compiler" run "$directory/source/crlf.azr" 2>&1)" ba1
+printf 'function main()\r\n  print("a)\r\nend\r\n' >"$directory/source/crlf.azr"
+expect "error with CRLF" \
+    "$("$compiler" check "$directory/source/crlf.azr" 2>&1 | sed 's/.*crlf.azr//')" \
+    ":2:9: error E0006: string not closed before the end of the line: '\"a)'"
 
 # Standard input: empty lines, last line without line break, long line, end.
 cat >"$directory/source/input.azr" <<'END'
@@ -197,7 +215,11 @@ expect "infinite recursion of a local function" \
 azur: error E0210: too many nested calls, probably an infinite recursion
 1"
 for size in 256 1000 8192; do
-    message=$(ulimit -s $size; "$directory/source/infinite" 2>&1 >"$directory/infinite.txt"; echo "$?")
+    if [ $size -ne 8192 ]; then
+        skip_on_windows "stack of $size KB" "the size of the stack is written in the program" &&
+            continue
+    fi
+    message=$($is_windows || ulimit -s $size; "$directory/source/infinite" 2>&1 >"$directory/infinite.txt"; echo "$?")
     expect "infinite recursion, stack of $size KB" "$message" \
         "azur: error E0210: too many nested calls, probably an infinite recursion
 1"
@@ -231,7 +253,7 @@ done
 
 # An output that cannot be written is a failure, not a success.
 write_program "$directory/source/full.azr" 42
-for options in "check $directory/source/full.azr --json" "--tree $directory/source/full.azr"; do
+$is_windows || for options in "check $directory/source/full.azr --json" "--tree $directory/source/full.azr"; do
     # Without quotes: the build/tests path must not contain a space.
     $compiler $options >/dev/full 2>/dev/null
     expect "full output: $options" "$?" 1
@@ -239,6 +261,8 @@ done
 
 # make install: azur works from any folder, through the link in bin.
 prefix=$directory/installed
+installed=$prefix/bin/azur
+$is_windows && installed=$prefix/lib/azur/azur.exe # No link: see the Makefile.
 make install DESTDIR= PREFIX="$prefix" >/dev/null
 mkdir -p "$directory/elsewhere"
 cat >"$directory/elsewhere/main.azr" <<'END'
@@ -248,10 +272,10 @@ function main()
 end
 END
 expect "installed compiler" \
-    "$(cd "$directory/elsewhere" && "$prefix/bin/azur" run main.azr 2>&1)" "[1,2]"
-expect "azur --version" "$("$prefix/bin/azur" --version)" \
+    "$(cd "$directory/elsewhere" && "$installed" run main.azr 2>&1)" "[1,2]"
+expect "azur --version" "$("$installed" --version)" \
     "azur $(sed -n 's/^#define AZUR_VERSION "\(.*\)"$/\1/p' src/version.h)"
-expect "azur --help" "$("$prefix/bin/azur" --help | head -n 1)" "usage: azur COMMAND file.azr"
+expect "azur --help" "$("$installed" --help | head -n 1)" "usage: azur COMMAND file.azr"
 make uninstall PREFIX="$prefix" >/dev/null
 expect "make uninstall" "$(find "$prefix" -type f -o -type l)" ""
 

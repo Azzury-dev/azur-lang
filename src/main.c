@@ -1,4 +1,4 @@
-// Role: entry point of the compiler, chains the steps and runs the linker.
+// Role: entry point of the compiler, chains the steps.
 // Receives: a command (build, run, check, fmt, --tree, --llvm) and an .azr file. With run,
 //           the rest of the command line is given to the program. Or a command for the
 //           packages (init, add...), which goes to packages.c.
@@ -7,32 +7,25 @@
 //           Exit code 0 if all goes well, 1 on error. With run,
 //           it is the program's.
 
-// Makes visible the Linux system functions: readlink, fexecve, realpath...
-#define _XOPEN_SOURCE 700
-
 #include "checker.h"
 #include "codegen.h"
 #include "diagnostic.h"
 #include "files.h"
 #include "format.h"
-#include "memory.h"
+#include "linker.h"
 #include "modules.h"
 #include "packages.h"
+#include "system.h"
 #include "version.h"
 
-#include <errno.h>
-#include <fcntl.h>
-#include <limits.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
-#include <unistd.h>
 
 // --- Paths ---
 
-// Path of the executable: that of the source without .azr. Returns NULL if the name does not
+// Path of the executable: that of the source without .azr, or with .exe in its place. Returns NULL if the name does not
 // end with .azr, because the executable would then overwrite the source.
 static char *output_path(const char *source_path) {
     const char *slash = strrchr(source_path, '/');
@@ -45,23 +38,8 @@ static char *output_path(const char *source_path) {
 
     // ./ in front of a relative path: cc would take a name that starts with - or @
     // for an option.
-    char *path = format_text("%s%s", source_path[0] == '/' ? "" : "./", source_path);
-    path[strlen(path) - strlen(".azr")] = '\0';
-    return path;
-}
-
-// Path of a file stored beside the compiler, or of its folder if name is empty. The caller
-// must free the result.
-static char *path_beside_compiler(const char *name) {
-    char compiler[PATH_MAX];
-    ssize_t length = readlink("/proc/self/exe", compiler, sizeof(compiler) - 1);
-    compiler[length > 0 ? length : 0] = '\0';
-
-    char *slash = strrchr(compiler, '/');
-    if (slash != NULL) {
-        slash[1] = '\0';
-    }
-    return format_text("%s%s", compiler, name);
+    return format_text("%s%.*s%s", system_is_absolute(source_path) ? "" : "./",
+                       (int)(extension - source_path), source_path, system_program_ending);
 }
 
 // --- Temporary files ---
@@ -74,105 +52,27 @@ typedef struct {
 
 // On success, the caller must call delete_temporary_files.
 static bool create_temporary_files(TemporaryFiles *files) {
-    const char *parent = getenv("TMPDIR");
-    if (parent == NULL || parent[0] == '\0') {
-        parent = "/tmp";
-    }
-
-    set_signals_delayed(true);
+    const char *parent = system_temporary_folder();
+    system_set_signals_delayed(true);
     char *prefix = format_text("%s/azur", parent);
-    files->directory = create_unique_folder(prefix);
+    files->directory = system_create_unique_folder(prefix);
     free(prefix);
     if (files->directory == NULL) {
         diagnostic_report_tool(DIAG_CANNOT_WRITE_FILE, parent);
-        set_signals_delayed(false);
+        system_set_signals_delayed(false);
         return false;
     }
     files->object = format_text("%s/program.o", files->directory);
-    files->program = format_text("%s/program", files->directory);
+    files->program = format_text("%s/program%s", files->directory, system_program_ending);
     return true;
 }
 
 static void delete_temporary_files(TemporaryFiles *files) {
-    // A file that was not created gives a harmless error.
-    unlink(files->object);
-    unlink(files->program);
-    rmdir(files->directory);
+    system_remove_tree(files->directory);
     free(files->object);
     free(files->program);
     free(files->directory);
-    set_signals_delayed(false);
-}
-
-// --- Linker ---
-
-// The functions of the library "azur" are in runtime.o, already given to the linker.
-static bool needs_option(const Function *function) {
-    const char *runtime = "\"azur\"";
-    return ast_is_extern(function) && (!function->module->is_library || function->is_called) &&
-           !(function->library.length == strlen(runtime) &&
-             memcmp(function->library.start, runtime, strlen(runtime)) == 0);
-}
-
-static size_t count_options(const Program *program) {
-    size_t count = 0;
-    for (const Module *module = program->modules; module != NULL; module = module->next) {
-        for (const Function *function = module->functions; function != NULL;
-             function = function->next) {
-            count += needs_option(function) ? 1 : 0;
-        }
-    }
-    return count;
-}
-
-// The caller must free the result, for example -lm.
-static char *library_option(Token library) {
-    char *option = allocate(strlen("-l") + library.length + 1);
-    memcpy(option, "-l", strlen("-l"));
-    // The checker only accepts names without escapes.
-    decode_string(library, option + strlen("-l"));
-    return option;
-}
-
-// One option per extern function. The same library can therefore come back, which has no
-// effect.
-static void add_libraries(const Program *program, char **arguments) {
-    for (const Module *module = program->modules; module != NULL; module = module->next) {
-        for (const Function *function = module->functions; function != NULL;
-             function = function->next) {
-            if (needs_option(function)) {
-                *arguments = library_option(function->library);
-                arguments++;
-            }
-        }
-    }
-}
-
-// Assembles the program and the runtime. cc knows the location of libc,
-// which we would otherwise have to look for ourselves to call ld.
-static bool link_program(const Program *program, char *object, char *output) {
-    char *runtime = path_beside_compiler("runtime.o");
-    char *library = path_beside_compiler("library.a");
-    // Leaves out the functions of the runtime that the program does not use.
-    char *start[] = {"cc", "-Wl,--gc-sections,--strip-debug", object, runtime, library,
-                     "-o", output};
-    size_t start_count = sizeof(start) / sizeof(start[0]);
-    size_t count = start_count + count_options(program);
-    char **arguments = allocate((count + 1) * sizeof(char *)); // The last one stays NULL.
-    memcpy(arguments, start, sizeof(start));
-    add_libraries(program, arguments + start_count);
-
-    bool success = run_command(arguments, NULL);
-    if (!success) {
-        diagnostic_report_tool(DIAG_LINKER_FAILED, NULL);
-    }
-    for (size_t i = start_count; i < count; i++) {
-        free(arguments[i]);
-    }
-    free(arguments);
-    free(library);
-    free(runtime);
-    return success;
+    system_set_signals_delayed(false);
 }
 
 // --- Commands ---
@@ -195,35 +95,23 @@ static bool build(char **arguments, Program *program) {
     return success;
 }
 
-// Replaces azur with the compiled program: its exit code, its input and
-// Ctrl-C therefore work as if it had been launched by hand. Returns only
-// on failure.
+static void delete_after_start(void *files) {
+    delete_temporary_files(files);
+}
+
+// Returns only on failure.
 static bool run(char **arguments, Program *program) {
     TemporaryFiles files;
     if (!create_temporary_files(&files)) {
         return false;
     }
-
-    // Once open, the program can be launched even if its file is
-    // deleted: nothing stays on disk, whatever happens afterwards.
-    int descriptor = -1;
-    int reason = 0; // Copy of errno, which the following calls overwrite.
-    bool compiled = codegen_write_object(program, files.object, false) &&
-                    link_program(program, files.object, files.program);
-    if (compiled) {
-        descriptor = open(files.program, O_RDONLY | O_CLOEXEC);
-        reason = errno;
-    }
-    delete_temporary_files(&files);
-
-    if (compiled) {
-        extern char **environ;
-        if (descriptor >= 0) {
-            fexecve(descriptor, arguments, environ);
-            reason = errno;
-            close(descriptor);
-        }
-        diagnostic_report_tool(DIAG_CANNOT_RUN, strerror(reason));
+    if (codegen_write_object(program, files.object, false) &&
+        link_program(program, files.object, files.program)) {
+        const char *reason =
+            system_run_program(files.program, arguments, delete_after_start, &files);
+        diagnostic_report_tool(DIAG_CANNOT_RUN, reason);
+    } else {
+        delete_temporary_files(&files);
     }
     return false;
 }
@@ -253,8 +141,8 @@ static bool format(char **arguments, Program *program) {
     bool success = true;
     if (!is_same) {
         // The real file, if the author gave a link.
-        char *path = realpath(arguments[0], NULL);
-        success = path != NULL && replace_file(path, text.bytes, text.length);
+        char *path = system_real_path(arguments[0]);
+        success = path != NULL && system_replace_file(path, text.bytes, text.length);
         free(path);
     }
     if (!success) {
@@ -294,7 +182,7 @@ static bool load(const Command *command, Diagnostics *diagnostics, Program *prog
     if (command->execute == format) { // A missing import must not stop it.
         return modules_load_alone(diagnostics, program, path);
     }
-    char *library = path_beside_compiler("");
+    char *library = system_compiler_folder();
     bool success = modules_load(diagnostics, program, library, path);
     free(library);
     return success;
@@ -318,6 +206,7 @@ static bool run_package_command(int argc, char **argv, bool *success) {
     if (argc == 2 && strcmp(name, "init") == 0) {
         *success = packages_init();
     } else if (argc == 3 && strcmp(name, "add") == 0) {
+        system_clean_path(argv[2]); // It can be a folder.
         *success = packages_add(argument);
     } else if (argc == 3 && strcmp(name, "remove") == 0) {
         *success = packages_remove(argument);
@@ -347,6 +236,7 @@ static bool run_compiler(int argc, char **argv) {
 
     Diagnostics diagnostics = {.json = json};
     diagnostics_begin(&diagnostics);
+    system_clean_path(argv[2]);
     bool success = compile(command, &diagnostics, argv + 2);
     diagnostics_end(&diagnostics);
     return success;
@@ -365,6 +255,7 @@ static bool run_information(int argc, char **argv) {
 }
 
 int main(int argc, char **argv) {
+    system_start();
     bool success = true;
     if (!run_information(argc, argv) && !run_package_command(argc, argv, &success)) {
         success = run_compiler(argc, argv);

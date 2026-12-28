@@ -6,22 +6,17 @@
 // codegen.c declares some of these functions (declare_runtime), and prelude.azr the
 // others: their parameters must stay identical on both sides.
 
-// Makes the Linux functions visible: memmem, getline, sigaltstack...
-#define _GNU_SOURCE
-
 #include "runtime.h"
+#include "platform.h"
 
 #include <errno.h>
 #include <inttypes.h>
 #include <math.h>
-#include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/resource.h>
-#include <unistd.h>
 
 // A struct that weak fields may point to has a third hidden field. Those fields do not hold
 // its address but the address of weak, an object counted like the others, which forgets the
@@ -174,10 +169,11 @@ void azur_start(void);
 #define CONTRACT_MESSAGE "contract broken: "
 #define ADDED_KEY_MESSAGE "key added to the dictionary while pairs was going through it"
 #define ANY_MESSAGE "wrong type in an any: expected %s, got %s"
-#define STACK_MESSAGE                                                               \
-    "azur: error E0210: too many nested calls, probably an infinite recursion\n"
 #define OUTPUT_MESSAGE "azur: error E0203: cannot write the output\n"
 #define MEMORY_MESSAGE "azur: error E0206: out of memory\n"
+// Written by platform_linux.c or platform_windows.c.
+const char azur_rt_stack_message[] =
+    "azur: error E0210: too many nested calls, probably an infinite recursion\n";
 
 // --- Errors ---
 
@@ -242,7 +238,7 @@ void azur_rt_error(const char *file, int64_t line, int64_t column, const String 
 void azur_rt_contract(const char *file, int64_t line, int64_t column, const char *contract) {
     size_t length = strlen(CONTRACT_MESSAGE) + strlen(contract);
     char *message = check_memory(malloc(length + 1));
-    strcpy(stpcpy(message, CONTRACT_MESSAGE), contract);
+    strcat(strcpy(message, CONTRACT_MESSAGE), contract);
     raise_error(file, line, column, "E0212", message, length);
     free(message);
 }
@@ -932,6 +928,12 @@ int64_t azur_rt_string_compare(const String *left, const String *right) {
     return order != 0 ? order : left->length - right->length;
 }
 
+// Copies text at end, and returns the new end.
+static char *write_string(char *end, const String *text) {
+    memcpy(end, text->bytes, (size_t)text->length);
+    return end + text->length;
+}
+
 String *azur_rt_concatenate(const String **parts, int64_t count) {
     int64_t length = 0;
     for (int64_t i = 0; i < count; i++) {
@@ -940,7 +942,7 @@ String *azur_rt_concatenate(const String **parts, int64_t count) {
     String *result = new_string((size_t)length);
     char *end = result->bytes;
     for (int64_t i = 0; i < count; i++) {
-        end = mempcpy(end, parts[i]->bytes, (size_t)parts[i]->length);
+        end = write_string(end, parts[i]);
     }
     return result;
 }
@@ -975,7 +977,7 @@ int64_t azur_rt_find(const String *text, const String *searched, int64_t start) 
         return 0;
     }
     const char *from = text->bytes + start - 1;
-    const char *found = memmem(from, (size_t)(text->length - start + 1),
+    const char *found = azur_sys_find(from, (size_t)(text->length - start + 1),
                                searched->bytes, (size_t)searched->length);
     return found != NULL ? found - text->bytes + 1 : 0;
 }
@@ -1041,7 +1043,7 @@ Array *azur_rt_split(const String *text, const String *separator) {
     }
 
     const char *found;
-    while ((found = memmem(start, (size_t)(end - start), separator->bytes,
+    while ((found = azur_sys_find(start, (size_t)(end - start), separator->bytes,
                            (size_t)separator->length)) != NULL) {
         azur_rt_append_string(parts, azur_rt_copy_bytes(start, (size_t)(found - start)));
         start = found + separator->length;
@@ -1061,11 +1063,22 @@ String *azur_rt_join(const Array *texts, const String *separator) {
     char *end = result->bytes;
     for (int64_t i = 0; i < texts->length; i++) {
         if (i > 0) {
-            end = mempcpy(end, separator->bytes, (size_t)separator->length);
+            end = write_string(end, separator);
         }
-        end = mempcpy(end, elements[i]->bytes, (size_t)elements[i]->length);
+        end = write_string(end, elements[i]);
     }
     return result;
+}
+
+void azur_rt_buffer_add(Buffer *buffer, const char *bytes, size_t length) {
+    if (length > buffer->capacity - buffer->length) {
+        buffer->capacity = 2 * (buffer->length + length);
+        buffer->bytes = check_memory(realloc(buffer->bytes, buffer->capacity));
+    }
+    if (length > 0) {
+        memcpy(buffer->bytes + buffer->length, bytes, length);
+        buffer->length += length;
+    }
 }
 
 // --- String to number ---
@@ -1121,16 +1134,9 @@ double azur_rt_to_float(const String *text) {
 // --- Input ---
 
 String *azur_rt_read_line(void) {
-    char *line = NULL;
-    size_t capacity = 0;
-    ssize_t length = getline(&line, &capacity, stdin);
-    String *result = NULL;
-    if (length >= 0) {
-        if (length > 0 && line[length - 1] == '\n') {
-            length--;
-        }
-        result = azur_rt_copy_bytes(line, (size_t)length);
-    }
+    size_t length;
+    char *line = azur_sys_read_line(&length);
+    String *result = line != NULL ? azur_rt_copy_bytes(line, length) : NULL;
     free(line);
     return result;
 }
@@ -1168,64 +1174,12 @@ void azur_rt_print_bool(bool value) {
     puts(value ? "true" : "false");
 }
 
-// --- Infinite recursion ---
-// Each call in progress takes a bit of the stack, whose size is limited. When it is full,
-// Linux sends SIGSEGV. A check at each call would slow fib(40) down by 22 %: so we catch
-// this signal instead, which costs nothing.
-
-// Address close to the start of the stack, which grows towards smaller addresses.
-static char *stack_start;
-
-// The stack is full: the function that receives the signal needs its own.
-static char signal_stack[64 * 1024];
-
-char *azur_rt_stack_guard;
-
-static bool is_stack_overflow(const char *address) {
-    if (azur_rt_stack_guard != NULL) {
-        return address >= azur_rt_stack_guard &&
-               address < azur_rt_stack_guard + AZUR_GUARD_SIZE;
-    }
-    struct rlimit limit;
-    if (getrlimit(RLIMIT_STACK, &limit) != 0 || limit.rlim_cur == RLIM_INFINITY) {
-        return false;
-    }
-    // Margin on both sides: the system also puts the environment in the stack, and a function
-    // may write slightly beyond the end.
-    const int64_t margin = 8 * 1024 * 1024;
-    int64_t distance = (stack_start - address) - (int64_t)limit.rlim_cur;
-    return distance > -margin && distance < margin;
-}
-
-static void handle_segfault(int signal_number, siginfo_t *information, void *context) {
-    (void)context;
-    if (is_stack_overflow(information->si_addr)) {
-        fflush(stdout); // What print has already written must not be lost.
-        ssize_t written = write(STDERR_FILENO, STACK_MESSAGE, strlen(STACK_MESSAGE));
-        (void)written; // Nothing more to do if even stderr is closed.
-        _exit(EXIT_FAILURE);
-    }
-    // Fault of a C library: the program crashes normally on return.
-    signal(signal_number, SIG_DFL);
-}
-
-static void watch_stack(void) {
-    stack_t stack = {.ss_sp = signal_stack, .ss_size = sizeof(signal_stack)};
-    sigaltstack(&stack, NULL);
-    struct sigaction action = {.sa_sigaction = handle_segfault,
-                               .sa_flags = SA_SIGINFO | SA_ONSTACK};
-    sigemptyset(&action.sa_mask);
-    sigaction(SIGSEGV, &action, NULL);
-}
-
 // --- Start ---
 
 int main(int argc, char **argv) {
-    char here;
-    stack_start = &here;
+    azur_sys_start();
     argument_count = argc;
     argument_texts = argv;
-    watch_stack();
     azur_start();
 
     // printf keeps the text waiting: a full disk only shows up here.
