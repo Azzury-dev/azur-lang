@@ -405,6 +405,9 @@ the `diagnostic_report_...` function whose shape fits.
 
 ## How to add a keyword
 
+For `match`, `enum`, `const`, `repeat` and `until`, steps 1 to 3 are done: remove the word from
+`is_reserved_word` in `parser.c`.
+
 1. `lexer.h`: add `TOKEN_...` in the "Keywords" part.
 2. `lexer.c`: add a line in `keywords` and one in `token_names`.
 3. `tests/test_lexer.c`: add it in `test_keywords`.

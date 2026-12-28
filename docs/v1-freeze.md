@@ -4,13 +4,14 @@ After v1.0, a program that compiles must continue to compile and to give the sam
 what is listed here can no longer be removed or changed. Adding remains possible, if no
 existing program changes its meaning.
 
-Nothing is frozen by `v1.0-rc1` nor `v1.0-rc2`: it is the last moment to change something.
+Nothing is frozen by the versions `v1.0-rc`. `v1.0-rc4` should be the last one, unless a bug is found.
 
 ## Frozen
 
 1. **Keywords**: `and as break continue do else elseif end ensures export extern false for
-   function if import in local nil not or pcall requires return then true type weak while`.
-   Those that Lua does not have can name a field.
+   function if import in local nil not or pcall requires return then true type weak while`,
+   and those reserved for later: `const enum match repeat until`. Those that Lua does not have can
+   name a field.
 2. **Files**: `.azr`, one `main` function, only declarations outside of the functions.
 3. **Types**: `int` (64 bits), `float` (64 bits), `bool`, `string` (bytes), `T?`, `{T}`,
    `{[K]: V}` with `string` or `int` keys, `type Name = { ... }`, `(A, B) -> C`, `any`, and for C
@@ -33,16 +34,17 @@ Nothing is frozen by `v1.0-rc1` nor `v1.0-rc2`: it is the last moment to change 
 14. **Modules**: `import "path" as name`, `export`, `"std/"` and `"pkg/"` reserved.
 15. **Memory**: freed as soon as nothing refers to it, `weak` for the cycles.
 16. **Library**: the names, parameters and results of the prelude and of `std/json`, `file`, `math`,
-    `time`, `coroutine`, `http`, `websocket`. The text of the messages is not frozen.
+    `time`, `coroutine`, `http`, `websocket`. The text of the messages is not frozen, nor
+    `http.header_lines` and `http.check_url`, which only exist for `std/websocket`.
 17. **Tools**: the commands of `azur`, the format 1 of `azur.toml` and `azur.lock`, the fields of
     `azur check --json`, and the meaning of each error code.
 
 Not frozen: the text of the errors, the speed, the LLVM code, `--tree`, `--llvm`, and what
 `azur fmt` does with the spaces.
 
-## To change before v1
+## Decided before v1
 
-Each of these would break programs, or is impossible, after v1. The first four matter most.
+Each of these would have broken programs, or been impossible, after v1.
 
 1. **Names added to the prelude after v1.** Done in `v1.0-rc2` and `v1.0-rc3`: a file can redefine
    a function or a method of Azur, and a variable can have the name of a function of Azur. Two cases
@@ -50,20 +52,28 @@ Each of these would break programs, or is impossible, after v1. The first four m
    (E0188), and a module imported under the name of a new function of `builtin_names` in
    `checker.c` (E0106). So after v1, write new functions in the prelude, and choose the names of
    new methods with care.
-2. **Reserve words now**: `match`, `enum`, `const`, `repeat`, `until`, `goto`. A word added later
-   breaks the programs that use it as a name.
-3. **`std/http`: a table of options.** `http.request(method, url, body, headers, timeout)` cannot
-   grow. Proposal: `http.request(url, { method = "PUT", body = text, timeout = 5.0 })`.
-4. **`t:find(v)` and `s:find(text)`** give a position. If a search with a function is wanted
-   later, it needs another name: decide it now, for example `t:find_if(test)`.
-5. **An empty table in JSON** gives `[]`, never `{}`. And a table with the keys `1` and `"1"`
-   writes the same key twice.
-6. **A field of a `type` exported by a package** cannot be added without breaking the programs that
-   create this table, unless it is a `T?`. To write in `docs/packages.md`, or default values.
+2. **Reserved words.** Done in `v1.0-rc4`: `match`, `enum`, `const`, `repeat` and `until` are refused
+   (E0037). `goto` stays an ordinary name: Azur will never have it.
+3. **Tables of options.** Done in `v1.0-rc4` for `http.request` and `websocket.connect`. A new option
+   is a new `T?` field: no program breaks. The other functions of `std/` and of the discord
+   package have at most one optional parameter. `http.get` and `http.post` stay short forms: what
+   they cannot do is for `http.request`.
+4. **`t:find(v)` and `s:find(text)`** give a position, and stay so. A search with a function, if it
+   comes after v1, will be called `t:find_if(test)`. Nothing to change now: only the name is decided.
+5. **Same key twice in JSON.** Done in `v1.0-rc4`: `json.encode` calls `error` if a table has the keys
+   `7` and `"7"`.
+6. **An empty table in JSON** still gives `[]`, never `{}`. Not changed: an empty `any` table does
+   not know whether it is an array or an object, and marking it would change the runtime,
+   `json.decode` and the language. After v1, a second parameter of `json.encode` can add
+   the choice without breaking anything.
+7. **A field of an exported `type`** cannot be added without breaking the programs that create this
+   table, unless it is a `T?`. The rule is written in `docs/packages.md`, and also holds for the
+   types of `std/`. No default values: that is a new part of the language, possible after v1.
 
-## To add, before or after
+## To add after v1
 
-These only accept programs that are refused today. The order comes from the third round of
+Not done before v1: these only accept programs that are refused today, so they can wait without
+breaking anything. The order comes from the third round of
 `docs/ai-test.md`.
 
 1. **`==` between two `T?`**, equal if both are `nil`. Between a `T?` and a `T`, it is done in

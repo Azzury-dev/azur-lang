@@ -279,8 +279,9 @@ Each version must compile real programs before moving to the next.
 10. **v1.0-rc1**: Discord package and demo bot, second test with an AI, full review, list of what will be frozen.
 11. **v1.0-rc2**: `==` between a `T?` and a `T`, a file can redefine what Azur provides.
 12. **v1.0-rc3**: a variable or a parameter can have the name of a function provided by Azur.
-13. **v1**: after Robin's real-world trial.
-14. **Afterwards**: Windows, Luau transpiler for Roblox, then a compiler rewritten in Azur, able to compile itself.
+13. **v1.0-rc4**: words reserved for later, tables of options in `std/http` and `std/websocket`.
+14. **v1**: after Robin's real-world trial.
+15. **Afterwards**: Windows, Luau transpiler for Roblox, then a compiler rewritten in Azur, able to compile itself.
 
 ### Details of v0
 
@@ -343,7 +344,7 @@ v0.1 extends some of these rules to `float` and `string`: see the next section.
 
 - **Declaring a type**: `type Point = { x: int, y: int }`, only at file level, before or after its use. A type contains at least one field, and can contain itself. A trailing comma is allowed.
 - **Creating a struct**: `{ x = 1, y = 2 }`. The type comes from where the table goes: variable with a written type, field, argument or returned value. `local p = { x = 1, y = 2 }` is therefore an error. All fields are mandatory, in any order, except those of type `T?` which are then `nil`.
-- **Fields**: `p.x` reads, `p.x = 3` writes. The name of a field can be that of a function or of a type, or a keyword that Lua does not have: `type`, `as`, `import`, `export`, `extern`, `continue`, `weak`, `pcall`, `requires`, `ensures`.
+- **Fields**: `p.x` reads, `p.x = 3` writes. The name of a field can be that of a function or of a type, or a keyword that Lua does not have: `type`, `as`, `import`, `export`, `extern`, `continue`, `weak`, `pcall`, `requires`, `ensures`, `match`, `enum`, `const`.
 - **Reference**: `local q = p` refers to the same table. `==` and `~=` tell whether it is the same table, not whether the content is equal.
 - **`print`**: refuses a table and a `T?`.
 - **Arrays**: `{int}` is an array of `int`s. `{ 1, 2, 3 }` is understood alone from its first value, `{}` needs a type: `local t: {int} = {}`. `#t` gives its length.
@@ -493,8 +494,8 @@ v0.1 extends some of these rules to `float` and `string`: see the next section.
 - **`resume` returns the value given to `yield`**, or `nil` at the end. Unlike Lua, it does not return `ok` first: an error goes through it as through any call. To catch it: `pcall(coroutine.resume, co)`. The coroutine is then dead. The value of the first `resume` is ignored, because `f` takes no parameter.
 - **Abandoned coroutine**: freed like any object, with everything its calls in progress hold. None of its code runs again.
 - **Stack**: 4 MB per coroutine, that Linux only gives as it is used. An infinite recursion gives error E0210. Linux usually allows about 32,000 stacks at the same time; beyond that, error E0206.
-- **`std/http`**: `http.get(url, headers)`, `http.post(url, body, headers)` and `http.request(method, url, body, headers, timeout)`, whose last arguments can be missing. They give an `http.Response`: `status`, `body` and `headers`, whose names are in lower case. A status like 404 is a response. Without a response, `error`: no network, or more than `timeout` seconds in all, 30 by default. Redirections are followed, 10 at most; after a 301, 302 or 303, a `POST` becomes a `GET`, as in browsers. `Authorization` and `Cookie` are not sent to another server, the other headers are. A body of more than 100 MB is an error.
-- **`std/websocket`**: `websocket.connect(url, headers, timeout)` gives a `websocket.Socket`. `socket:send(text)`, `socket:receive(timeout)`, `socket:close(code)`, `socket:is_open()`, `socket:close_code()`. `receive` gives `nil` if nothing came in time, or if the connection is closed. Without a timeout, it waits as long as needed. The pings of the server get their answer during `receive`. A socket that nothing refers to is closed. A message of more than 100 MB closes the connection, with the code 1009. `close` accepts 1000, or 3000 to 4999, and waits one or two seconds at most for the other side.
+- **`std/http`**: `http.request(url, { method = "PUT", body = text, headers = h, timeout = 5.0 })`, where the table (`http.Options`) and each of its fields can be missing: `method` is then `"GET"`. `http.get(url, headers)` and `http.post(url, body, headers)` are short forms, where `headers` can be missing. They give an `http.Response`: `status`, `body` and `headers`, whose names are in lower case. A status like 404 is a response. Without a response, `error`: no network, or more than `timeout` seconds in all, 30 by default. Redirections are followed, 10 at most; after a 301, 302 or 303, a `POST` becomes a `GET`, as in browsers. `Authorization` and `Cookie` are not sent to another server, the other headers are. A body of more than 100 MB is an error.
+- **`std/websocket`**: `websocket.connect(url, { headers = h, timeout = 5.0 })`, where the table (`websocket.Options`) and each of its fields can be missing, gives a `websocket.Socket`. `socket:send(text)`, `socket:receive(timeout)`, `socket:close(code)`, `socket:is_open()`, `socket:close_code()`. `receive` gives `nil` if nothing came in time, or if the connection is closed. Without a timeout, it waits as long as needed. The pings of the server get their answer during `receive`. A socket that nothing refers to is closed. A message of more than 100 MB closes the connection, with the code 1009. `close` accepts 1000, or 3000 to 4999, and waits one or two seconds at most for the other side.
 - **libcurl**: only the programs that import one of these two need it. The certificates of `https://` and `wss://` are always checked.
 
 ### Details of v0.8
@@ -521,6 +522,8 @@ The connection to Discord goes through a C library: libcurl or Concord. A first 
 - **Redefining what Azur provides**: a file can write its own `function char(...)`, `function print(...)`, `function string.trim(...)` or `function {int}.sort(...)`, with the parameters and the result it wants. The function of the file wins everywhere in this file, and only there: the other files, and the functions of Azur, keep the one of Azur.
 - **`export` and redefinition**: a redefined method cannot be exported (E0188), since it is only for its own file. A redefined function can be, because the other files write the name of the module: `player.char(65)`.
 - **Variables with the name of a function of Azur**: `local char = 1` and `function f(string: string)` are allowed. The variable hides the function until the end of its block, as in Lua: `char(65)` is then an error (E0175), unless the variable holds a function. The value is computed before: `local char = char(65)` calls the function of Azur. The types keep their names: `local int: int = 5`.
+- **Reserved words**: `match`, `enum`, `const`, `repeat` and `until` do nothing yet, and cannot be used (E0037): a future version can then give them a meaning without breaking programs. `match`, `enum` and `const` can name a field, `repeat` and `until` cannot, as in Lua. `goto` is an ordinary name.
+- **Same key twice in JSON**: `json.encode` calls `error` if a table has the keys `7` and `"7"`, which are the same in JSON.
 - **What cannot be redefined**: the types of Azur, `type(x)` and `pcall`, whose names are keywords, `pairs` and `ipairs` in a `for` (a variable with this name changes nothing there), and the methods that an imported file adds to a type (E0151).
 
 ## Evolution rules

@@ -22,6 +22,7 @@ this file. `git log` gives the detail of what is done.
 - v1.0-rc1 (tag `v1.0-rc1`): Discord package, test with AIs, full review.
 - v1.0-rc2 (tag `v1.0-rc2`): `==` between a `T?` and a `T`, redefining what Azur provides.
 - v1.0-rc3 (tag `v1.0-rc3`): a variable can have the name of a function provided by Azur.
+- v1.0-rc4 (tag `v1.0-rc4`): reserved words, tables of options for HTTP and WebSocket.
 
 ## Summary of v0.5
 
@@ -124,14 +125,27 @@ this file. `git log` gives the detail of what is done.
 9. Four old error tests expected the refusal: they now expect the new rule.
 10. Two rare cases remain where a new name in Azur breaks a program: see `docs/v1-freeze.md`, 1.
 
+## Summary of v1.0-rc4
+
+1. `match`, `enum`, `const`, `repeat` and `until` are reserved for a future version (E0037).
+2. `match`, `enum` and `const` can still name a field, as the other words that Lua does not have.
+3. `goto` is not reserved. `continue` already existed.
+4. `http.request(url, { method = "PUT", body = text, timeout = 5.0 })`: every field is optional.
+5. `websocket.connect(url, { headers = h, timeout = 5.0 })`: it had the same problem.
+6. `http.get`, `http.post`, the rest of `std/` and the discord package did not need it.
+7. `json.encode` refuses a table with the keys `7` and `"7"`, which would write the same key twice.
+8. An empty table still gives `[]` in JSON: see `docs/v1-freeze.md`, 6.
+9. `docs/packages.md` says how to change a package without breaking programs.
+10. Everything in `docs/v1-freeze.md` is decided. The rest can come after v1.
+
 ## In progress
 
 Nothing. Robin tried the `/ping` bot with the real Discord on 28 December 2026: it works.
-`v1.0` waits for Robin's decision.
+`v1.0-rc4` should be the last one, unless a bug is found. No tag `v1.0` before Robin writes
+"Essai validé".
 
 ## To do
 
-- Decide the remaining points of `docs/v1-freeze.md`.
 - Put `packages/discord` in its own repository.
 - After v1: Windows, transpiler to Luau, compiler written in Azur.
 - Have the recent choices in `docs/decisions.md` validated.

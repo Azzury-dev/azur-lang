@@ -115,6 +115,16 @@ A package that uses other packages adds them with `azur add`, like a program. If
 library with `extern "curl"`, its `azur.toml` must say it, before `[dependencies]`:
 `c_libraries = ["curl"]`. `azur add` then shows it to whoever installs the package.
 
+### Changing a package without breaking programs
+
+- A new field in an exported `type` breaks the programs that create this table, unless its type is
+  a `T?`: the field can then be missing.
+- A new parameter at the end of a function breaks no call if it is a `T?` or an `any`.
+  Only a program that keeps the function in a variable with a written type must change it.
+- So for a function that may receive more and more settings, take a table of `T?` fields, like
+  `http.Options`: `export type Options = { timeout: float?, retries: int? }`.
+- Any other change of an exported name, parameter or result needs a new major version.
+
 ## Safety
 
 - Nothing of a package runs during the installation: neither script nor git hook.

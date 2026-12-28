@@ -126,15 +126,20 @@ end
 - **Math**: `a:max(b)`, `a:min(b)`, `x:abs()`. The rest is in `std/math`, see below. For a C function:
   `extern "m" function cbrt(x: float): float`. Types: `c_int`, `c_string`, `c_pointer`.
 - **Network**: `import "std/http" as http`, then `http.get(url).body`, `http.post(url, json.encode(data),
-  { ["Content-Type"] = "application/json" }).status`. `import "std/websocket" as websocket`, then
+  { ["Content-Type"] = "application/json" }).status`. For the rest,
+  `http.request(url, { method = "PUT", body = text, headers = h, timeout = 5.0 })`, all fields optional.
+- **WebSocket**: `import "std/websocket" as websocket`, then
   `local socket = websocket.connect("wss://...")`, `socket:send(text)`, and `socket:receive(5.0)`,
   a `string?`: `nil` after 5 seconds without a message, or if `socket:is_open()` is false.
+  Options: `websocket.connect(url, { headers = h, timeout = 5.0 })`.
 - **Coroutines**: `import "std/coroutine" as coroutine`, then `coroutine.create(function() ... end)`,
   `coroutine.yield(value)`, `coroutine.status(co)`. `coroutine.resume(co, value)` returns the
   value alone, an `any`: no `ok` in front. An error goes through it, `pcall` catches it.
 - **Loops**: `for i = 1, n do` and `for i = n, 1, -1 do`, with `int`s. Any step, never 0. `while`: after a
   `while true`, a function that returns a value still needs a `return`. `break`,
   `continue` and `return` are always last in their block. No `repeat`, no `goto`.
+  `match`, `enum`, `const`, `repeat` and `until` are reserved: never a name, except the first three for
+  a field.
 - **Shortcuts**: `+= -= *= ..=`.
 - **Functions as values**: type `(int, string) -> bool`, `() -> ()` for nothing,
   `((int) -> int)?` for a function or `nil`. Closures and `local function f(n: int): int` work
