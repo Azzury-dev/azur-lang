@@ -253,31 +253,34 @@ done
 
 # An output that cannot be written is a failure, not a success.
 write_program "$directory/source/full.azr" 42
-$is_windows || for options in "check $directory/source/full.azr --json" "--tree $directory/source/full.azr"; do
+skip_on_windows "full output" "$no_full" || for options in "check $directory/source/full.azr --json" "--tree $directory/source/full.azr"; do
     # Without quotes: the build/tests path must not contain a space.
     $compiler $options >/dev/full 2>/dev/null
     expect "full output: $options" "$?" 1
 done
 
 # make install: azur works from any folder, through the link in bin.
-prefix=$directory/installed
-installed=$prefix/bin/azur
-$is_windows && installed=$prefix/lib/azur/azur.exe # No link: see the Makefile.
-make install DESTDIR= PREFIX="$prefix" >/dev/null
-mkdir -p "$directory/elsewhere"
-cat >"$directory/elsewhere/main.azr" <<'END'
+# PUBLISHED is for run_installed.sh, whose azur does not come from build/.
+if [ -z "$PUBLISHED" ]; then
+    prefix=$directory/installed
+    installed=$prefix/bin/azur
+    $is_windows && installed=$prefix/lib/azur/azur.exe # No link: see the Makefile.
+    make install DESTDIR= PREFIX="$prefix" >/dev/null
+    mkdir -p "$directory/elsewhere"
+    cat >"$directory/elsewhere/main.azr" <<'END'
 import "std/json" as json
 function main()
   print(json.encode({ 1, 2 }))
 end
 END
-expect "installed compiler" \
-    "$(cd "$directory/elsewhere" && "$installed" run main.azr 2>&1)" "[1,2]"
-expect "azur --version" "$("$installed" --version)" \
-    "azur $(sed -n 's/^#define AZUR_VERSION "\(.*\)"$/\1/p' src/version.h)"
-expect "azur --help" "$("$installed" --help | head -n 1)" "usage: azur COMMAND file.azr"
-make uninstall PREFIX="$prefix" >/dev/null
-expect "make uninstall" "$(find "$prefix" -type f -o -type l)" ""
+    expect "installed compiler" \
+        "$(cd "$directory/elsewhere" && "$installed" run main.azr 2>&1)" "[1,2]"
+    expect "azur --version" "$("$installed" --version)" \
+        "azur $(sed -n 's/^#define AZUR_VERSION "\(.*\)"$/\1/p' src/version.h)"
+    expect "azur --help" "$("$installed" --help | head -n 1)" "usage: azur COMMAND file.azr"
+    make uninstall PREFIX="$prefix" >/dev/null
+    expect "make uninstall" "$(find "$prefix" -type f -o -type l)" ""
+fi
 
 if [ "$failures" -gt 0 ]; then
     echo "build and run: $failures failure(s)"

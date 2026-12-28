@@ -165,6 +165,7 @@ endif
 vscode: | build
 	rm -rf build/extension build/azur.vsix
 	cp -r editors/vscode build/extension
+	cp LICENSE build/extension
 	cd build && python3 -m zipfile -c azur.vsix extension
 	@echo "To install it: code --install-extension build/azur.vsix"
 

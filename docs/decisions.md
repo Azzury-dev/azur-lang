@@ -241,3 +241,25 @@ So the priorities are the library and `x or value`, before the shortcuts.
 | Keys `7` and `"7"` in `json.encode` | `error` | Writing the same key twice loses one of them without a word. |
 | Empty table in JSON | Still `[]` | Not a small change: see `docs/v1-freeze.md`, 6. |
 | Name of a future search with a function | `t:find_if(test)` | Decided now, not added. |
+
+## v1.1
+
+| Subject | Decision | Reason |
+| --- | --- | --- |
+| Compiler for Windows | MSYS2, UCRT64 | Its C library is part of Windows 10 and 11: nothing to add to the programs. |
+| LLVM on Windows | A DLL, shared by azur.exe and ld.lld.exe | Written once instead of twice: 150 MB less. |
+| Linker on Windows | `ld.lld.exe`, given with azur | The users have no C compiler. LLVM provides it. |
+| Linker on Linux | Still `cc` | Every distribution has it, and it knows where its C library is. |
+| Texts in UTF-8 on Windows | A manifest in azur.exe and in each program | The same C code as on Linux. Windows 10 version 1903 is needed, from 2019. |
+| Infinite recursion on Windows | Seen by an exception handler, the message written by another thread | The stack that is full has no room to write it. |
+| Main stack on Windows | 8 MB, 16 MB for azur.exe | 8 MB is the usual size on Linux. By default, Windows gives 1 MB. |
+| Published Linux version | Built on Ubuntu 22.04, LLVM and libcurl inside | It works with every glibc from 2.35. A build on Arch would only work on Arch. |
+| libcurl | Built by us for the published versions, HTTP and WebSocket only | The one of a system brings many other libraries. |
+| Certificates | Schannel on Windows, those of the system on Linux | They follow the updates of the computer. |
+| Certificate whose revocation cannot be checked | Accepted, a revoked one is refused | As browsers do: the server that answers can be down. |
+| Line endings | `azur fmt`, `azur add` and `azur remove` keep `\r\n` | An editor of Windows writes them: otherwise each command would change the whole file for git. |
+| `git.exe` on Windows | Only looked for in the `PATH`, never in the current folder | A downloaded project could otherwise start its own program. The same for azur.exe in VS Code. |
+| `make asan` | On Linux only | GCC has no AddressSanitizer on Windows. The code that differs there is small. |
+| Installer | Inno Setup, for the current user | No administrator rights. It is free and already on the computers of GitHub. |
+| `azur --version` of a candidate | `1.1.0`, without `-rc1` | As for v1.0. The final tag builds the files again, with the latest LLVM 23: try them too. |
+| Test left out on Windows | Only with a reason, printed by the tests | An absence without a word would look like a success. |

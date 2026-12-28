@@ -160,13 +160,13 @@ def use(path, folder):
                     os.path.join(folder, "stop")], check=True, env={**os.environ, "PATH": path})
 
 
-def test_installer(setup, before, git, folder):
+def test_installer(setup, before, expected, git, folder):
+    """before: the PATH of the user, that the uninstallation must give back."""
     set_user_path(before)
     subprocess.run([setup, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER"],
                    check=True, timeout=300)
     installed = (user_path() or ("", None))[0]
-    check("PATH after the installation", installed,
-          before[0] + ";" + FOLDER if before is not None else FOLDER)
+    check("PATH after the installation", installed, expected)
     # The same version once more: the PATH must not grow.
     subprocess.run([setup, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"], check=True,
                    timeout=300)
@@ -197,10 +197,15 @@ def main():
     first = user_path()
     try:
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
-            test_installer(setup, ("C:\\one;%USERPROFILE%\\two;", winreg.REG_EXPAND_SZ), git,
+            path = "C:\\one;%USERPROFILE%\\two;"
+            test_installer(setup, (path, winreg.REG_EXPAND_SZ), path + ";" + FOLDER, git,
                            os.path.join(folder, "un été à deux"))
-            test_installer(setup, ("C:\\one", winreg.REG_SZ), git, None)
-            test_installer(setup, None, git, None)
+            test_installer(setup, ("C:\\one", winreg.REG_SZ), "C:\\one;" + FOLDER, git, None)
+            test_installer(setup, None, FOLDER, git, None)
+            test_installer(setup, ("", winreg.REG_SZ), FOLDER, git, None)
+            # The user had already written it: it is theirs.
+            path = FOLDER.upper() + ";C:\\one"
+            test_installer(setup, (path, winreg.REG_SZ), path, git, None)
             test_archive(archive, git, os.path.join(folder, "zip"))
     finally:
         set_user_path(first)

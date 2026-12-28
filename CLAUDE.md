@@ -15,7 +15,9 @@ understand, not the cleverest one.
 
 ## Readable code
 - One file = one step. In src/:
-  - main.c: command line, chains the steps, runs the linker.
+  - main.c: command line, chains the steps.
+  - linker.c, with linker_linux.c or linker_windows.c: runs the linker.
+  - system_linux.c, system_windows.c: files, folders, other programs. Same system.h.
   - memory.c: memory allocation for the compiler.
   - lexer.c: text → tokens.
   - ast.c: tree nodes, creation, printing and freeing.
@@ -36,9 +38,12 @@ understand, not the cleverest one.
   coroutine, http, websocket.
 - runtime/runtime.c: linked into every Azur program (print, runtime errors).
 - runtime/library.c: the C part of runtime/std (files, time, random numbers).
-- runtime/coroutine.c: the C part of std/coroutine.
+- runtime/coroutine.c: the C part of std/coroutine. switch_linux.c, switch_windows.c: its stacks.
+- runtime/platform_linux.c, platform_windows.c: what the runtime asks of the system.
 - runtime/network.c: the C part of std/http and std/websocket, the only file that uses libcurl.
 - Makefile: build, tests, Valgrind.
+- windows/: manifest, installer and libraries given with azur.exe.
+- release/: makes the files that users download. docs/releasing.md: how to publish a version.
 - packages/discord/: the discord package. examples/discord_bot/: its bot.
 - editors/vscode/: colors and errors in VS Code. .github/workflows/: tests at each push.
 - examples/: programs to try. benchmarks/: comparison programs and their results.

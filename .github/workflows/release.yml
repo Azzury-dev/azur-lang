@@ -40,8 +40,9 @@ jobs:
           cd files
           version=${TAG#v}
           # Exactly these four files, or nothing.
-          sha256sum "azur-$version-windows-x64-setup.exe" "azur-$version-windows-x64.zip" \
-              "azur-$version-linux-x64.tar.gz" "azur-$version.vsix" >SHA256SUMS
+          set -- "azur-$version-windows-x64-setup.exe" "azur-$version-windows-x64.zip" \
+              "azur-$version-linux-x64.tar.gz" "azur-$version.vsix"
+          sha256sum "$@" >SHA256SUMS
           cat SHA256SUMS
           case $TAG in
           *-rc*) kind=--prerelease ;;
@@ -49,5 +50,5 @@ jobs:
           esac
           # A draft first: nobody sees a version with half of its files.
           gh release create "$TAG" --verify-tag --draft --title "Azur $version" $kind \
-              --generate-notes *.exe *.zip *.tar.gz *.vsix SHA256SUMS
+              --generate-notes "$@" SHA256SUMS
           gh release edit "$TAG" --draft=false

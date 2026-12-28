@@ -98,6 +98,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
+      fail-fast: false
       matrix:
         include:
           - system: ubuntu:22.04
@@ -105,7 +106,7 @@ jobs:
           - system: ubuntu:latest
             install: apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev
           - system: fedora:latest
-            install: dnf install -y gcc diffutils procps-ng
+            install: dnf install -y gcc diffutils procps-ng util-linux
     container: ${{ matrix.system }}
     steps:
       - name: Install a C compiler, and what the tests use

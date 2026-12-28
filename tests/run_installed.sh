@@ -18,6 +18,9 @@ fi
 [ -s "$folder/azur/licenses/README.txt" ]
 
 tests/run_programs.sh "$azur"
+tests/run_depth.sh "$azur"
+PUBLISHED=yes tests/run_build.sh "$azur"
+tests/run_format.sh "$azur"
 tests/run_packages.sh "$azur"
 tests/run_network.sh "$azur"
 tests/run_discord.sh "$azur"

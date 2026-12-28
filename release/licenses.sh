@@ -3,7 +3,7 @@
 # Receives: the folder to create.
 # Produces: one text per project, and README.txt, which says where their sources are.
 #
-# A new DLL or library must be added here: the script fails if a license is missing.
+# A new DLL must be added here: the script fails if it does not know one.
 
 set -e
 folder=$1
@@ -19,6 +19,13 @@ add() {
 
 add curl build/curl/curl-*/COPYING
 if [ "$OS" = Windows_NT ]; then
+    for path in build/*.dll; do
+        case ${path#build/} in
+        libLLVM-*.dll | libffi-*.dll | libgcc_s_seh-1.dll | libiconv-2.dll | libstdc++-6.dll | \
+            libwinpthread-1.dll | libxml2-*.dll | zlib1.dll | libz-1.dll | libzstd.dll) ;;
+        *) echo "$path: add its license in release/licenses.sh" >&2 && exit 1 ;;
+        esac
+    done
     texts=$MINGW_PREFIX/share/licenses
     for name in llvm lld libgcc 'libstdc++' libwinpthread crt zlib zstd libxml2 libffi libiconv; do
         find "$texts/$name" -type f | sort | xargs -d '\n' cat >"$folder/$name.txt"

@@ -25,6 +25,7 @@ this file. `git log` gives the detail of what is done.
 - v1.0-rc4 (tag `v1.0-rc4`): reserved words, tables of options for HTTP and WebSocket.
 - **v1.0** (tag `v1.0`), 28 December 2026: the same code as `v1.0-rc4`, tried by Robin with the real
   Discord. A GitHub release holds the VS Code extension.
+- v1.1-rc1 (tag `v1.1.0-rc1`): Windows, automatic releases.
 
 ## Summary of v0.5
 
@@ -142,12 +143,13 @@ this file. `git log` gives the detail of what is done.
 
 ## In progress
 
-Nothing. `v1.0` is published: from now on, no change may break an existing program.
+`v1.1.0`: Robin must try the installer of `v1.1.0-rc1` on a real Windows, then push the tag `v1.1.0`
+(`docs/releasing.md`). No change may break a program that works with `v1.0`.
 
 ## To do
 
 - Put `packages/discord` in its own repository.
-- After v1: Windows, transpiler to Luau, compiler written in Azur.
+- After v1.1: transpiler to Luau, compiler written in Azur.
 - Have the recent choices in `docs/decisions.md` validated.
 - Comparative test with Rust, which is not installed.
 

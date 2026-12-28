@@ -12,12 +12,13 @@ apt-get -qq update
 apt-get -qq install -y --no-install-recommends ca-certificates curl gnupg git make gcc g++ \
     cmake ninja-build xz-utils libssl-dev zlib1g-dev libzstd-dev python3 openssl
 
-# The key must be the one that this project has always used.
+# Only this key, even if the file contains others one day.
 key=6084F3CF814B57C1CF12EFD515CF4D18AF4F7421
 mkdir -p /etc/apt/keyrings
 curl -sSfL https://apt.llvm.org/llvm-snapshot.gpg.key -o /tmp/llvm.key
-gpg --show-keys --with-colons /tmp/llvm.key | grep -q "^fpr:.*:$key:"
-gpg --dearmor </tmp/llvm.key >/etc/apt/keyrings/llvm.gpg
+gpg -q --batch --import /tmp/llvm.key
+gpg -q --batch --export "$key" >/etc/apt/keyrings/llvm.gpg
+[ -s /etc/apt/keyrings/llvm.gpg ]
 echo "deb [signed-by=/etc/apt/keyrings/llvm.gpg] https://apt.llvm.org/jammy/" \
     "llvm-toolchain-jammy-23 main" >/etc/apt/sources.list.d/llvm.list
 apt-get -qq update

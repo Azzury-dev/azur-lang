@@ -31,10 +31,14 @@ UninstallDisplayIcon={app}\azur.exe
 
 ; A file that no longer exists in the new version must not stay.
 [InstallDelete]
-Type: filesandordirs; Name: "{app}\lib"
-Type: filesandordirs; Name: "{app}\std"
-Type: filesandordirs; Name: "{app}\licenses"
-Type: files; Name: "{app}\*.dll"
+Type: filesandordirs; Name: "{app}\lib"; Check: IsUpdate
+Type: filesandordirs; Name: "{app}\std"; Check: IsUpdate
+Type: filesandordirs; Name: "{app}\licenses"; Check: IsUpdate
+Type: files; Name: "{app}\*.dll"; Check: IsUpdate
+
+; Written by AddToPath.
+[UninstallDelete]
+Type: files; Name: "{app}\path.txt"
 
 [Files]
 Source: "..\build\package\azur\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
@@ -46,10 +50,19 @@ FinishedLabelNoIcons=Azur is installed. Open a new terminal, then type: azur --v
 const
   KindOfText = 1;          { REG_SZ }
   AnyKindNotExpanded = $1000FFFF;
+  { What the file path.txt says: what the installer did to PATH. Without it: nothing. }
+  FolderAdded = 'folder added';
+  PathCreated = 'PATH created';
 
 function RegGetValue(Root: LongWord; Key, Name: String; Flags: LongWord; var Kind: LongWord;
   Data, Size: LongWord): LongInt;
   external 'RegGetValueW@advapi32.dll stdcall';
+
+{ In a folder chosen by the user that already contains something else, nothing is deleted. }
+function IsUpdate: Boolean;
+begin
+  Result := FileExists(ExpandConstant('{app}\azur.exe'));
+end;
 
 { The kind of the value must not change: it says if the % in it have a meaning. }
 procedure WritePath(Path: String);
@@ -74,17 +87,28 @@ procedure AddToPath(Folder: String);
 var
   Path: String;
 begin
-  if not RegQueryStringValue(HKEY_CURRENT_USER, 'Environment', 'Path', Path) or (Path = '') then
-    WritePath(Folder)
+  if not RegQueryStringValue(HKEY_CURRENT_USER, 'Environment', 'Path', Path) then
+  begin
+    WritePath(Folder);
+    SaveStringToFile(Folder + '\path.txt', PathCreated, False);
+  end
   else if FindFolder(Path, Folder) = 0 then
-    WritePath(Path + ';' + Folder);
+  begin
+    if Path <> '' then
+      Path := Path + ';';
+    WritePath(Path + Folder);
+    SaveStringToFile(Folder + '\path.txt', FolderAdded, False);
+  end;
 end;
 
 procedure RemoveFromPath(Folder: String);
 var
   Path: String;
   Place: Integer;
+  Done: AnsiString;
 begin
+  if not LoadStringFromFile(Folder + '\path.txt', Done) then
+    exit;
   if not RegQueryStringValue(HKEY_CURRENT_USER, 'Environment', 'Path', Path) then
     exit;
   Place := FindFolder(Path, Folder);
@@ -93,7 +117,7 @@ begin
   Path := ';' + Path;
   Delete(Path, Place, Length(Folder) + 1);
   Delete(Path, 1, 1);
-  if Path = '' then
+  if (Path = '') and (Done = PathCreated) then
     RegDeleteValue(HKEY_CURRENT_USER, 'Environment', 'Path')
   else
     WritePath(Path);

@@ -19,7 +19,7 @@ These choices are fixed. The details that are still proposed are gathered in the
 | Subject | Choice |
 | --- | --- |
 | Output | Native binary via LLVM, then a separate Luau transpiler |
-| Platform | Linux first, Windows next |
+| Platform | Linux and Windows, x86-64 |
 | Compiler | Written in C with LLVM, then rewritten in Azur |
 | Syntax | Lua style, a single way to write each thing |
 | Types | Typed by default with inference, explicit `any` |
@@ -225,13 +225,13 @@ The compiler turns an `.azr` file into an executable in five passes:
 4. **Code generator**: produces the LLVM code, which optimizes it.
 5. **Linker**: assembles the code and the Azur runtime into an executable.
 
-The runtime, written in C, contains memory, strings, tables and `print`. The code specific to Windows or Linux fits in a single file.
+The runtime, written in C, contains memory, strings, tables and `print`. The code specific to Windows or Linux is in separate files, behind the same `.h`: see `docs/architecture.md`.
 
-The development environment is Linux, with GCC and LLVM. The Windows versions will be produced from Linux with MinGW-w64.
+The development environment is Linux, with GCC and LLVM. The Windows version is built on Windows, with MSYS2 and MinGW-w64.
 
 | Command | Effect |
 | --- | --- |
-| `azur build main.azr` | Creates the executable `main`, next to the source |
+| `azur build main.azr` | Creates the executable `main`, `main.exe` on Windows, next to the source |
 | `azur build main.azr --release` | Optimizes and removes contracts |
 | `azur run main.azr` | Compiles then runs, and returns the exit code of the program |
 | `azur check main.azr` | Checks without compiling |
@@ -281,7 +281,8 @@ Each version must compile real programs before moving to the next.
 12. **v1.0-rc3**: a variable or a parameter can have the name of a function provided by Azur.
 13. **v1.0-rc4**: words reserved for later, tables of options in `std/http` and `std/websocket`.
 14. **v1.0**: published on 28 December 2026, after Robin's trial with the real Discord.
-15. **Afterwards**: Windows, Luau transpiler for Roblox, then a compiler rewritten in Azur, able to compile itself.
+15. **v1.1**: Windows, published files for both systems, made by GitHub.
+16. **Afterwards**: Luau transpiler for Roblox, then a compiler rewritten in Azur, able to compile itself.
 
 ### Details of v0
 
@@ -423,7 +424,7 @@ v0.1 extends some of these rules to `float` and `string`: see the next section.
 - **`any` table**: its keys are `string`s or `int`s, mixed. `x.name` and `x["name"]` are the same thing, `nil` if the key is absent. Giving `nil` to a key removes it. `#x` counts the keys. `pairs(x)` gives everything, `ipairs(x)` goes from 1 to the first absent key.
 - **`print` and `string`**: accept an `any`. A table gives the text `table`.
 - **`{any}` and `{[string]: any}`**: allowed. In a dictionary, a `nil` value removes the key.
-- **`azur fmt`**: replaces the file. It fixes the indentation (2 spaces per block), the spaces between words, and keeps at most one empty line in a row. It keeps the author's comments and line breaks: it neither cuts nor joins any line. Windows line endings become Linux ones. A badly written file is not modified. Imports are not read.
+- **`azur fmt`**: replaces the file. It fixes the indentation (2 spaces per block), the spaces between words, and keeps at most one empty line in a row. It keeps the author's comments and line breaks: it neither cuts nor joins any line. The line endings stay those of the file: `\r\n` if its first line ends so, `\n` otherwise. Before v1.1, `\r\n` became `\n`. A badly written file is not modified. Imports are not read.
 - **Keywords added**: `in` and `weak`.
 
 ### Details of v0.5
@@ -493,7 +494,7 @@ v0.1 extends some of these rules to `float` and `string`: see the next section.
 - **Coroutines**: `import "std/coroutine" as coroutine`, then `create(f)`, `resume(co, value)`, `yield(value)` and `status(co)`, as in Lua. `f` takes no parameter and returns nothing: it captures what it needs. The values exchanged are `any`s. The type is `coroutine.Coroutine`.
 - **`resume` returns the value given to `yield`**, or `nil` at the end. Unlike Lua, it does not return `ok` first: an error goes through it as through any call. To catch it: `pcall(coroutine.resume, co)`. The coroutine is then dead. The value of the first `resume` is ignored, because `f` takes no parameter.
 - **Abandoned coroutine**: freed like any object, with everything its calls in progress hold. None of its code runs again.
-- **Stack**: 4 MB per coroutine, that Linux only gives as it is used. An infinite recursion gives error E0210. Linux usually allows about 32,000 stacks at the same time; beyond that, error E0206.
+- **Stack**: 4 MB per coroutine, that Linux only gives as it is used. An infinite recursion gives error E0210. Linux usually allows about 32,000 stacks at the same time; beyond that, error E0206. On Windows, the main stack is 8 MB, written in the program.
 - **`std/http`**: `http.request(url, { method = "PUT", body = text, headers = h, timeout = 5.0 })`, where the table (`http.Options`) and each of its fields can be missing: `method` is then `"GET"`. `http.get(url, headers)` and `http.post(url, body, headers)` are short forms, where `headers` can be missing. They give an `http.Response`: `status`, `body` and `headers`, whose names are in lower case. A status like 404 is a response. Without a response, `error`: no network, or more than `timeout` seconds in all, 30 by default. Redirections are followed, 10 at most; after a 301, 302 or 303, a `POST` becomes a `GET`, as in browsers. `Authorization` and `Cookie` are not sent to another server, the other headers are. A body of more than 100 MB is an error.
 - **`std/websocket`**: `websocket.connect(url, { headers = h, timeout = 5.0 })`, where the table (`websocket.Options`) and each of its fields can be missing, gives a `websocket.Socket`. `socket:send(text)`, `socket:receive(timeout)`, `socket:close(code)`, `socket:is_open()`, `socket:close_code()`. `receive` gives `nil` if nothing came in time, or if the connection is closed. Without a timeout, it waits as long as needed. The pings of the server get their answer during `receive`. A socket that nothing refers to is closed. A message of more than 100 MB closes the connection, with the code 1009. `close` accepts 1000, or 3000 to 4999, and waits one or two seconds at most for the other side.
 - **libcurl**: only the programs that import one of these two need it. The certificates of `https://` and `wss://` are always checked.
@@ -545,3 +546,16 @@ The specification assumes an answer to each of these points. They remain to be c
 - [x] Methods: `function Player.heal(self: Player, …)` is the only writing, frozen by v1.0.
 - [x] Modules: `export` and `import … as …`, in v0.3.
 - [x] Compiler messages: in English.
+
+### Windows, in v1.1
+
+The language is the same on both systems. What differs:
+
+- **Version**: Windows 10 version 1903 or later, x86-64.
+- **Texts**: paths, arguments, environment variables and the console are in UTF-8, as on Linux. `print` writes `\n`, never `\r\n`. `file.read` and `file.write` do not change the bytes.
+- **Paths**: `/` and `\` both work. In an `import`, only `/`: the program must compile everywhere.
+- **Programs**: a single `.exe`, which only needs the DLLs of Windows, with `std/http` too.
+- **`extern`**: `"c"` is the C library of Windows (UCRT), and `"m"` works as on Linux. The other libraries given with azur are listed in `windows/libraries.txt`. Folders in `LIBRARY_PATH` are separated by `;`.
+- **`azur run`**: Ctrl-C stops the program, then azur deletes its temporary files.
+- **Certificates**: `std/http` uses those of Windows.
+- **Messages of the system**: the same text for the usual errors. A few rare ones can differ.

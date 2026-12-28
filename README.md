@@ -37,7 +37,7 @@ Alice has 30 HP
 {"winner":"Bob"}
 ```
 
-**State**: version 1.0. A program that compiles today will continue to compile and to give the same
+**State**: version 1.1. A program that compiles today will continue to compile and to give the same
 result with every 1.x version: see [docs/v1-freeze.md](docs/v1-freeze.md).
 
 **The compiler is written with the help of an AI**, reviewed by a human. The code aims to be
@@ -45,7 +45,29 @@ easy to read, and the tests run under Valgrind and AddressSanitizer, but judge f
 
 ## Installing
 
-On Linux, with GCC, LLVM, libcurl and git. On Arch Linux:
+The files are on the [page of the releases](https://github.com/Azzury-dev/azur-lang/releases).
+
+**Windows** 10 (version 1903) or 11, x86-64: run `azur-VERSION-windows-x64-setup.exe`, then open a new
+terminal. It asks for no administrator rights and needs nothing else, not even a C compiler. Windows
+warns that the file is not signed: *More info*, then *Run anyway*. The `.zip` holds the same files,
+without installation: add its folder to your `PATH`.
+
+**Linux**, x86-64, with glibc 2.35 or later (Ubuntu 22.04, Fedora 36...): GCC is needed, to link the
+programs (`sudo apt install gcc`, `sudo dnf install gcc`).
+
+```
+mkdir -p ~/.local/lib ~/.local/bin
+tar -xzf azur-VERSION-linux-x64.tar.gz -C ~/.local/lib
+ln -s ../lib/azur/azur ~/.local/bin/azur
+```
+
+`~/.local/bin` must be in your `PATH`. To update, delete `~/.local/lib/azur` first.
+
+On both systems, `azur add` needs git. `SHA256SUMS` gives the fingerprint of each file.
+
+### From the sources
+
+On Arch Linux:
 
 ```
 sudo pacman -S --needed base-devel llvm curl git
@@ -54,9 +76,11 @@ cd azur-lang
 make install
 ```
 
-This installs `azur` in `~/.local/bin`, which must be in your `PATH`, and its files in
-`~/.local/lib/azur`. `make install PREFIX=/other/folder` puts them elsewhere, and
-`make uninstall` removes them. `azur` calls `cc` to link the programs, so GCC stays necessary.
+This installs `azur` in `~/.local`. `make install PREFIX=/other/folder` puts it elsewhere, and
+`make uninstall` removes it. On Windows, in the UCRT64 terminal of [MSYS2](https://www.msys2.org), with
+the packages listed in [tests.yml](.github/workflows/tests.yml): `make`, then `build/azur.exe`.
+
+## Using
 
 ```
 azur run main.azr                compiles and runs
@@ -110,7 +134,7 @@ neither uses `discord.py` or `discord.js`.
 
 ## Limits
 
-- Linux only, tested on x86-64.
+- Linux and Windows, x86-64 only.
 - Two tables that refer to each other are never freed, unless one of the two fields is `weak`.
 - One thread. Network requests wait for their end.
 - No generics for your own types and functions, only for those of the library.
@@ -121,6 +145,7 @@ neither uses `discord.py` or `discord.js`.
 
 - [docs/ai-guide.md](docs/ai-guide.md): the whole language in a few pages, for humans and AIs.
 - [docs/spec.md](docs/spec.md): the reference.
+- [docs/releasing.md](docs/releasing.md): how to publish a version.
 - [docs/architecture.md](docs/architecture.md): how the compiler works, how to change it.
 - [examples](examples): programs to try.
 - [packages/discord](packages/discord): a package, to write a Discord bot.

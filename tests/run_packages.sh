@@ -257,7 +257,8 @@ evil() {
         >"$directory/evil_$1/evil.azr"
 }
 evil link
-ln -s /etc/passwd ../evil_link/secret.azr
+echo private >"$directory/private"
+ln -s "$directory/private" ../evil_link/secret.azr
 refuse "link in a folder" E0912 "$compiler" add ../evil_link
 evil outside
 echo 'export function f() end' >../secret.azr
@@ -290,7 +291,7 @@ done
 evil git
 cd ../evil_git || exit 1
 git init -q
-ln -s /etc/passwd link.txt
+ln -s "$directory/private" link.txt
 mkdir -p .githooks && printf '#!/bin/sh\ntouch %s/hacked\n' "$directory" >.githooks/post-checkout
 chmod +x .githooks/post-checkout
 git add -A && git commit -q -m evil && git tag v1.0.0
@@ -392,7 +393,10 @@ for path in azur.lock azur.toml; do
     if $is_windows; then attrib -R "$path"; else chmod 644 "$path"; fi
     unchanged "read-only $path"
 done
-mv pkg/two ../kept && ln -s /nonexistent pkg/two
+# Windows refuses to create a link that leads nowhere: its folder is deleted afterwards.
+mkdir ../nowhere
+mv pkg/two ../kept && ln -s "$directory/nowhere" pkg/two
+rmdir ../nowhere
 refuse "link in place of a package" E0916 "$compiler" update
 rm pkg/two && mv ../kept pkg/two
 unchanged "link in place of a package"
@@ -458,7 +462,7 @@ cmp -s azur.lock ../lock || fail "update followed a tag that moved"
 new_project crlf
 printf 'format = 1\r\nname = "crlf"\r\nversion = "1.0.0"\r\n\r\n[dependencies]\r\n' >azur.toml
 "$compiler" add bob/colors@1.0.0 >/dev/null || fail "azur.toml with CRLF"
-expect "CRLF kept" "$(grep -c "$(printf '\r')\$" azur.toml)" "$(wc -l <azur.toml)"
+expect "CRLF kept" "$(tr -cd '\r' <azur.toml | wc -c)" "$(tr -cd '\n' <azur.toml | wc -c)"
 expect "add with CRLF" "$(show colors)" "colors 1.0.0;"
 
 new_project details

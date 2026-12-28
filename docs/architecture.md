@@ -1,6 +1,6 @@
 # Compiler architecture
 
-State: v1.0.
+State: v1.1.
 
 ## Tools used
 
@@ -9,7 +9,8 @@ Versions checked on 24 December 2026: LLVM 23.1.7, GCC 16.2.1, glibc
 major versions: if `codegen.c` no longer compiles after an update, first compare
 with `llvm-config --version`.
 
-Programs are assembled by `cc` (GCC), which must therefore be installed.
+On Linux, programs are assembled by `cc` (GCC), which must therefore be installed. On Windows, by
+`ld.lld.exe`, given with azur.
 
 ## The path of a program
 
@@ -38,7 +39,7 @@ file.azr → main.c → modules.c → lexer.c → parser.c → checker.c → cod
 5. **codegen.c** translates the tree into LLVM code, has LLVM check it
    (`LLVMVerifyModule`), optimizes it and writes an object file `.o`.
 
-6. **main.c** runs `cc`, which assembles this `.o` and `runtime.o` into an executable.
+6. **linker.c** runs the linker, which assembles this `.o` and `runtime.o` into an executable.
    `runtime.o` comes from `runtime/runtime.c`. It and `prelude.azr` must stay next to
    `azur`.
 
@@ -77,7 +78,7 @@ mean ...?), `captures.c` (variables used by an anonymous function) and `nil_trac
   therefore treats methods like other functions.
 - An `extern` function is a `Function` without a body, with `library`. Seen from Azur, it
   takes `int`s and `string`s (`type_to_c`, `type_from_c`). The code generator converts in
-  `call_extern`, and `main.c` adds `-lNAME` to the linker.
+  `call_extern`, and `linker.c` adds `-lNAME` to the linker.
 - For an Azur function given to C, `generate_callback` creates a function with the types of C,
   which converts them and calls the Azur one. `Program.has_callbacks` says that an `extern` call
   can then fail: it is followed by `leave_if_failed`.
@@ -214,7 +215,7 @@ files into their place, or undoes everything. The comment at the top of the file
 
 - `source.c` is the only file that knows where packages come from. To add a central registry:
   a new form of address in `source_parse`, and its case in `source_fetch` and `source_latest`.
-- `files.c` copies, deletes and hashes folders, and starts other programs without a shell.
+- `files.c` copies, deletes and hashes folders. `system.h` starts git, without a shell.
 
 When compiling, `packages_check` compares each imported package with `azur.lock`.
 `tests/run_packages.sh` plays all this with git repositories in `build/`, without Internet.
@@ -222,7 +223,7 @@ When compiling, `packages_check` compares each imported package with `azur.lock`
 ## Coroutines
 
 `runtime/std/coroutine.azr` checks, `runtime/coroutine.c` does. Each coroutine has its stack, and
-`swapcontext` goes from one to the other. To free an abandoned one, `cancel` makes its `yield`
+`switch.h` goes from one to the other: `swapcontext` on Linux, the Fibers on Windows. To free an abandoned one, `cancel` makes its `yield`
 return with `azur_rt_has_failed`: each function in progress releases its objects, as for an error.
 `is_cancelled` prevents a `pcall` from stopping this error.
 
@@ -343,7 +344,7 @@ is already open.
 ## Known limits
 
 The message of an infinite recursion (E0210) does not give the line: `runtime.c` receives
-only a Linux signal (`watch_stack`). LLVM must not turn `return f(n)` into a
+only a signal on Linux, an exception on Windows (`platform_*.c`). LLVM must not turn `return f(n)` into a
 loop, otherwise the stack never fills: see `disable-tail-calls` in
 `add_internal_function`.
 
@@ -378,7 +379,32 @@ the `diagnostic_report_...` function whose shape fits.
   link in `~/.local/bin`. `main.c` finds these files beside the real executable.
 - `editors/vscode`: `syntaxes/` for the colors, `extension.js` for the errors, which runs
   `azur check --json`. A new keyword is added in the list of `syntaxes/azur.tmLanguage.json`.
-- `.github/workflows/tests.yml` runs `make test` and `make asan` at each push.
+- `.github/workflows/tests.yml` runs the tests on both systems at each push, makes the files to
+  download and tries them. `release.yml` publishes them: see `docs/releasing.md`.
+
+## Linux and Windows
+
+Only these files know the system. Each pair has the same functions, described in its `.h`, and the
+Makefile chooses one of the two:
+
+| Interface | Linux | Windows | Role |
+| --- | --- | --- | --- |
+| `src/system.h` | `system_linux.c` | `system_windows.c` | files, folders, other programs, Ctrl-C |
+| `src/linker.h` | `linker_linux.c` | `linker_windows.c` | the command of the linker; `linker.c` has the rest |
+| `runtime/platform.h` | `platform_linux.c` | `platform_windows.c` | stack overflow, console, clock, network waits |
+| `runtime/switch.h` | `switch_linux.c` | `switch_windows.c` | stacks of the coroutines |
+
+- `long` has 32 bits on Windows: use `int64_t` or `size_t`. Print them with `PRId64` and `%zu`.
+- `windows/azur.manifest` goes into azur.exe and into each program: it makes the ordinary C functions
+  take and give UTF-8.
+- On Windows, `windows/collect.sh` puts beside azur.exe the linker, its DLLs and, in `lib/`, the
+  libraries of `windows/libraries.txt`. `linker_windows.c` uses nothing else.
+- `BUNDLE=yes` puts LLVM and libcurl in azur. `release/build_curl.sh` builds this libcurl, only with
+  HTTP and WebSocket.
+- `windows/setup.iss` is the installer.
+
+To try the Windows version without Windows, Wine is enough for almost everything, except the
+certificates: it accepts the wrong ones.
 
 ## The tests
 
@@ -402,6 +428,9 @@ the `diagnostic_report_...` function whose shape fits.
 - `tests/run_format.sh`: `azur fmt` on `tests/format/`, then on all the files of the project.
 - `tests/run_guide.sh`: compiles and runs the examples of `docs/ai-guide.md`.
 - `tests/run_build.sh`: difficult file names, temporary files.
+- `tests/run_installed.sh` and `tests/windows/installed.py`: the published files, as a user has them.
+- `tests/system.sh`: what the scripts need to run on Windows too. `skip_on_windows` leaves out a test,
+  and requires a reason. For a file of `tests/programs/`, add a line in `tests/windows_skips.txt`.
 
 ## How to add a keyword
 
