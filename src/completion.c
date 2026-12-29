@@ -379,16 +379,27 @@ static void add_folder(Completion *completion, const char *folder) {
     free(names);
 }
 
+// Is it a path that an import would refuse, or that is dangerous to open?
+static bool is_refused_path(const char *typed, const char *project) {
+    bool is_library = strncmp(typed, "std/", 4) == 0;
+    bool is_package = strncmp(typed, "pkg/", 4) == 0;
+    return !system_is_harmless(typed) || (is_package && project == NULL) ||
+           ((is_library || is_package) && strstr(typed, "..") != NULL);
+}
+
 // typed: what is already written between the quotes.
 static void add_paths(Completion *completion, const Document *document, const char *typed) {
     const char *slash = strrchr(typed, '/');
     int length = slash != NULL ? (int)(slash - typed) : 0;
     const char *project = document->analysis->program.project_folder;
+    if (is_refused_path(typed, project)) {
+        return;
+    }
     char *folder;
     if (strncmp(typed, "std/", 4) == 0) {
         folder = format_text("%s%.*s", completion->program->library, length, typed);
     } else if (strncmp(typed, "pkg/", 4) == 0) {
-        folder = format_text("%s%s%.*s", project != NULL ? project : "", PACKAGES_FOLDER,
+        folder = format_text("%s%s%.*s", project, PACKAGES_FOLDER,
                              length - 3, typed + 3);
     } else {
         const char *end = strrchr(document->path, '/');

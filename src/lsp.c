@@ -35,6 +35,10 @@
 #define ERROR_UNKNOWN_METHOD (-32601)
 #define ERROR_REFUSED (-32803)
 
+#define MAX_ID 9e15 // Beyond, a double does not hold every integer.
+
+#define MAX_ERRORS 100 // For each file.
+
 // Much more than any source file: a larger number is a mistake.
 #define MAX_MESSAGE (256u * 1024 * 1024)
 
@@ -46,19 +50,23 @@ typedef struct {
 
 // --- Messages ---
 
-// Reads a line of a header. Returns false at the end of the input.
+// Reads a line of a header, in lower case: the protocol accepts both. Returns false at the end of
+// the input.
 static bool read_line(char *line, size_t size) {
     if (fgets(line, (int)size, stdin) == NULL) {
         return false;
     }
     line[strcspn(line, "\r\n")] = '\0';
+    for (char *c = line; *c != '\0'; c++) {
+        *c = *c >= 'A' && *c <= 'Z' ? (char)(*c - 'A' + 'a') : *c;
+    }
     return true;
 }
 
 // Returns the content of the next message, to free, or NULL if there are no more.
 static char *read_message(size_t *length) {
     char line[256];
-    const char *name = "Content-Length:";
+    const char *name = "content-length:";
     *length = 0;
     do {
         if (!read_line(line, sizeof(line))) {
@@ -89,8 +97,9 @@ static void begin_answer(Text *output, const JsonValue *id) {
     text_add_string(output, "{\"jsonrpc\":\"2.0\",\"id\":");
     if (id != NULL && id->kind == JSON_STRING) {
         json_write(output, id->text, id->length);
-    } else if (id != NULL && id->kind == JSON_NUMBER) {
-        text_add_format(output, "%.0f", id->number);
+    } else if (id != NULL && id->kind == JSON_NUMBER && id->number >= -MAX_ID &&
+               id->number <= MAX_ID) {
+        text_add_format(output, "%.17g", id->number);
     } else {
         text_add_string(output, "null");
     }
@@ -122,12 +131,16 @@ static void write_error_range(Text *output, const Document *document,
 }
 
 static bool is_main_file(const Analysis *analysis, const KeptDiagnostic *error) {
-    return strcmp(error->file, analysis->module->file) == 0;
+    return analysis->module != NULL && strcmp(error->file, analysis->module->file) == 0;
 }
 
 // The import that leads to an error of another file: the one of this file, otherwise the first
-// one, because the file is then imported by an imported file.
+// one, because the file is then imported by an imported file. NULL if there is no import: the
+// library of Azur is missing.
 static const Import *find_guilty_import(const Analysis *analysis, const KeptDiagnostic *error) {
+    if (analysis->module == NULL) {
+        return NULL;
+    }
     const Import *import = analysis->module->imports;
     while (import != NULL && strcmp(import->module->file, error->file) != 0) {
         import = import->next;
@@ -138,39 +151,38 @@ static const Import *find_guilty_import(const Analysis *analysis, const KeptDiag
 static void write_diagnostic(Text *output, const Document *document,
                              const KeptDiagnostic *error) {
     const Analysis *analysis = document->analysis;
-    const Import *import =
-        is_main_file(analysis, error) ? NULL : find_guilty_import(analysis, error);
+    bool is_here = is_main_file(analysis, error);
+    const Import *import = is_here ? NULL : find_guilty_import(analysis, error);
     text_add_string(output, "{\"range\":");
     if (import != NULL) {
         size_t start = (size_t)(import->path.start - analysis->module->source);
         write_range(output, document->text, start, start + import->path.length);
-    } else {
+    } else if (is_here) {
         write_error_range(output, document, error);
+    } else {
+        write_range(output, document->text, 0, 0);
     }
     text_add_format(output, ",\"severity\":1,\"code\":\"%s\",\"source\":\"azur\",\"message\":",
                     error->code);
-    char *message = import != NULL
-                        ? format_text("%s:%d: %s", error->file, error->line, error->message)
-                        : format_text("%s", error->message);
+    char *message = is_here ? format_text("%s", error->message)
+                            : format_text("%s:%d: %s", error->file, error->line, error->message);
     json_write_string(output, message);
     text_add_string(output, "}");
     free(message);
 }
 
-// The files of the library use what is forbidden to the others: their errors mean nothing.
-static bool is_in_library(const Server *server, const char *path) {
-    const char *const parts[] = {"prelude.azr", "std"};
-    bool is_found = false;
-    for (size_t i = 0; i < sizeof(parts) / sizeof(parts[0]); i++) {
-        char *name = format_text("%s%s", server->documents.library, parts[i]);
-        char *part = find_real_path(name);
-        size_t length = strlen(part);
-        is_found = is_found || (strncmp(path, part, length) == 0 &&
-                                (path[length] == '\0' || path[length] == '/'));
-        free(part);
-        free(name);
+// The first ones are at the end of the list. Nobody reads thousands of errors, and sending them
+// at each change would slow down the editor.
+static const KeptDiagnostic *first_errors(const Diagnostics *errors) {
+    int count = 0;
+    for (const KeptDiagnostic *error = errors->kept; error != NULL; error = error->next) {
+        count++;
     }
-    return is_found;
+    const KeptDiagnostic *first = errors->kept;
+    for (; count > MAX_ERRORS; count--) {
+        first = first->next;
+    }
+    return first;
 }
 
 // document is NULL to erase those of a file that is no longer open.
@@ -181,10 +193,10 @@ static void send_diagnostics(const Server *server, const char *uri,
                              "publishDiagnostics\",\"params\":{\"uri\":");
     json_write_string(&output, uri);
     text_add_string(&output, ",\"diagnostics\":[");
-    if (document != NULL && document->analysis->module != NULL &&
-        !is_in_library(server, document->path)) {
-        for (const KeptDiagnostic *error = document->analysis->errors.kept; error != NULL;
-             error = error->next) {
+    // The files of the library use what is forbidden to the others: their errors mean nothing.
+    if (document != NULL && !documents_is_library(&server->documents, document->path)) {
+        const KeptDiagnostic *error = first_errors(&document->analysis->errors);
+        for (; error != NULL; error = error->next) {
             write_diagnostic(&output, document, error);
             text_add_string(&output, error->next != NULL ? "," : "");
         }
@@ -229,6 +241,7 @@ static const char *document_uri(const JsonValue *parameters) {
 static void did_open(Server *server, const JsonValue *parameters) {
     const JsonValue *text = json_get(json_get(parameters, "textDocument"), "text");
     set_text(server, document_uri(parameters), text);
+    check_all_again(server); // Another file may have looked for this one in vain.
 }
 
 // The capabilities ask for the whole text each time: the last change holds it.
@@ -362,11 +375,7 @@ static char *hover(Server *server, const JsonValue *parameters, Text *output) {
 static void write_location(Text *output, const Server *server, const Module *module,
                            size_t start, size_t end) {
     char *path = find_real_path(module->file);
-    const Document *document = server->documents.first;
-    while (document != NULL && strcmp(document->path, path) != 0) {
-        document = document->next;
-    }
-    char *uri = document != NULL ? format_text("%s", document->uri) : uri_from_path(path);
+    char *uri = documents_uri_of(&server->documents, path);
     text_add_string(output, "{\"uri\":");
     json_write_string(output, uri);
     text_add_string(output, ",\"range\":");
@@ -399,7 +408,7 @@ static char *prepare_rename(Server *server, const JsonValue *parameters, Text *o
     const Module *module = document != NULL ? document->analysis->module : NULL;
     Name name;
     const char *refusal =
-        module != NULL ? rename_refusal(document, module->source + offset, &name)
+        module != NULL ? rename_refusal(&server->documents, document, module->source + offset, &name)
                        : "this file is not open";
     if (refusal != NULL) {
         return format_text("%s", refusal);

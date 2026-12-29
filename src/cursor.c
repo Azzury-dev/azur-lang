@@ -9,10 +9,17 @@
 #include <stdlib.h>
 #include <string.h>
 
-// A parenthesis, a bracket or a brace not closed before the cursor.
+typedef enum {
+    OPENING_CALL,  // The parenthesis of a call.
+    OPENING_VALUE, // Another parenthesis, a bracket or a brace.
+    OPENING_BLOCK, // function, if, while or for, up to its end.
+} OpeningKind;
+
+// What is not closed before the cursor.
 typedef struct Opening Opening;
 struct Opening {
-    Token called; // Length 0 if it is not a call.
+    OpeningKind kind;
+    Token called; // For a call.
     int commas;
     Opening *outer;
 };
@@ -30,13 +37,10 @@ static bool is_name_character(char c) {
 
 // --- Openings ---
 
-static void open_group(Scan *scan, TokenKind kind) {
-    Token previous = scan->place.previous;
-    bool is_call = kind == TOKEN_LEFT_PAREN &&
-                   (previous.kind == TOKEN_IDENTIFIER || previous.kind == TOKEN_TYPE) &&
-                   scan->place.before_previous.kind != TOKEN_FUNCTION;
+static void open_group(Scan *scan, OpeningKind kind, Token called) {
     Opening *opening = allocate(sizeof(Opening));
-    opening->called = is_call ? previous : (Token){0};
+    opening->kind = kind;
+    opening->called = called;
     opening->outer = scan->innermost;
     scan->innermost = opening;
 }
@@ -49,25 +53,61 @@ static void close_group(Scan *scan) {
     }
 }
 
-// These words are never inside the arguments of a call, except in an anonymous function: what
-// is still open before them was forgotten by the author.
+// Closes what the author forgot to close inside the nearest block.
+static void close_values(Scan *scan) {
+    while (scan->innermost != NULL && scan->innermost->kind != OPENING_BLOCK) {
+        close_group(scan);
+    }
+}
+
+static bool is_called(const CursorPlace *place) {
+    TokenKind previous = place->previous.kind;
+    return (previous == TOKEN_IDENTIFIER || previous == TOKEN_TYPE) &&
+           place->before_previous.kind != TOKEN_FUNCTION;
+}
+
+// These words are never directly inside the arguments of a call.
 static bool starts_statement(TokenKind kind) {
     return kind == TOKEN_LOCAL || kind == TOKEN_IF || kind == TOKEN_FOR || kind == TOKEN_WHILE ||
            kind == TOKEN_RETURN || kind == TOKEN_THEN || kind == TOKEN_DO || kind == TOKEN_END;
+}
+
+static bool starts_block(TokenKind kind) {
+    return kind == TOKEN_FUNCTION || kind == TOKEN_IF || kind == TOKEN_FOR || kind == TOKEN_WHILE;
+}
+
+static void add_keyword(Scan *scan, Token token) {
+    if (token.column == 1) { // A new declaration, whatever is wrong before.
+        while (scan->innermost != NULL) {
+            close_group(scan);
+        }
+    }
+    if (starts_statement(token.kind)) {
+        close_values(scan);
+    }
+    if (starts_block(token.kind)) {
+        open_group(scan, OPENING_BLOCK, (Token){0});
+    } else if (token.kind == TOKEN_END) {
+        close_group(scan);
+    }
 }
 
 static void add_token(Scan *scan, Token token) {
     CursorPlace *place = &scan->place;
     switch (token.kind) {
     case TOKEN_LEFT_PAREN:
+        open_group(scan, is_called(place) ? OPENING_CALL : OPENING_VALUE, place->previous);
+        break;
     case TOKEN_LEFT_BRACE:
     case TOKEN_LEFT_BRACKET:
-        open_group(scan, token.kind);
+        open_group(scan, OPENING_VALUE, (Token){0});
         break;
     case TOKEN_RIGHT_PAREN:
     case TOKEN_RIGHT_BRACE:
     case TOKEN_RIGHT_BRACKET:
-        close_group(scan);
+        if (scan->innermost != NULL && scan->innermost->kind != OPENING_BLOCK) {
+            close_group(scan);
+        }
         break;
     case TOKEN_COMMA:
         if (scan->innermost != NULL) {
@@ -75,9 +115,7 @@ static void add_token(Scan *scan, Token token) {
         }
         break;
     default:
-        while (starts_statement(token.kind) && scan->innermost != NULL) {
-            close_group(scan);
-        }
+        add_keyword(scan, token);
         break;
     }
     bool is_same_line = token.line == place->previous.line;
@@ -173,9 +211,14 @@ CursorPlace cursor_look(const char *text, size_t length, size_t offset) {
     place->is_in_extern = place->is_in_extern && !place->is_first_of_line;
     bool is_number = place->word < scan.cursor && *place->word >= '0' && *place->word <= '9';
     place->is_outside = place->is_outside || is_number;
-    if (scan.innermost != NULL) {
-        place->called = scan.innermost->called;
-        place->argument = scan.innermost->commas;
+    // In f(1, { 2, the table is a part of the second argument of f.
+    const Opening *opening = scan.innermost;
+    while (opening != NULL && opening->kind == OPENING_VALUE) {
+        opening = opening->outer;
+    }
+    if (opening != NULL && opening->kind == OPENING_CALL) {
+        place->called = opening->called;
+        place->argument = opening->commas;
     }
     while (scan.innermost != NULL) {
         close_group(&scan);

@@ -11,7 +11,8 @@
 
 // Can the name at place, in the source of the document's analysis, be renamed? Returns NULL if
 // yes, after filling name. Otherwise returns the reason.
-const char *rename_refusal(const Document *document, const char *place, Name *name);
+const char *rename_refusal(const Documents *documents, const Document *document,
+                           const char *place, Name *name);
 
 // Writes the edits in output, in the form of a WorkspaceEdit. Returns NULL if all goes well.
 // Otherwise returns the reason of the refusal, which the caller must free.

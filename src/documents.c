@@ -20,11 +20,6 @@
 
 // --- Texts ---
 
-char *find_real_path(const char *path) {
-    char *real = system_real_path(path);
-    return real != NULL ? real : format_text("%s", path);
-}
-
 static char *copy_text(const char *text, size_t length) {
     char *copy = allocate(length + 1); // Filled with zeros.
     memcpy(copy, text, length);
@@ -37,10 +32,9 @@ char *documents_read(const Documents *documents, const Replacement *replacements
     while (replacements != NULL && strcmp(replacements->path, real) != 0) {
         replacements = replacements->next;
     }
-    const Document *document = documents->first;
-    while (document != NULL && strcmp(document->path, real) != 0) {
-        document = document->next;
-    }
+    const Document *document = documents_find_path(documents, real);
+    // A link of a downloaded project can lead to a device, which never ends.
+    bool is_file = system_is_file(real);
     free(real);
     if (replacements != NULL) {
         *length = replacements->length;
@@ -50,7 +44,7 @@ char *documents_read(const Documents *documents, const Replacement *replacements
         *length = document->length;
         return copy_text(document->text, document->length);
     }
-    return read_file(path, length);
+    return is_file ? read_file(path, length) : NULL;
 }
 
 // --- Analysis ---
@@ -112,6 +106,34 @@ Document *documents_find(const Documents *documents, const char *uri) {
         document = document->next;
     }
     return document;
+}
+
+const Document *documents_find_path(const Documents *documents, const char *path) {
+    const Document *document = documents->first;
+    while (document != NULL && strcmp(document->path, path) != 0) {
+        document = document->next;
+    }
+    return document;
+}
+
+char *documents_uri_of(const Documents *documents, const char *path) {
+    const Document *document = documents_find_path(documents, path);
+    return document != NULL ? format_text("%s", document->uri) : uri_from_path(path);
+}
+
+bool documents_is_library(const Documents *documents, const char *path) {
+    const char *const parts[] = {"prelude.azr", "std"};
+    bool is_found = false;
+    for (size_t i = 0; i < sizeof(parts) / sizeof(parts[0]); i++) {
+        char *name = format_text("%s%s", documents->library, parts[i]);
+        char *part = find_real_path(name);
+        size_t length = strlen(part);
+        is_found = is_found || (strncmp(path, part, length) == 0 &&
+                                (path[length] == '\0' || path[length] == '/'));
+        free(part);
+        free(name);
+    }
+    return is_found;
 }
 
 void documents_analyze(const Documents *documents, Document *document) {

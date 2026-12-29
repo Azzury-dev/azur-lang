@@ -28,9 +28,14 @@ static size_t character_length(const char *text, size_t length) {
     return bytes > 0 ? bytes : 1;
 }
 
+// The editors hide the mark that some programs of Windows write before the text.
+static size_t mark_length(const char *text, size_t length) {
+    return (size_t)(lexer_create(text, length).current - text);
+}
+
 Position position_of(const char *text, size_t offset) {
     Position position = {0};
-    size_t i = 0;
+    size_t i = mark_length(text, offset);
     while (i < offset) {
         size_t line_end = line_end_length(text + i, offset - i);
         if (line_end > 0) {
@@ -47,7 +52,7 @@ Position position_of(const char *text, size_t offset) {
 }
 
 size_t offset_of(const char *text, size_t length, Position position) {
-    size_t i = 0;
+    size_t i = mark_length(text, length);
     for (int line = 0; line < position.line && i < length;) {
         size_t line_end = line_end_length(text + i, length - i);
         line += line_end > 0;
@@ -65,7 +70,7 @@ size_t offset_of(const char *text, size_t length, Position position) {
 
 // The same way of counting as the lexer.
 size_t offset_of_error(const char *text, size_t length, int line, int column) {
-    size_t i = (size_t)(lexer_create(text, length).current - text);
+    size_t i = mark_length(text, length);
     for (int current = 1; current < line && i < length; i++) {
         current += text[i] == '\n';
     }

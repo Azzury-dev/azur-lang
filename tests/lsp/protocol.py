@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import sys
+import time
 
 from client import Editor, address_of, at, position_of, without_mark
 
@@ -177,12 +178,15 @@ def test_completion_outside(editor):
         ("import \"std/|\" as x", {"json", "http", "math"}),
         ("import \"std/|", {"json", "http", "math"}),
         ("import \"inner/|\" as x", {"deep"}),
+        ("import \"std/../|\" as x", set()),
+        ("import \"pkg/|\" as x", set()),
     ]:
         text, offset = without_mark(text)
         editor.change(MAIN, text)
         items = editor.ask("textDocument/completion", at(MAIN, text, offset))
         names = {item["label"] for item in items}
         assert wanted <= names, f"{text}: {wanted - names} missing"
+        assert wanted or not names, f"{text}: {names}"
 
 
 # --- Other requests ---
@@ -202,6 +206,9 @@ def test_signature(editor):
          "value: int | float | bool | string | any"),
         ("print(`{double(|)}`)", "double(n: int): int", "n: int"),
         ("double({ 1, 2 }, |", "double(n: int): int", None),
+        ("names:insert(1, { 2, |", "insert(position: int, value: string)", "value: string"),
+        ("names:insert(function(x: int): int if x > 1 then return 1 end return x end, |",
+         "insert(position: int, value: string)", "value: string"),
     ]:
         result = request(editor, "signatureHelp", code)
         assert result is not None, f"{code}: no answer"
@@ -404,6 +411,125 @@ def test_refused_rename(editor):
 
 # --- Messages ---
 
+# --- Several files ---
+
+def write(name, text):
+    path = os.path.join(FOLDER, name)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="") as file:
+        file.write(text)
+    return path
+
+
+def rename_at(editor, path, marked, new):
+    text, offset = without_mark(marked)
+    editor.change(path, text)
+    message = editor.answer("textDocument/rename", {**at(path, text, offset), "newName": new})
+    return text, message
+
+
+def test_rename_swap(editor):
+    """One use is lost and another one gained: their number is the same."""
+    _, message = rename_at(editor, MAIN, "function main()\n  local y = 0\n  if true then\n"
+                           "    local x| = 1\n    print(y)\n    if true then\n      local y = 2\n"
+                           "      print(x)\n    end\n  end\nend\n", "y")
+    assert "something else" in message["error"]["message"], message
+
+
+def test_wrong_project(editor):
+    """A wrong azur.toml gives an error, and the rest still works."""
+    write("wrong/azur.toml", "garbage\n")
+    text, offset = without_mark("function main()\n  local names = { 1 }\n  names:|\nend\n")
+    path = write("wrong/main.azr", text)
+    editor.open(path, text)
+    assert editor.errors_of(path)[0]["code"] == "E0187", editor.errors_of(path)
+    items = editor.ask("textDocument/completion", at(path, text, offset))
+    assert "insert" in {item["label"] for item in items}, items
+    editor.close(path)
+
+
+def test_other_computer(editor):
+    """Opening a file must not contact the computer that it names."""
+    for name in ["//azur-absent.invalid/share/x", "/\\\\azur-absent.invalid/share/x"]:
+        editor.change(MAIN, f'import "{name}" as x\nfunction main() end\n')
+        start = time.perf_counter()
+        [error] = editor.errors_of(MAIN)
+        assert error["code"] == "E0156", error
+        assert time.perf_counter() - start < 1, name
+
+
+def test_foreign_rename(editor):
+    """The files of a package and of the library cannot be changed, even open."""
+    write("project/azur.toml", 'format = 1\nname = "project"\nversion = "1.0.0"\n')
+    package = write("project/pkg/dep/dep.azr", "export function plus() end\n")
+    library = os.path.join(os.path.dirname(COMPILER), "std", "json.azr")
+    with open(library, encoding="utf-8", newline="") as file:
+        library_text = file.read()
+    name = "export function decode"
+    for path, marked, reason in [
+        (package, "export function pl|us() end\n", "belongs to a package"),
+        (library, library_text.replace(name, name + "|", 1), "library of Azur"),
+    ]:
+        editor.open(path, "")
+        _, message = rename_at(editor, path, marked, "other")
+        assert reason in message["error"]["message"], message
+        assert editor.errors_of(path) == []
+        editor.close(path)
+
+
+def test_new_files(editor):
+    """Files that are open but not saved yet, which import each other."""
+    first, second = (os.path.join(FOLDER, name) for name in ["new_a.azr", "new_b.azr"])
+    editor.open(first, 'import "new_b" as b\nfunction main() b.go() end\n')
+    assert len(editor.errors_of(first)) == 1
+    editor.open(second, "export function go() end\n")
+    assert editor.errors_of(first) == []
+    write("new_b.azr", "")
+    editor.change(second, "\n\nexport function go() end\n")
+    assert editor.errors_of(first) == []
+    text = "\n\nexport function go() end\n"
+    result = editor.ask("textDocument/rename", {**at(second, text, 18), "newName": "run"})
+    [edits] = [edits for uri, edits in result["changes"].items() if uri.endswith("new_b.azr")]
+    assert edits[0]["range"]["start"] == {"line": 2, "character": 16}, result
+    os.remove(second)
+    editor.change(second, 'import "new_a" as a\nexport function go() end\n')
+    assert editor.errors_of(first) != []  # A cycle, and not an infinite reading.
+    editor.close(first)
+    editor.close(second)
+
+
+def test_mark(editor):
+    """The editors do not show the mark at the start of some files of Windows."""
+    write("marked.azr", "\ufeffexport function foo() end\n")
+    text, offset = without_mark('import "marked" as m\nfunction main() m.fo|o() end\n')
+    editor.change(MAIN, text)
+    result = editor.ask("textDocument/definition", at(MAIN, text, offset))
+    assert result["range"]["start"] == {"line": 0, "character": 16}, result
+
+
+def test_many_errors(editor):
+    editor.change(MAIN, "function main()\n" + "  print(unknown)\n" * 150 + "end\n")
+    lines = {error["range"]["start"]["line"] for error in editor.errors_of(MAIN)}
+    assert lines == set(range(1, 101)), lines
+
+
+def test_links(editor):
+    """A link to a device never ends. A link out of the project is not followed to rename."""
+    if os.name == "nt":
+        return  # Making a link there needs special rights.
+    os.symlink("/dev/zero", os.path.join(FOLDER, "endless.azr"))
+    editor.change(MAIN, 'import "endless" as e\nfunction main() end\n')
+    assert editor.errors_of(MAIN)[0]["code"] == "E0156"
+    write("outside/lib.azr", "export function go() end\n")
+    os.makedirs(os.path.join(FOLDER, "inside"))
+    os.symlink("../outside/lib.azr", os.path.join(FOLDER, "inside", "lib.azr"))
+    path = write("inside/main.azr", "")
+    editor.open(path, "")
+    _, message = rename_at(editor, path, 'import "lib" as l\nfunction main() l.g|o() end\n', "run")
+    assert "outside of the project" in message["error"]["message"], message
+    editor.close(path)
+
+
 def test_messages(editor):
     message = editor.answer("textDocument/unknown", {})
     assert message["error"]["code"] == -32601, message
@@ -415,6 +541,9 @@ def test_messages(editor):
             assert not editor.ask("textDocument/" + method, parameters), method
         for method in ["rename", "prepareRename"]:
             assert "error" in editor.answer("textDocument/" + method, parameters), method
+    editor.is_lower = True
+    assert editor.ask("textDocument/hover", at(MAIN, "", 0)) is None
+    editor.is_lower = False
     # A position outside of the text is the end of the line, or of the text.
     editor.change(MAIN, "function main() end")
     for position in [{"line": 99, "character": 0}, {"line": 0, "character": 9999},

@@ -33,6 +33,10 @@ char *read_stream(FILE *stream, size_t *length);
 // The same for a file. Returns NULL if it is unreadable.
 char *read_file(const char *path, size_t *length);
 
+// The complete path, without links nor "..". For a file that does not exist yet, the one it will
+// have. path itself if its folder does not exist either. The caller must free the result.
+char *find_real_path(const char *path);
+
 // Deletes everything in folder whose name starts with prefix.
 bool remove_all(const char *folder, const char *prefix);
 

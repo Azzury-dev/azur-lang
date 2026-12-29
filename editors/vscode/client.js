@@ -13,7 +13,7 @@ class Client {
   constructor(program, onNotification, onStop) {
     this.onNotification = onNotification;
     this.onStop = onStop;
-    this.waiting = new Map(); // By id: what to do of the answer.
+    this.waiting = new Map(); // By id: what to do with the answer.
     this.lastId = 0;
     this.received = Buffer.alloc(0);
     this.messages = ""; // What the server says of its own problems.
@@ -105,8 +105,10 @@ class Client {
   stop() {
     this.request("shutdown", null).catch(() => {});
     this.notify("exit", null);
-    this.isStopped = true;
     this.server.stdin.end();
+    this.onNotification = () => {}; // What is already on its way is of no use.
+    this.onStop = () => {};
+    this.end("");
   }
 }
 

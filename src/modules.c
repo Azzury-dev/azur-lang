@@ -140,6 +140,14 @@ static bool is_inside(const char *path, const char *folder) {
     return result;
 }
 
+// An editor opens a downloaded project before anybody has read it. On Windows, opening a path of
+// another computer already sends it the name of the user, and a device can block the server.
+static bool is_safe_for_editor(const char *text) {
+    size_t root = system_root_length(text);
+    bool is_other_computer = root == 2 && text[0] == '/';
+    return !is_other_computer && system_is_harmless(text + root);
+}
+
 // Path from the folder of the importer.
 static void locate_beside(const Module *importer, const char *text, Location *location) {
     const char *slash = strrchr(importer->file, '/');
@@ -167,6 +175,9 @@ static bool locate_import(SourcePosition position, const Program *program,
     } else if (starts_with(text, PACKAGE_PREFIX)) {
         success = locate_in_package(position, import, program,
                                     text + strlen(PACKAGE_PREFIX), location);
+    } else if (program->editor.is_tolerant && !is_safe_for_editor(text)) {
+        diagnostic_report_source(position, DIAG_IMPORT_NOT_FOUND, token_text(import->path));
+        success = false;
     } else {
         locate_beside(importer, text, location);
     }
@@ -181,10 +192,22 @@ static bool locate_import(SourcePosition position, const Program *program,
 
 // --- Loading ---
 
+// Two files open in an editor can import each other before they are on the disk.
+static bool is_same_new_file(const char *first, const char *second) {
+    char *left = find_real_path(first);
+    char *right = find_real_path(second);
+    bool result = strcmp(left, right) == 0;
+    free(left);
+    free(right);
+    return result;
+}
+
 // The same file can be written in several ways: a, ./a, ../folder/a.
 static Module *find_module(const Program *program, const char *path) {
+    bool is_new = program->editor.is_tolerant && !system_exists(path);
     for (Module *module = program->modules; module != NULL; module = module->next) {
-        if (system_is_same_file(module->file, path)) {
+        if (is_new ? is_same_new_file(module->file, path)
+                   : system_is_same_file(module->file, path)) {
             return module;
         }
     }
@@ -346,7 +369,13 @@ bool modules_load(Diagnostics *diagnostics, Program *program, const char *librar
     bool success = program->project_folder == NULL ||
                    mute_after_failure(diagnostics,
                                       check_project(diagnostics, program->project_folder));
-    if ((!success && !program->editor.is_tolerant) || !load_prelude(diagnostics, program)) {
+    bool is_tolerant = program->editor.is_tolerant;
+    if (!success && !is_tolerant) {
+        return false;
+    }
+    // After a wrong azur.toml, an editor still wants the rest: only a missing file is fatal.
+    bool has_prelude = load_prelude(diagnostics, program);
+    if (!has_prelude && !(is_tolerant && program->modules != NULL)) {
         return false;
     }
     Module *module = add_file(diagnostics, program, main_path);

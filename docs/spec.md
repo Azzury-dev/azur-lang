@@ -555,6 +555,8 @@ The specification assumes an answer to each of these points. They remain to be c
 
 - **Requests**: `completion`, `hover`, `signatureHelp`, `definition`, `prepareRename`, `rename`, `formatting`. Another one gets the error -32601.
 - **Errors**: those of `azur check`, with the same codes, and those that follow a syntax error if they can be trusted. The names and the types are not reported in a file with a syntax error: they could be false.
+- **At most 100 errors** for each file: the first ones.
+- **Imports**: a path to another computer or to a device of Windows is refused without opening it: the editor reads a downloaded project before anybody has looked at it.
 - **Errors of an imported file**: shown on its `import`. The text open in the editor counts, not the one of the disk.
 - **Broken files**: the server always answers. `bob.` alone on a line gives the fields and the methods of `bob`.
 - **Methods**: also suggested after a dot, which becomes a colon.

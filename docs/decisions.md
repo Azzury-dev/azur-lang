@@ -277,6 +277,7 @@ So the priorities are the library and `x or value`, before the shortcuts.
 | Renaming | Checked by analyzing the result, refused in doubt | A wrong renaming damages several files at once. |
 | Renaming with an error in another file | Refused if this file contains the name | Its uses cannot all be known. |
 | Files searched for a renaming | The folder of `azur.toml`, without `pkg/` nor the folders that start with a dot. 20,000 entries at most | The packages come from elsewhere. Without `azur.toml`, the folder could be the whole disk. |
+| `import "//computer/file"` in an editor | Not found, without looking | Opening it would send the name of the user to this computer, only by opening a downloaded project. `azur check` still accepts it: the user asked for it. |
 | JSON and protocol | Written by hand, in `json.c` and `lsp.c` | No dependency other than LLVM and libc. The part that is needed is small. |
 | VS Code extension | No npm package: `client.js` replaces `vscode-languageclient` | No build step, nothing to update. It is about 130 lines. This replaces the single file of v0.8. |
 | azur missing or too old in VS Code | One message, colors and snippets stay | The extension can be updated before azur. |

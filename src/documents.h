@@ -43,6 +43,13 @@ struct Replacement {
 };
 
 Document *documents_find(const Documents *documents, const char *uri); // Or NULL.
+const Document *documents_find_path(const Documents *documents, const char *path); // Same.
+
+// The address of a file, open or not. The caller must free it.
+char *documents_uri_of(const Documents *documents, const char *path);
+
+// Is it a file of the library of Azur? path is complete.
+bool documents_is_library(const Documents *documents, const char *path);
 
 // Opens a document, or changes its text, and analyzes it. The other documents that import it
 // keep their analysis: see documents_depend.
@@ -61,11 +68,9 @@ Analysis *analysis_create(const Documents *documents, const Replacement *replace
 void analysis_free(Analysis *analysis); // NULL is allowed.
 
 // The text as an analysis would read it: from replacements, from the editor or from the disk.
+// NULL if it is unreadable. The caller must free it.
 char *documents_read(const Documents *documents, const Replacement *replacements,
                      const char *path, size_t *length);
-
-// The complete path, or path itself if the file does not exist yet. The caller must free it.
-char *find_real_path(const char *path);
 
 // The file that contains text, a place in the source of one of the files. NULL if there is none.
 const Module *find_module_of(const Program *program, const char *text);

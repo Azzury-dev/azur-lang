@@ -14,6 +14,7 @@
 #include "locations.h"
 #include "memory.h"
 #include "packages.h"
+#include "project.h"
 #include "system.h"
 
 #include <stdlib.h>
@@ -27,6 +28,7 @@
 typedef struct {
     char *path; // Complete.
     size_t offset;
+    size_t new_offset; // Once all the edits are made.
 } Edit;
 
 // A file to analyze as the main one: the document, or a file that may use the name.
@@ -42,26 +44,48 @@ typedef struct {
     const Documents *documents;
     Token old_name;
     const char *new_name;
-    char *declared_path;     // The file that declares the name.
-    size_t declared_offset;  // Where, in this file.
+    char *declared_path;    // The file that declares the name.
+    size_t declared_offset; // Where, in this file.
+    char *folder;           // The project. NULL if only one file is searched.
     Root *roots;
     Edit *edits; // Sorted by collect_edits, without doubles.
     size_t edit_count;
     size_t edit_capacity;
     int entry_count; // Files and folders seen in the project.
+    bool has_other_use; // The new name takes the place of another one somewhere.
 } Rename;
 
 // --- What can be renamed ---
 
-static const char *declaration_refusal(const Analysis *analysis, const Name *name) {
+// Is it in the folder pkg/ of a project? The user can open such a file too.
+static bool is_in_package(const char *path) {
+    const char *folder = "/" PACKAGES_FOLDER "/";
+    for (const char *found = strstr(path, folder); found != NULL;
+         found = strstr(found + 1, folder)) {
+        char *project = format_text("%.*s/%s", (int)(found - path), path, PROJECT_FILE);
+        bool is_project = system_exists(project);
+        free(project);
+        if (is_project) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static const char *declaration_refusal(const Documents *documents, const Analysis *analysis,
+                                       const Name *name) {
     const Module *declared = find_module_of(&analysis->program, name->declaration);
     if (name->kind == NAME_BUILTIN || declared == NULL) {
         return "this name belongs to Azur";
     }
-    if (declared->is_library) {
+    char *path = find_real_path(declared->file);
+    bool is_library = documents_is_library(documents, path);
+    bool is_package = is_in_package(path);
+    free(path);
+    if (is_library) {
         return "this name belongs to the library of Azur";
     }
-    if (declared->package_folder != NULL) {
+    if (is_package) {
         return "this name belongs to a package";
     }
     if (name->function != NULL && ast_is_extern(name->function)) {
@@ -70,7 +94,8 @@ static const char *declaration_refusal(const Analysis *analysis, const Name *nam
     return NULL;
 }
 
-const char *rename_refusal(const Document *document, const char *place, Name *name) {
+const char *rename_refusal(const Documents *documents, const Document *document,
+                           const char *place, Name *name) {
     const Analysis *analysis = document->analysis;
     if (analysis->module == NULL ||
         !names_find(&analysis->program, analysis->module, place, name) ||
@@ -80,7 +105,7 @@ const char *rename_refusal(const Document *document, const char *place, Name *na
     if (analysis->errors.is_muted) {
         return "correct the errors of the file first: some places cannot be understood";
     }
-    return declaration_refusal(analysis, name);
+    return declaration_refusal(documents, analysis, name);
 }
 
 static bool is_valid_name(const char *name) {
@@ -163,7 +188,7 @@ static void find_roots(Rename *rename, const Document *document, const Name *nam
     if (folder != NULL) {
         add_files_of(rename, folder, 0);
     }
-    free(folder);
+    rename->folder = folder;
 }
 
 // --- Places to change ---
@@ -232,7 +257,7 @@ static void add_edit(Rename *rename, const char *path, size_t offset) {
         free(rename->edits);
         rename->edits = larger;
     }
-    rename->edits[rename->edit_count++] = (Edit){format_text("%s", path), offset};
+    rename->edits[rename->edit_count++] = (Edit){format_text("%s", path), offset, 0};
 }
 
 static int compare_edits(const void *left, const void *right) {
@@ -257,10 +282,14 @@ static const char *find_declaration(const Analysis *analysis, const char *path, 
     return NULL;
 }
 
-// Counts the uses of what is declared at this offset. If edits is not NULL, also notes them.
-static size_t count_uses(const Analysis *analysis, const char *path, size_t offset,
-                         Rename *edits) {
-    const char *declaration = find_declaration(analysis, path, offset);
+// What to do of each place that designates what is renamed. path is the file of this place.
+typedef void UseVisitor(Rename *rename, const char *path, size_t offset);
+
+// Calls visit for each use of what is declared at this offset. Returns their number.
+static size_t visit_uses(Rename *rename, const Analysis *analysis, size_t declared_offset,
+                         UseVisitor *visit) {
+    const char *declaration = 
+        find_declaration(analysis, rename->declared_path, declared_offset);
     size_t count = 0;
     for (const Module *module = analysis->program.modules;
          declaration != NULL && module != NULL; module = module->next) {
@@ -269,8 +298,8 @@ static size_t count_uses(const Analysis *analysis, const char *path, size_t offs
         }
         Uses uses = find_uses(&analysis->program, module, declaration);
         char *real = find_real_path(module->file);
-        for (size_t i = 0; edits != NULL && i < uses.count; i++) {
-            add_edit(edits, real, uses.offsets[i]);
+        for (size_t i = 0; i < uses.count; i++) {
+            visit(rename, real, uses.offsets[i]);
         }
         count += uses.count;
         free(real);
@@ -279,14 +308,38 @@ static size_t count_uses(const Analysis *analysis, const char *path, size_t offs
     return count;
 }
 
+// Each edit moves those that follow it in the same file.
+static void find_new_offsets(Rename *rename) {
+    size_t before = 0;
+    for (size_t i = 0; i < rename->edit_count; i++) {
+        Edit *edit = &rename->edits[i];
+        before = i > 0 && strcmp(edit->path, edit[-1].path) == 0 ? before + 1 : 0;
+        edit->new_offset = edit->offset + before * strlen(rename->new_name) -
+                           before * rename->old_name.length;
+    }
+}
+
+// A link or an import can lead out of the project, where other files may use the name. Returns
+// the reason of a refusal, or NULL.
+static char *find_outside(const Rename *rename) {
+    size_t length = rename->folder != NULL ? strlen(rename->folder) : 0;
+    bool is_disk = length > 0 && rename->folder[length - 1] == '/';
+    for (size_t i = 0; length > 0 && i < rename->edit_count; i++) {
+        const char *path = rename->edits[i].path;
+        if (strncmp(path, rename->folder, length) != 0 || (!is_disk && path[length] != '/')) {
+            return format_text("%s uses this name, but is outside of the project", path);
+        }
+    }
+    return NULL;
+}
+
 // Returns NULL, or the reason of a refusal.
 static char *collect_edits(Rename *rename) {
     for (Root *root = rename->roots; root != NULL; root = root->next) {
         Analysis *analysis = analysis_create(rename->documents, NULL, root->path, false, 0);
         bool is_understood = analysis->module != NULL && !analysis->errors.is_muted;
         root->error_count = analysis->errors.count;
-        root->use_count =
-            count_uses(analysis, rename->declared_path, rename->declared_offset, rename);
+        root->use_count = visit_uses(rename, analysis, rename->declared_offset, add_edit);
         analysis_free(analysis);
         if (!is_understood) {
             return format_text("correct the errors of %s first: it may use this name", root->path);
@@ -295,7 +348,8 @@ static char *collect_edits(Rename *rename) {
     if (rename->edit_count > 0) {
         qsort(rename->edits, rename->edit_count, sizeof(Edit), compare_edits);
     }
-    return NULL;
+    find_new_offsets(rename);
+    return find_outside(rename);
 }
 
 // --- Checking the result ---
@@ -349,31 +403,43 @@ static Replacement *create_replacements(const Rename *rename) {
     return first;
 }
 
-// The edits before the declaration move it.
-static size_t new_declared_offset(const Rename *rename) {
-    size_t offset = rename->declared_offset;
-    for (size_t i = 0; i < rename->edit_count; i++) {
-        if (rename->edits[i].offset < rename->declared_offset &&
-            strcmp(rename->edits[i].path, rename->declared_path) == 0) {
-            offset += strlen(rename->new_name);
-            offset -= rename->old_name.length;
-        }
-    }
-    return offset;
+static int compare_new_offsets(const void *left, const void *right) {
+    const Edit *a = left;
+    const Edit *b = right;
+    int order = strcmp(a->path, b->path);
+    return order != 0 ? order : (a->new_offset > b->new_offset) - (a->new_offset < b->new_offset);
 }
 
-static char *check_result(const Rename *rename) {
+// A use that is not at the place of an edit designated something else before.
+static void check_use(Rename *rename, const char *path, size_t offset) {
+    const Edit wanted = {.path = (char *)path, .new_offset = offset};
+    rename->has_other_use = rename->has_other_use ||
+                            bsearch(&wanted, rename->edits, rename->edit_count, sizeof(Edit),
+                                    compare_new_offsets) == NULL;
+}
+
+static size_t new_declared_offset(const Rename *rename) {
+    for (size_t i = 0; i < rename->edit_count; i++) {
+        if (rename->edits[i].offset == rename->declared_offset &&
+            strcmp(rename->edits[i].path, rename->declared_path) == 0) {
+            return rename->edits[i].new_offset;
+        }
+    }
+    return rename->declared_offset;
+}
+
+static char *check_result(Rename *rename) {
     Replacement *replacements = create_replacements(rename);
     size_t offset = new_declared_offset(rename);
     char *refusal = NULL;
     for (const Root *root = rename->roots; root != NULL && refusal == NULL; root = root->next) {
         Analysis *analysis =
             analysis_create(rename->documents, replacements, root->path, false, 0);
-        size_t count = count_uses(analysis, rename->declared_path, offset, NULL);
+        size_t count = visit_uses(rename, analysis, offset, check_use);
         if (analysis->errors.count > root->error_count && analysis->errors.kept != NULL) {
             refusal = format_text("%s cannot be the new name: %s", rename->new_name,
                                   analysis->errors.kept->message);
-        } else if (count != root->use_count) {
+        } else if (count != root->use_count || rename->has_other_use) {
             refusal = format_text("%s already designates something else in %s",
                                   rename->new_name, root->path);
         }
@@ -389,11 +455,7 @@ static void write_edits(Text *output, const Rename *rename) {
     text_add_string(output, "{\"changes\":{");
     for (size_t i = 0; i < rename->edit_count;) {
         const char *path = rename->edits[i].path;
-        const Document *document = rename->documents->first;
-        while (document != NULL && strcmp(document->path, path) != 0) {
-            document = document->next;
-        }
-        char *uri = document != NULL ? format_text("%s", document->uri) : uri_from_path(path);
+        char *uri = documents_uri_of(rename->documents, path);
         size_t length = 0;
         char *text = documents_read(rename->documents, NULL, path, &length);
         text_add_string(output, i > 0 ? "," : "");
@@ -430,12 +492,13 @@ static void free_rename(Rename *rename) {
     }
     free(rename->edits);
     free(rename->declared_path);
+    free(rename->folder);
 }
 
 char *rename_write(Text *output, const Documents *documents, const Document *document,
                    const char *place, const char *new_name) {
     Name name;
-    const char *reason = rename_refusal(document, place, &name);
+    const char *reason = rename_refusal(documents, document, place, &name);
     if (reason != NULL) {
         return format_text("%s", reason);
     }

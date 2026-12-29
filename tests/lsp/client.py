@@ -15,13 +15,15 @@ class Editor:
             [os.path.abspath(compiler), "lsp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE
         )
         self.last_id = 0
+        self.is_lower = False  # Some editors write the names of the headers in lower case.
         self.errors = {}  # By address, those that the server gave last.
         self.capabilities = self.ask("initialize", {"capabilities": {}})["capabilities"]
         self.tell("initialized", {})
 
     def send(self, message):
         content = json.dumps(message).encode()
-        self.send_bytes(b"Content-Length: %d\r\n\r\n" % len(content) + content)
+        header = b"Content-Length: %d\r\n\r\n" % len(content)
+        self.send_bytes((header.lower() if self.is_lower else header) + content)
 
     def send_bytes(self, content):
         self.server.stdin.write(content)

@@ -96,7 +96,7 @@ const uri = "file:///folder/main.azr";
 const document = {
   languageId: "azur",
   version: 1,
-  uri: { toString: () => uri },
+  uri: { scheme: "file", toString: () => uri },
   text: "function main()\n  local names = { \"a\" }\n  names.\nend\n",
   getText() { return this.text; },
 };
@@ -181,6 +181,9 @@ async function main() {
   await testWrongProgram(path.join(folder, "absent"), /was not found/);
   // node does not know lsp either, and an old azur prints its usage.
   await testWrongProgram(process.execPath, /does not start/);
+  const text = path.join(folder, "text.exe"); // Neither a program nor a script.
+  fs.writeFileSync(text, "hello", { mode: 0o755 });
+  await testWrongProgram(text, /does not start/);
   if (!isWindows) {
     const old = path.join(folder, "old_azur");
     fs.writeFileSync(old, "#!/bin/sh\necho 'azur: error E0901: usage: azur COMMAND' >&2\nexit 1\n",

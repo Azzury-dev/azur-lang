@@ -17,7 +17,10 @@ let errors; // Of each file, in VS Code.
 let restarts = 0;
 let restartTimer;
 
-const isAzur = (document) => document.languageId === "azur";
+// Not the old versions that git shows: their imports cannot be found.
+const SCHEMES = ["file", "untitled"];
+const SELECTOR = SCHEMES.map((scheme) => ({ language: "azur", scheme }));
+const isAzur = (document) => document.languageId === "azur" && SCHEMES.includes(document.uri.scheme);
 const toUri = (document) => document.uri.toString();
 
 // --- From the protocol to VS Code ---
@@ -204,11 +207,17 @@ function start() {
   }
   const startTime = Date.now();
   let isReady = false;
-  const started = new Client(program, onNotification, (reason) => {
-    client = undefined;
-    errors.clear();
-    onStop(program, reason, isReady, Date.now() - startTime);
-  });
+  let started;
+  try {
+    started = new Client(program, onNotification, (reason) => {
+      client = undefined;
+      errors.clear();
+      onStop(program, reason, isReady, Date.now() - startTime);
+    });
+  } catch (error) { // Not even a program.
+    warn(`${program} does not start (${error.message}).`);
+    return;
+  }
   client = started;
   started.request("initialize", { processId: process.pid, rootUri: null, capabilities: {} })
     .then(() => {
@@ -261,12 +270,12 @@ function activate(context) {
         start();
       }
     }),
-    languages.registerCompletionItemProvider("azur", completionProvider, ".", ":", "\"", "/"),
-    languages.registerHoverProvider("azur", hoverProvider),
-    languages.registerSignatureHelpProvider("azur", signatureProvider, "(", ","),
-    languages.registerDefinitionProvider("azur", definitionProvider),
-    languages.registerRenameProvider("azur", renameProvider),
-    languages.registerDocumentFormattingEditProvider("azur", formattingProvider),
+    languages.registerCompletionItemProvider(SELECTOR, completionProvider, ".", ":", "\"", "/"),
+    languages.registerHoverProvider(SELECTOR, hoverProvider),
+    languages.registerSignatureHelpProvider(SELECTOR, signatureProvider, "(", ","),
+    languages.registerDefinitionProvider(SELECTOR, definitionProvider),
+    languages.registerRenameProvider(SELECTOR, renameProvider),
+    languages.registerDocumentFormattingEditProvider(SELECTOR, formattingProvider),
   );
   start();
 }

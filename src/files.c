@@ -94,6 +94,24 @@ char *read_file(const char *path, size_t *length) {
     return text;
 }
 
+char *find_real_path(const char *path) {
+    char *real = system_real_path(path);
+    const char *slash = strrchr(path, '/');
+    if (real != NULL || slash == NULL) {
+        return real != NULL ? real : format_text("%s", path);
+    }
+    char *folder = copy_start(path, (size_t)(slash - path) + 1);
+    char *real_folder = system_real_path(folder);
+    free(folder);
+    if (real_folder == NULL) {
+        return format_text("%s", path);
+    }
+    bool has_slash = real_folder[strlen(real_folder) - 1] == '/'; // The top of a disk.
+    real = format_text("%s%s%s", real_folder, has_slash ? "" : "/", slash + 1);
+    free(real_folder);
+    return real;
+}
+
 // --- Folders ---
 
 // Calls act(path of the element, name, context) for each element of the folder, in order.

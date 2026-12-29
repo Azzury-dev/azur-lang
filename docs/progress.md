@@ -28,6 +28,7 @@ this file. `git log` gives the detail of what is done.
 - v1.1-rc1 (tag `v1.1.0-rc1`): Windows, automatic releases.
 - **v1.1.0** (tag `v1.1.0`), 29 December 2026: the same code as `v1.1.0-rc1`, whose installer Robin
   tried on a real Windows, in a folder with a space.
+- v1.2-rc1 (tag `v1.2.0-rc1`): language server `azur lsp`, VS Code extension that uses it.
 
 ## Summary of v0.5
 
@@ -159,14 +160,29 @@ this file. `git log` gives the detail of what is done.
    exactly restored. All are fixed, except the terminal left in UTF-8, in the known limits.
 10. No slowdown on the five programs of `benchmarks/`.
 
+## Summary of v1.2-rc1
+
+1. `azur lsp`: a language server, with the lexer, the parser and the checker of `azur check`. No dependency.
+2. Suggestions by type, documentation, help on the parameters, definition, renaming, formatting, errors live.
+3. It works on incomplete code: `bob.` gives the fields and the methods of `bob`.
+4. The VS Code extension uses it on Linux and Windows, with snippets. Without azur, or with an old one, the colors
+   and the snippets stay, and one message says what to do.
+5. `docs/editors.md`: Neovim, tried with 0.13, and Zed, not tried.
+6. 1,000 lines: from 6 to 47 ms between a change and the answer, on the computer of Robin. Memory is stable.
+7. Tests: an imitation of an editor, thousands of files cut at random, also with AddressSanitizer.
+8. A crash of `azur check` found on the way, already in v1.1.0: `local ok, r, m = pcall(f)` if `f` returns nothing.
+9. The review made 16 remarks, all fixed. The most serious: a renaming that changed the meaning of a program, a
+   wrong `azur.toml` that stopped everything, an `import` that made Windows contact another computer.
+10. `make -j8 test` runs the tests together: 3 min 30 instead of 9 min on Windows. No slowdown on `benchmarks/`.
+
 ## In progress
 
-`v1.2`, on the branch `lsp`: a language server, `azur lsp`, and the VS Code extension that uses it. No
-change may break a program that works with `v1.0`.
+`v1.2.0-rc1` waits for the trial of Robin in VS Code. Then: `v1.2.0`.
 
 ## To do
 
 - Put `packages/discord` in its own repository.
+- Try Zed, or write a real extension for it with a Tree-sitter grammar.
 - After v1.2: transpiler to Luau, compiler written in Azur.
 - Have the recent choices in `docs/decisions.md` validated.
 - Comparative test with Rust, which is not installed.
