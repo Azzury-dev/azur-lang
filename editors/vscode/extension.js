@@ -1,149 +1,274 @@
-// Role: shows the errors of Azur in VS Code.
-// Receives: the .azr files opened or saved.
-// Produces: the errors given by azur check --json, underlined in the text.
+// Role: connects VS Code to azur lsp, the server that understands Azur.
+// Receives: the changes of the .azr files, and what VS Code asks about them.
+// Produces: the errors, the suggestions, the documentation... given by the server.
+//
+// Without azur, only the colors and the snippets remain: package.json gives them alone.
 
-const { execFile } = require("child_process");
 const fs = require("fs");
 const path = require("path");
 const vscode = require("vscode");
+const { Client } = require("./client");
 
-let collection;
-let hasWarned = false; // One message is enough if azur is missing.
-// The errors found by the last check of each file. They can be in a file that it imports.
-const results = new Map();
-// Number of the last check started for each file: an older one that ends later is ignored.
-const lastChecks = new Map();
+const MAX_RESTARTS = 3; // In a row, before giving up.
+const STABLE_TIME = 60000; // A server that lives longer, in milliseconds, is not at fault.
 
-// azur counts the characters from 1, VS Code the UTF-16 units from 0.
-function toPosition(lines, error) {
-  const line = Math.max(error.line - 1, 0);
-  const text = lines[line] ?? "";
-  const before = Array.from(text).slice(0, Math.max(error.column - 1, 0)).join("");
-  return new vscode.Position(line, before.length);
-}
+let client; // undefined if there is no server.
+let errors; // Of each file, in VS Code.
+let restarts = 0;
+let restartTimer;
 
-// From the error to the end of the word.
-function toRange(lines, error) {
-  const start = toPosition(lines, error);
-  const rest = (lines[start.line] ?? "").slice(start.character);
-  const word = /^(?:\w+|"[^"]*"|\S)/.exec(rest);
-  return new vscode.Range(start, start.translate(0, word ? word[0].length : 1));
-}
+const isAzur = (document) => document.languageId === "azur";
+const toUri = (document) => document.uri.toString();
 
-// Uri writes a path like VS Code does: on Windows, c:\folder and not C:/folder.
-function toFullPath(checkedFile, file) {
-  return vscode.Uri.file(path.resolve(path.dirname(checkedFile), file)).fsPath;
-}
+// --- From the protocol to VS Code ---
 
-async function readLines(file) {
-  try {
-    const document = await vscode.workspace.openTextDocument(file);
-    return document.getText().split(/\r?\n/);
-  } catch {
-    return [];
-  }
-}
+const toPosition = ({ line, character }) => new vscode.Position(line, character);
+const toRange = ({ start, end }) => new vscode.Range(toPosition(start), toPosition(end));
+const toEdit = ({ range, newText }) => new vscode.TextEdit(toRange(range), newText);
+const toMarkdown = (text) => new vscode.MarkdownString(text);
 
-function toDiagnostic(lines, error) {
-  const hint = error.suggestion ? ` (did you mean ${error.suggestion}?)` : "";
-  const range = toRange(lines, error);
-  const diagnostic = new vscode.Diagnostic(range, error.message + hint);
-  diagnostic.code = error.code;
+function toDiagnostic({ range, message, code }) {
+  const diagnostic = new vscode.Diagnostic(toRange(range), message);
+  diagnostic.code = code;
   diagnostic.source = "azur";
   return diagnostic;
 }
 
-function errorsIn(file) {
-  const found = new Map(); // Two checks can give the same error of an imported file.
-  for (const error of [...results.values()].flat()) {
-    if (error.file === file) {
-      found.set(JSON.stringify(error), error);
-    }
-  }
-  return [...found.values()];
+function toCompletion(item) {
+  // The numbers of the protocol start at 1, those of VS Code at 0.
+  const completion = new vscode.CompletionItem(item.label, item.kind - 1);
+  completion.detail = item.detail;
+  completion.documentation = item.documentation && toMarkdown(item.documentation.value);
+  completion.additionalTextEdits = item.additionalTextEdits?.map(toEdit);
+  return completion;
 }
 
-// Replaces the errors that come from the check of this file. undefined forgets it.
-async function update(checkedFile, errors) {
-  const changed = new Set([...(results.get(checkedFile) ?? []), ...(errors ?? [])].map((e) => e.file));
-  if (errors) {
-    results.set(checkedFile, errors);
-  } else {
-    results.delete(checkedFile);
-  }
-  for (const file of changed) {
-    const lines = await readLines(file);
-    collection.set(vscode.Uri.file(file), errorsIn(file).map((e) => toDiagnostic(lines, e)));
-  }
+function toSignatureHelp({ signatures, activeSignature, activeParameter }) {
+  const help = new vscode.SignatureHelp();
+  help.signatures = signatures.map(({ label, documentation, parameters }) => {
+    const signature = new vscode.SignatureInformation(
+      label, documentation && toMarkdown(documentation.value));
+    signature.parameters = parameters.map((p) => new vscode.ParameterInformation(p.label));
+    return signature;
+  });
+  help.activeSignature = activeSignature;
+  help.activeParameter = activeParameter;
+  return help;
 }
 
-function warnOnce(message) {
-  if (!hasWarned) {
-    hasWarned = true;
-    vscode.window.showWarningMessage(`Azur: ${message}`);
+function toWorkspaceEdit({ changes }) {
+  const edit = new vscode.WorkspaceEdit();
+  for (const [uri, edits] of Object.entries(changes)) {
+    edit.set(vscode.Uri.parse(uri), edits.map(toEdit));
   }
+  return edit;
 }
 
-// Windows would first look for azur.exe in the folder of the file: a downloaded project could
-// then start its own program. A name is only searched in the PATH.
-function findCommand(command) {
-  if (process.platform !== "win32" || /[\\/]/.test(command)) {
-    return command;
-  }
-  const name = /\.exe$/i.test(command) ? command : `${command}.exe`;
-  const folders = (process.env.PATH ?? "").split(";").filter((folder) => path.isAbsolute(folder));
-  return folders.map((folder) => path.join(folder, name)).find((file) => fs.existsSync(file));
-}
+// --- What VS Code asks ---
 
-function check(document) {
-  if (document.languageId !== "azur" || document.uri.scheme !== "file") {
-    return;
-  }
-  const file = document.uri.fsPath;
-  const command = vscode.workspace.getConfiguration("azur").get("path") || "azur";
-  const program = findCommand(command);
-  if (!program) {
-    warnOnce(`"${command}" not found. See the setting azur.path.`);
-    return;
-  }
-  const options = { cwd: path.dirname(file), timeout: 20000, maxBuffer: 16 * 1024 * 1024 };
-  const number = (lastChecks.get(file) ?? 0) + 1;
-  lastChecks.set(file, number);
-  execFile(program, ["check", file, "--json"], options, (failure, output, messages) => {
-    if (lastChecks.get(file) !== number) {
-      return;
-    }
-    let errors;
-    try {
-      errors = JSON.parse(output);
-    } catch {
-      const reason = failure?.code === "ENOENT" ? `"${command}" not found`
-        : messages.trim() || failure?.message || "no answer";
-      warnOnce(`${reason}. See the setting azur.path.`);
-      return;
-    }
-    if (failure && errors.length === 0) { // A wrong azur.toml, for example.
-      errors = [{ message: messages.trim(), file, line: 1, column: 1 }];
-    }
-    update(file, errors.map((e) => ({ ...e, file: toFullPath(file, e.file) })));
+// Returns undefined, which means no answer, if there is no server.
+async function ask(method, document, position, more) {
+  const { line, character } = position ?? {};
+  return client?.request(`textDocument/${method}`, {
+    textDocument: { uri: toUri(document) },
+    ...(position && { position: { line, character } }),
+    ...more,
   });
 }
 
-function forget(uri) {
-  lastChecks.set(uri.fsPath, (lastChecks.get(uri.fsPath) ?? 0) + 1);
-  update(uri.fsPath, undefined);
+// For the requests whose failure means nothing to the user: the server has just stopped.
+async function askQuietly(...parameters) {
+  try {
+    return (await ask(...parameters)) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const completionProvider = {
+  async provideCompletionItems(document, position) {
+    return (await askQuietly("completion", document, position))?.map(toCompletion);
+  },
+};
+
+const hoverProvider = {
+  async provideHover(document, position) {
+    const hover = await askQuietly("hover", document, position);
+    return hover && new vscode.Hover(toMarkdown(hover.contents.value), toRange(hover.range));
+  },
+};
+
+const signatureProvider = {
+  async provideSignatureHelp(document, position) {
+    const help = await askQuietly("signatureHelp", document, position);
+    return help && toSignatureHelp(help);
+  },
+};
+
+const definitionProvider = {
+  async provideDefinition(document, position) {
+    const place = await askQuietly("definition", document, position);
+    return place && new vscode.Location(vscode.Uri.parse(place.uri), toRange(place.range));
+  },
+};
+
+// Here an error is the reason of a refusal: VS Code shows it.
+const renameProvider = {
+  async prepareRename(document, position) {
+    const range = await ask("prepareRename", document, position);
+    return range && toRange(range);
+  },
+  async provideRenameEdits(document, position, newName) {
+    const edit = await ask("rename", document, position, { newName });
+    return edit && toWorkspaceEdit(edit);
+  },
+};
+
+const formattingProvider = {
+  async provideDocumentFormattingEdits(document, options) {
+    return (await askQuietly("formatting", document, undefined, { options }))?.map(toEdit);
+  },
+};
+
+// --- Texts sent to the server ---
+
+function open(document) {
+  if (isAzur(document)) {
+    client?.notify("textDocument/didOpen", {
+      textDocument: {
+        uri: toUri(document),
+        languageId: "azur",
+        version: document.version,
+        text: document.getText(),
+      },
+    });
+  }
+}
+
+function change({ document, contentChanges }) {
+  if (isAzur(document) && contentChanges.length > 0) {
+    client?.notify("textDocument/didChange", {
+      textDocument: { uri: toUri(document), version: document.version },
+      contentChanges: [{ text: document.getText() }],
+    });
+  }
+}
+
+function close(document) {
+  if (isAzur(document)) {
+    client?.notify("textDocument/didClose", { textDocument: { uri: toUri(document) } });
+  }
+}
+
+// A file changed on the disk: perhaps one that an open file imports.
+function noticeFileChange() {
+  client?.notify("workspace/didChangeWatchedFiles", { changes: [] });
+}
+
+// --- Life of the server ---
+
+async function warn(message) {
+  const settings = "Open the settings";
+  const choice = await vscode.window.showWarningMessage(
+    `Azur: ${message} Only the colors and the snippets work.`, settings);
+  if (choice === settings) {
+    vscode.commands.executeCommand("workbench.action.openSettings", "azur.path");
+  }
+}
+
+// Windows would first look for azur.exe in the current folder: a downloaded project could then
+// start its own program. A name is only searched in the PATH.
+function findProgram(command) {
+  if (/[\\/]/.test(command)) {
+    return fs.existsSync(command) ? command : undefined;
+  }
+  const isWindows = process.platform === "win32";
+  const name = isWindows && !/\.exe$/i.test(command) ? `${command}.exe` : command;
+  const folders = (process.env.PATH ?? "").split(path.delimiter).filter(path.isAbsolute);
+  return folders.map((folder) => path.join(folder, name)).find((file) => fs.existsSync(file));
+}
+
+function onNotification(method, params) {
+  if (method === "textDocument/publishDiagnostics") {
+    errors.set(vscode.Uri.parse(params.uri), params.diagnostics.map(toDiagnostic));
+  }
+}
+
+function start() {
+  const command = vscode.workspace.getConfiguration("azur").get("path") || "azur";
+  const program = findProgram(command);
+  if (!program) {
+    warn(`"${command}" was not found. Install Azur then restart VS Code, or write its full ` +
+      "path in the setting azur.path.");
+    return;
+  }
+  const startTime = Date.now();
+  let isReady = false;
+  const started = new Client(program, onNotification, (reason) => {
+    client = undefined;
+    errors.clear();
+    onStop(program, reason, isReady, Date.now() - startTime);
+  });
+  client = started;
+  started.request("initialize", { processId: process.pid, rootUri: null, capabilities: {} })
+    .then(() => {
+      isReady = true;
+      started.notify("initialized", {});
+      vscode.workspace.textDocuments.forEach(open);
+    }, () => {}); // It stopped before answering: see onStop.
+}
+
+function onStop(program, reason, wasReady, lifeTime) {
+  if (!wasReady) {
+    // azur prints its usage if it does not know lsp.
+    const isOld = /usage: azur/.test(reason);
+    warn(isOld ? `${program} is too old: the extension needs azur 1.2 or later.`
+      : `${program} does not start (${reason}).`);
+    return;
+  }
+  restarts = lifeTime > STABLE_TIME ? 1 : restarts + 1;
+  if (restarts > MAX_RESTARTS) {
+    warn(`azur lsp stopped several times (${reason}).`);
+    return;
+  }
+  restartTimer = setTimeout(start, 1000 * restarts);
+}
+
+function stop() {
+  clearTimeout(restartTimer);
+  client?.stop();
+  client = undefined;
+  errors.clear();
 }
 
 function activate(context) {
-  collection = vscode.languages.createDiagnosticCollection("azur");
+  errors = vscode.languages.createDiagnosticCollection("azur");
+  const watcher = vscode.workspace.createFileSystemWatcher("**/{*.azr,azur.toml,azur.lock}");
+  const { languages, workspace } = vscode;
   context.subscriptions.push(
-    collection,
-    vscode.workspace.onDidOpenTextDocument(check),
-    vscode.workspace.onDidSaveTextDocument(check),
-    vscode.workspace.onDidDeleteFiles((event) => event.files.forEach(forget)),
-    vscode.workspace.onDidRenameFiles((event) => event.files.forEach((f) => forget(f.oldUri))),
+    errors,
+    watcher,
+    watcher.onDidCreate(noticeFileChange),
+    watcher.onDidChange(noticeFileChange),
+    watcher.onDidDelete(noticeFileChange),
+    workspace.onDidOpenTextDocument(open),
+    workspace.onDidChangeTextDocument(change),
+    workspace.onDidCloseTextDocument(close),
+    workspace.onDidChangeConfiguration((event) => {
+      if (event.affectsConfiguration("azur.path")) {
+        stop();
+        restarts = 0;
+        start();
+      }
+    }),
+    languages.registerCompletionItemProvider("azur", completionProvider, ".", ":", "\"", "/"),
+    languages.registerHoverProvider("azur", hoverProvider),
+    languages.registerSignatureHelpProvider("azur", signatureProvider, "(", ","),
+    languages.registerDefinitionProvider("azur", definitionProvider),
+    languages.registerRenameProvider("azur", renameProvider),
+    languages.registerDocumentFormattingEditProvider("azur", formattingProvider),
   );
-  vscode.workspace.textDocuments.forEach(check);
+  start();
 }
 
-module.exports = { activate };
+module.exports = { activate, deactivate: stop };

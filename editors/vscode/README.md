@@ -1,8 +1,16 @@
 # Azur for VS Code
 
-Colors for `.azr` files, and the errors of `azur check` when a file is opened or saved.
+For `.azr` files, on Linux and Windows:
 
-To install it, download `azur-VERSION.vsix` from the
+- errors while you write;
+- suggestions, documentation of a name, help on the parameters;
+- go to definition, rename, format (`azur fmt`);
+- colors and snippets: `fun`, `main`, `method`, `fn`, `type`, `if`, `ife`, `while`, `for`, `fori`, `forp`,
+  `import`, `pcall`.
+
+All but the colors and the snippets come from `azur lsp`: azur 1.2 or later must be installed.
+
+To install the extension, download `azur-VERSION.vsix` from the
 [releases](https://github.com/Azzury-dev/azur-lang/releases), then:
 
 ```
@@ -17,5 +25,5 @@ make vscode
 code --install-extension build/azur.vsix
 ```
 
-Then restart VS Code. If it does not find `azur`, write its full path in the setting
-`azur.path`.
+Then restart VS Code. If a message says that `azur` was not found, write its full path in the setting
+`azur.path`. To format each time a file is saved, turn on the setting `editor.formatOnSave`.
