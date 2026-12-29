@@ -229,6 +229,25 @@ for size in 256 1000 8192; do
         "$(head -n "$lines" "$directory/infinite.txt" | tail -n 1)" "$lines"
 done
 
+# The exit code, from the program itself and through azur run. expect_code DESCRIPTION LINE CODE
+expect_code() {
+    printf 'import "std/os" as os\nimport "std/coroutine" as coroutine\nfunction main()\n  os.exit(#program_args())\nend\nfunction other()\n  coroutine.yield(1)\nend\n' |
+        sed "s/^  os.exit.*/  $2/" >"$directory/source/code.azr"
+    "$compiler" build "$directory/source/code.azr"
+    "$directory/source/code" >/dev/null 2>&1
+    expect "exit code: $1" $? "$3"
+    "$compiler" run "$directory/source/code.azr" >/dev/null 2>&1
+    expect "exit code with run: $1" $? "$3"
+}
+expect_code "os.exit(0)" 'os.exit(0) error("not reached")' 0
+expect_code "os.exit(255)" 'os.exit(255)' 255
+expect_code "error" 'error("not caught")' 1
+expect_code "error of the program" 'print(1 \/\/ #program_args())' 1
+expect_code "error in a coroutine" 'coroutine.resume(coroutine.create(function() error("a") end))' 1
+expect_code "error caught" 'local ok = pcall(function() error("caught") end)' 0
+"$compiler" run "$directory/source/faulty.azr" >/dev/null 2>&1
+expect "exit code with run: faulty program" $? 1
+
 # --release removes the contracts, but not the other checks.
 cat >"$directory/source/contract.azr" <<'END'
 function f(n: int): int

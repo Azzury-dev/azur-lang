@@ -1,0 +1,5 @@
+5
+os.exit: 256 is not an exit code, between 0 and 255
+os.exit: -1 is not an exit code, between 0 and 255
+printed before the end
+[code 7]

@@ -150,6 +150,7 @@ bool azur_rt_is_float(const String *text);
 double azur_rt_to_float(const String *text);
 String *azur_rt_read_line(void);
 Array *azur_rt_program_args(void);
+_Noreturn void azur_rt_exit(int64_t code);
 
 // Produced by codegen.c: starts the Azur program.
 void azur_start(void);
@@ -1176,16 +1177,20 @@ void azur_rt_print_bool(bool value) {
 
 // --- Start ---
 
+// The end of main, or os.exit(code) in the program.
+_Noreturn void azur_rt_exit(int64_t code) {
+    // printf keeps the text waiting: a full disk only shows up here.
+    if (fflush(stdout) != 0 || ferror(stdout)) {
+        fputs(OUTPUT_MESSAGE, stderr);
+        exit(EXIT_FAILURE);
+    }
+    exit((int)code);
+}
+
 int main(int argc, char **argv) {
     azur_sys_start();
     argument_count = argc;
     argument_texts = argv;
     azur_start();
-
-    // printf keeps the text waiting: a full disk only shows up here.
-    if (fflush(stdout) != 0 || ferror(stdout)) {
-        fputs(OUTPUT_MESSAGE, stderr);
-        return EXIT_FAILURE;
-    }
-    return EXIT_SUCCESS;
+    azur_rt_exit(EXIT_SUCCESS);
 }

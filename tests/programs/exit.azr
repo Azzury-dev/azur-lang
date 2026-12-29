@@ -1,0 +1,31 @@
+import "std/coroutine" as coroutine
+import "std/os" as os
+
+-- No return after os.exit: it never comes back.
+function read(text: string): int
+  local value = text:to_int()
+  if value == nil then
+    os.exit(7)
+  end
+  return value + 1 -- Not nil here.
+end
+
+function stop(code: int): string
+  os.exit(code)
+end
+
+function main()
+  print(read("4"))
+  for i, code in ipairs({ 256, -1 }) do
+    local ok, text, message = pcall(stop, code)
+    print(message or "stopped")
+  end
+  local kept = { "still", "alive" }
+  local task = coroutine.create(function()
+    local ok, value, message = pcall(read, "four " .. kept[1])
+    print("not printed")
+  end)
+  print("printed before the end")
+  coroutine.resume(task)
+  print("not printed")
+end

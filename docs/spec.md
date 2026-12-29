@@ -316,7 +316,7 @@ v0.1 extends some of these rules to `float` and `string`: see the next section.
 - **Integers written in the code**: in decimal, from `0` to `9223372036854775807`. The minus sign is a separate operator.
 - **Keywords**: `and do else elseif end false function if local not or return then true while`.
 - **Run-time errors**: same format as those of the compiler, with file, line and column. What `print` has already printed stays visible.
-- **Exit code**: `0` if `main` finishes, `1` after an error.
+- **Exit code**: `0` if `main` finishes, `1` after an error that nothing catches, or the code given to `os.exit`. `azur run` gives the same one.
 - **Evaluation order**: from left to right, for operations as for arguments.
 - **Optimization**: `--release` adds some, since v0.3.
 - **Infinite recursion**: the program stops with error E0210, without line or column. See v0.2.1.
@@ -468,10 +468,12 @@ v0.1 extends some of these rules to `float` and `string`: see the next section.
 | `std/json` | `decode(text): any`, `encode(value: any): string` |
 | `std/file` | `read(path): string`, `write(path, text)`, `append(path, text)`, `exists(path): bool`, `is_folder(path): bool`, `list(path): {string}`, `create_folder(path)`, `remove(path)` |
 | `std/math` | `sqrt`, `pow`, `exp`, `log`, `log2`, `log10`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `pi()`, `floor(x): int`, `ceil(x): int`, `round(x): int`, `random(first, last): int`, `random_float(): float`, `seed(n)` |
+| `std/os` | `exit(code)` |
 | `std/time` | `now(): float`, `clock(): float`, `sleep(seconds)`, `format(seconds, pattern): string`, `format_utc(seconds, pattern): string` |
 
 - **Failures**: they call `error`, with the reason: `cannot read "a.txt": No such file or directory`. `pcall` catches them.
 - **JSON**: `null` becomes `nil`, so the key is absent, and an array that contains `null` keeps a hole: written again, it is an object. A number without point nor exponent is an `int`, or a `float` if it is too large. An empty table is written `[]`. More than 500 tables inside one another are refused, when reading and when writing.
+- **`os.exit(code)`** (v1.3): stops the whole program at once, with this exit code, between 0 and 255. Neither `pcall` nor a coroutine catches it. What was printed stays visible. It counts as an exit from the function, like `error`: no `return` is needed after it.
 - **`random`**: good for a game, not for a secret.
 
 ### Details of v0.6

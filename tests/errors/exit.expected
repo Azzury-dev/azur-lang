@@ -1,0 +1,4 @@
+tests/errors/exit.azr:3:10: error E0118: missing 'return' on at least one path of the function: 'wrong'
+tests/errors/exit.azr:10:6: error E0114: wrong number of arguments for 'exit': expected 1, got 0
+tests/errors/exit.azr:11:11: error E0112: wrong type for an argument of 'exit': expected int, got string (to convert: s:to_int() or s:to_float())
+tests/errors/exit.azr:12:6: error E0161: not in this module: 'os.quit'

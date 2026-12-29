@@ -1882,11 +1882,21 @@ static bool calls_error(const Statement *statement) {
     return statement->kind == STATEMENT_CALL && statement->value->builtin == BUILTIN_ERROR;
 }
 
-// True if all the paths of the block go through a return or an error, or also a break or a
+// Is it os.exit(code)? No other function of the library is called exit.
+static bool ends_program(const Statement *statement) {
+    const Token exit_name = {.start = "exit", .length = 4};
+    const Function *function =
+        statement->kind == STATEMENT_CALL ? statement->value->function : NULL;
+    return function != NULL && function->module->is_library && function->receiver == NULL &&
+           same_name(function->name, exit_name);
+}
+
+// True if all the paths of the block go through a return, an error or os.exit, or also a break or a
 // continue if jumps_count. A loop never counts: its body may not run.
 static bool always_leaves(const Statement *statement, bool jumps_count) {
     for (; statement != NULL; statement = statement->next) {
         if (statement->kind == STATEMENT_RETURN || calls_error(statement) ||
+            ends_program(statement) ||
             (jumps_count && (statement->kind == STATEMENT_BREAK ||
                              statement->kind == STATEMENT_CONTINUE))) {
             return true;

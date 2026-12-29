@@ -283,3 +283,11 @@ So the priorities are the library and `x or value`, before the shortcuts.
 | azur missing or too old in VS Code | One message, colors and snippets stay | The extension can be updated before azur. |
 | List of suggestions in VS Code | Opens while typing in `.azr` files, whatever the general setting | With `offWhenInlineCompletions`, an AI assistant hides it. `"[azur]"` in the settings of the user still decides. |
 | Zed | A setting that borrows the Lua extension | Zed requires a Tree-sitter grammar for a language: too much for v1.2. |
+
+## v1.3
+
+| Subject | Decision | Reason |
+| --- | --- | --- |
+| `os.exit` | In `std/os`, with an import | A new name visible everywhere could be the one of a variable. The other functions that depend on the system have an import too. |
+| Exit code | Between 0 and 255, otherwise an error | Linux only keeps one byte: 256 would say that all went well. The same rule on Windows. |
+| `os.exit` in a `pcall` | Stops the program | As in Lua. An exit that something can catch is an `error`. |

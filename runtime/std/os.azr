@@ -1,0 +1,15 @@
+-- Role: std/os, what a program asks of the system that started it.
+-- Receives: an exit code.
+-- Produces: the end of the program.
+
+extern "azur" function azur_rt_exit(code: int)
+
+-- Stops the whole program, even inside a pcall or a coroutine. 0 says that all went well. The
+-- checker knows that this function never returns: see ends_program in checker.c.
+export function exit(code: int)
+  if code < 0 or code > 255 then
+    -- Linux would only keep the last byte: 256 would say that all went well.
+    error(`os.exit: {code} is not an exit code, between 0 and 255`)
+  end
+  azur_rt_exit(code)
+end

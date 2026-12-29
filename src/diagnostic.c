@@ -238,6 +238,7 @@ static const LuaHint lua_hints[] = {
     {"math", "import \"std/math\" as math, at the top of the file"},
     {"time", "import \"std/time\" as time, at the top of the file"},
     {"file", "import \"std/file\" as file, at the top of the file"},
+    {"os", "import \"std/os\" as os, at the top of the file"},
     {"json", "import \"std/json\" as json, at the top of the file"},
     {"math.max", "a:max(b)"},
     {"math.min", "a:min(b)"},
@@ -257,7 +258,7 @@ static const LuaHint lua_hints[] = {
     {"io.lines", "import \"std/file\" as file, then file.read(path):split(\"\\n\")"},
     {"assert", "requires after the signature, or if and error(message)"},
     {"require", "import \"file\" as name, at the top of the file"},
-    {"os.exit", "return in main, or error(message)"},
+    {"os.exit", "import \"std/os\" as os, then os.exit(code)"},
 };
 
 // The methods whose name exists in Lua with other arguments.

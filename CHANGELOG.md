@@ -1,0 +1,21 @@
+# Changelog
+
+What changes for someone who writes programs in Azur. `docs/progress.md` has the details.
+
+## 1.3.0, not published yet
+
+- `import "std/os" as os`, then `os.exit(code)` stops the program with this exit code.
+
+## 1.2.0, 29 December 2026
+
+- `azur lsp`, a language server: suggestions, errors while writing, documentation, renaming, formatting.
+- The VS Code extension uses it, and has snippets. `docs/editors.md` is for Neovim and Zed.
+- `azur check` no longer crashes after a `pcall` that names a result the function does not give.
+
+## 1.1.0, 29 December 2026
+
+- Windows: installer, archive, and the same behavior as on Linux.
+
+## 1.0, 28 December 2026
+
+- First stable version. `docs/v1-freeze.md` says what will not change.

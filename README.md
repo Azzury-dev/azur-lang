@@ -102,7 +102,7 @@ For VS Code, see [editors/vscode](editors/vscode/README.md). For Neovim, Zed and
 - Integer overflow, division by zero and indexes out of bounds stop the program with a clear
   message, instead of giving a wrong result.
 - C libraries called directly: `extern "m" function cos(x: float): float`.
-- `std/json`, `std/file`, `std/http`, `std/websocket`, `std/math`, `std/time`, and
+- `std/json`, `std/file`, `std/http`, `std/websocket`, `std/math`, `std/time`, `std/os`, and
   [packages](docs/packages.md) with a lock file.
 
 ## Speed
