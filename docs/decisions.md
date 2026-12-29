@@ -281,4 +281,5 @@ So the priorities are the library and `x or value`, before the shortcuts.
 | JSON and protocol | Written by hand, in `json.c` and `lsp.c` | No dependency other than LLVM and libc. The part that is needed is small. |
 | VS Code extension | No npm package: `client.js` replaces `vscode-languageclient` | No build step, nothing to update. It is about 130 lines. This replaces the single file of v0.8. |
 | azur missing or too old in VS Code | One message, colors and snippets stay | The extension can be updated before azur. |
+| List of suggestions in VS Code | Opens while typing in `.azr` files, whatever the general setting | With `offWhenInlineCompletions`, an AI assistant hides it. `"[azur]"` in the settings of the user still decides. |
 | Zed | A setting that borrows the Lua extension | Zed requires a Tree-sitter grammar for a language: too much for v1.2. |

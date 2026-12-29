@@ -32,6 +32,11 @@
     "snippets": [
       { "language": "azur", "path": "./snippets/azur.json" }
     ],
+    "configurationDefaults": {
+      "[azur]": {
+        "editor.quickSuggestions": { "other": "on" }
+      }
+    },
     "configuration": {
       "title": "Azur",
       "properties": {

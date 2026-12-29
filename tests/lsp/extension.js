@@ -170,9 +170,18 @@ function testSnippets() {
   }
 }
 
+// With "offWhenInlineCompletions" in the settings of the user, an AI assistant hides the list.
+function testDefaultSettings() {
+  const description = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
+  const settings = description.contributes.configurationDefaults["[azur]"];
+  // Without comments nor strings: VS Code takes those of the user, if they are given one by one.
+  assert.deepEqual(settings["editor.quickSuggestions"], { other: "on" });
+}
+
 async function main() {
   fs.mkdirSync(folder, { recursive: true });
   testSnippets();
+  testDefaultSettings();
   documents.push(document);
   extension.activate({ subscriptions: [] });
   await testFeatures();

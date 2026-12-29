@@ -27,3 +27,10 @@ code --install-extension build/azur.vsix
 
 Then restart VS Code. If a message says that `azur` was not found, write its full path in the setting
 `azur.path`. To format each time a file is saved, turn on the setting `editor.formatOnSave`.
+
+In `.azr` files, the list of suggestions opens while you type, even if an AI assistant also suggests code
+or if your general settings say otherwise. To change it, only for Azur:
+
+```json
+"[azur]": { "editor.quickSuggestions": { "other": "off" } }
+```

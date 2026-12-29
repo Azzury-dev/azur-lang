@@ -29,6 +29,8 @@ this file. `git log` gives the detail of what is done.
 - **v1.1.0** (tag `v1.1.0`), 29 December 2026: the same code as `v1.1.0-rc1`, whose installer Robin
   tried on a real Windows, in a folder with a space.
 - v1.2-rc1 (tag `v1.2.0-rc1`): language server `azur lsp`, VS Code extension that uses it.
+- **v1.2.0** (tag `v1.2.0`), 29 December 2026: the compiler of `v1.2.0-rc1`, tried by Robin in VS Code. In the
+  extension, the list of suggestions now opens while typing even with an AI assistant.
 
 ## Summary of v0.5
 
@@ -177,7 +179,7 @@ this file. `git log` gives the detail of what is done.
 
 ## In progress
 
-`v1.2.0-rc1` waits for the trial of Robin in VS Code. Then: `v1.2.0`.
+Nothing.
 
 ## To do
 
