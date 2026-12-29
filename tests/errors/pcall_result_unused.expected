@@ -1,0 +1,1 @@
+tests/errors/pcall_result_unused.azr:7:21: error E0154: this function returns nothing, write local ok, message = pcall(...): 'greet'

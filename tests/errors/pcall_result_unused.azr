@@ -1,0 +1,11 @@
+-- The result does not exist: the test of ok must not look at it.
+function greet()
+  print("hello")
+end
+
+function main()
+  local ok, result, message = pcall(greet)
+  if ok then
+    print("done")
+  end
+end

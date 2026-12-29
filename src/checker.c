@@ -1809,11 +1809,12 @@ static void check_pcall(Checker *checker, Statement *statement) {
     }
 
     declare_pcall_variable(checker, ok, &type_bool);
-    if (type->kind != TYPE_NOTHING) {
+    bool has_result = type->kind != TYPE_NOTHING && result->name.length > 0;
+    if (has_result) {
         declare_pcall_variable(checker, result, pcall_result_type(checker, call));
     }
     declare_pcall_variable(checker, message, &type_optional_string);
-    if (result->name.length > 0 && result->type != type) { // A T? can stay nil.
+    if (has_result && result->type != type) { // A T? can stay nil.
         ok->not_nil_if_true = result;
     }
     ok->not_nil_if_false = message->name.length > 0 ? message : NULL;
