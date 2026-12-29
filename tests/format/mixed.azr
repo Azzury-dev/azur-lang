@@ -73,3 +73,7 @@ type Words = { match: (int) -> int, enum: {int}, type: int }
 function words(w: Words): int
   return w . match (3) - w.enum [1]-w.type - 1
 end
+
+function texts()
+  print( "abc" : upper( ) .. `a{ 1 }` :rep( 2 ) )
+end

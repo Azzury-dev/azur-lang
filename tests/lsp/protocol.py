@@ -101,6 +101,8 @@ COMPLETIONS = [
     ("p.|", {"x", "y", "move"}, {"heal"}),
     ("player.create(\"x\").|", PLAYER_NAMES, set()),
     ("names[1]:|", STRING_METHODS, set()),
+    ("print(\"abc\":|", STRING_METHODS, {"insert"}),
+    ("print(`a{1}`.|", STRING_METHODS, {"insert"}),
     ("local z = (1):|", {"max", "min", "abs"}, set()),
     ("player.|", {"create"}, {"secret", "Player", "heal", "print"}),
     ("json.|", {"encode", "decode"}, set()),

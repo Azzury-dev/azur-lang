@@ -1,0 +1,1 @@
+tests/errors/text_key.azr:2:35: error E0010: expected '}' before ':'

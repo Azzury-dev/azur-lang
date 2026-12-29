@@ -1,0 +1,4 @@
+tests/errors/text_methods.azr:2:15: error E0021: a method is called with ':' and not '.', and there is no function in this field: 'upper'
+tests/errors/text_methods.azr:3:15: error E0143: unknown method for this type: 'uper', did you mean 'upper'?
+tests/errors/text_methods.azr:4:24: error E0112: wrong type for an argument of 'contains': expected string, got int
+tests/errors/text_methods.azr:5:15: error E0133: value without fields, cannot look up 'size': expected struct, got string

@@ -1,0 +1,38 @@
+function string.twice(self: string): string
+  return self .. self
+end
+
+function main()
+  local x = "bc"
+  local n = 7
+  print("abc":contains(x))
+  print("a,b,c":split(",")[2])
+  print(#"a,b,c":split(","))
+  print("ab":twice():upper() .. "-" .. "x":rep(3))
+  print(`<{n}>`:pad_left(6) .. `{"a":upper()}{"b,c":split(",")[1]:upper()}`)
+  local parts = { "a":upper(), `{n}`:rep(2), key("k":upper()) }
+  print(parts:join(" "))
+  local named: {[string]: string} = { ["K":lower()] = "v":upper() }
+  print(named["k"] or "absent")
+  if not "abc":contains("z") and "abc":len_is(3) then
+    print("abc"
+      :upper())
+  end
+  for i, word in ipairs("one two":split(" ")) do
+    print(word)
+  end
+  local ok, number, message = pcall(read, "x")
+  print(message or "read")
+end
+
+function string.len_is(self: string, length: int): bool
+  return #self == length
+end
+
+function key(name: string): string
+  return name .. "!"
+end
+
+function read(text: string): int
+  error("not a number: ":upper() .. text)
+end

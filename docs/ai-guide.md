@@ -202,6 +202,7 @@ the end of its block. But a variable cannot have the name of a function of the s
 | `t:insert(i, v)`, `t:remove(i)`, `t:remove()` | `remove` gives the removed element, the last one by default |
 | `t:filter(function(p) return p.hp > 0 end)` | New array |
 | `d:keys()` | `{K}`, to sort the keys: `local names = d:keys()` then `names:sort()` |
+| `"a,b":split(",")` | A method can directly follow a text. A number needs parentheses: `(-3):abs()` |
 | `char(65)` | `"A"`, the opposite of `s:byte(1)` |
 | `s:byte(i)` | Value of the byte, `int?`: `nil` out of bounds |
 | `s:to_int()`, `s:to_float()` | `int?`, `float?`, or `nil`. Spaces and sign allowed. `"1.5"` and `""` are not an `int` |

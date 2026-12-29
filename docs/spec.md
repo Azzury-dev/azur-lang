@@ -374,7 +374,7 @@ v0.1 extends some of these rules to `float` and `string`: see the next section.
 - **Optional arguments**: the last parameters of type `T?` can be missing from a call, and are then `nil`.
 - **`s:sub(i, j)`**: bytes `i` to `j`, as in Lua. `j` is `-1` if missing. A negative number counts from the end.
 - **`s:find(text, start)`**: position in bytes of `text`, or `nil`. Returns an `int?`. `start` is `1` if missing. Lua patterns do not exist: `"."` looks for a point.
-- **`s:split(separator)`**: returns a `{string}`. `(","):split(",")` gives two empty strings. An empty separator cuts between all the bytes.
+- **`s:split(separator)`**: returns a `{string}`. `",":split(",")` gives two empty strings. An empty separator cuts between all the bytes.
 - **`texts:join(separator)`**: the inverse of `split`, on a `{string}`.
 - **`s:byte(i)`**: value of the byte, from `0` to `255`, or `nil`.
 - **`s:to_int()` and `s:to_float()`**: return `int?` and `float?`, or `nil` if the string is not a number that fits in that type. Surrounding spaces are allowed. `"3.0"` is not an `int`.
@@ -473,6 +473,7 @@ v0.1 extends some of these rules to `float` and `string`: see the next section.
 
 - **Failures**: they call `error`, with the reason: `cannot read "a.txt": No such file or directory`. `pcall` catches them.
 - **JSON**: `null` becomes `nil`, so the key is absent, and an array that contains `null` keeps a hole: written again, it is an object. A number without point nor exponent is an `int`, or a `float` if it is too large. An empty table is written `[]`. More than 500 tables inside one another are refused, when reading and when writing.
+- **Method of a written text** (v1.3): `"a,b":split(",")` and `` `{n}`:pad_left(3) ``, with or without parentheses around the text. A number or a table still needs them: `(-3):abs()`.
 - **`os.exit(code)`** (v1.3): stops the whole program at once, with this exit code, between 0 and 255. Neither `pcall` nor a coroutine catches it. What was printed stays visible. It counts as an exit from the function, like `error`: no `return` is needed after it.
 - **`random`**: good for a game, not for a secret.
 

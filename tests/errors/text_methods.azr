@@ -1,0 +1,6 @@
+function main()
+  print("abc".upper())
+  print("abc":uper())
+  print("abc":contains(1))
+  print("abc".size)
+end

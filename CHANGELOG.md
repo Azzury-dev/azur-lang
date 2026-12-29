@@ -5,6 +5,7 @@ What changes for someone who writes programs in Azur. `docs/progress.md` has the
 ## 1.3.0, not published yet
 
 - `import "std/os" as os`, then `os.exit(code)` stops the program with this exit code.
+- `"abc":upper()` works without parentheses around the text.
 
 ## 1.2.0, 29 December 2026
 

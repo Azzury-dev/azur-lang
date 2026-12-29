@@ -1,0 +1,3 @@
+function main()
+  local t: {[string]: int} = { "a": 1 }
+end

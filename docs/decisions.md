@@ -291,3 +291,5 @@ So the priorities are the library and `x or value`, before the shortcuts.
 | `os.exit` | In `std/os`, with an import | A new name visible everywhere could be the one of a variable. The other functions that depend on the system have an import too. |
 | Exit code | Between 0 and 255, otherwise an error | Linux only keeps one byte: 256 would say that all went well. The same rule on Windows. |
 | `os.exit` in a `pcall` | Stops the program | As in Lua. An exit that something can catch is an `error`. |
+| `"abc":upper()` | Accepted, Lua requires parentheses | Not ambiguous in Azur: nothing else puts a colon and a name after a text. |
+| `(3):max(7)`, `({ 1, 2 }):sort()` | Still with parentheses | `{ 1, 2 }:sort()` would only change a table that nobody keeps, and numbers are read more easily. |

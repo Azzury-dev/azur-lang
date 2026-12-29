@@ -620,6 +620,14 @@ static Expression *parse_accesses(Parser *parser, Expression *start) {
     }
 }
 
+// "abc":upper(), without parentheses around the text. A dot is only read to say that a colon is
+// needed. Nothing else can follow a text: { "a": 1 }, for example, stays a wrong table.
+static Expression *parse_text_accesses(Parser *parser, Expression *text) {
+    bool is_access = (check(parser, TOKEN_COLON) || check(parser, TOKEN_DOT)) &&
+                     next_kind(parser) == TOKEN_IDENTIFIER;
+    return is_access ? parse_accesses(parser, text) : text;
+}
+
 // name = [NAME "."] NAME [arguments] with its accesses
 // Before the dot, only an imported module: for the others, the dot is an access.
 static Expression *parse_name(Parser *parser) {
@@ -690,8 +698,9 @@ static Expression *parse_text(Parser *parser) {
     return text;
 }
 
-// primary = INTEGER | FLOAT | STRING | text | "true" | "false" | "nil" | table | name
-//         | lambda | "(" expression ")" with its accesses
+// primary = INTEGER | FLOAT | "true" | "false" | "nil" | table | name | lambda
+//         | (STRING | text) [":" NAME arguments with its accesses]
+//         | "(" expression ")" with its accesses
 // On error, gives EXPRESSION_MISSING.
 static Expression *parse_primary(Parser *parser) {
     Token token = parser->current;
@@ -705,9 +714,9 @@ static Expression *parse_primary(Parser *parser) {
         return ast_new_expression(EXPRESSION_FLOAT, token);
     case TOKEN_STRING:
         advance(parser);
-        return ast_new_expression(EXPRESSION_STRING, token);
+        return parse_text_accesses(parser, ast_new_expression(EXPRESSION_STRING, token));
     case TOKEN_TEXT:
-        return parse_text(parser);
+        return parse_text_accesses(parser, parse_text(parser));
     case TOKEN_TRUE:
     case TOKEN_FALSE:
         advance(parser);
