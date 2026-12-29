@@ -284,7 +284,8 @@ Each version must compile real programs before moving to the next.
 14. **v1.0**: published on 28 December 2026, after Robin's trial with the real Discord.
 15. **v1.1**: Windows, published files for both systems, made by GitHub.
 16. **v1.2**: language server `azur lsp`, used by the VS Code extension.
-17. **Afterwards**: Luau transpiler for Roblox, then a compiler rewritten in Azur, able to compile itself.
+17. **v1.3**: `os.exit`, methods right after a text, aliases of types, `enum` and `match`, reading a key.
+18. **Afterwards**: Luau transpiler for Roblox, then a compiler rewritten in Azur, able to compile itself.
 
 ### Details of v0
 
@@ -474,6 +475,7 @@ v0.1 extends some of these rules to `float` and `string`: see the next section.
 - **Failures**: they call `error`, with the reason: `cannot read "a.txt": No such file or directory`. `pcall` catches them.
 - **JSON**: `null` becomes `nil`, so the key is absent, and an array that contains `null` keeps a hole: written again, it is an object. A number without point nor exponent is an `int`, or a `float` if it is too large. An empty table is written `[]`. More than 500 tables inside one another are refused, when reading and when writing.
 - **Method of a written text** (v1.3): `"a,b":split(",")` and `` `{n}`:pad_left(3) ``, with or without parentheses around the text. A number or a table still needs them: `(-3):abs()`.
+- **Alias** (v1.3): `type Formula = ({[string]: float}) -> float` gives another name to a type. Both names are the same type: nothing to convert, and a method of one is a method of the other. An alias can use types declared further down and other aliases, but not itself (E0189), unless a struct is in between: `type Trees = {Tree}` with `type Tree = { children: Trees }`. After `=`, `{ name: type }` declares a struct, everything else is an alias. `export type` works for both.
 - **`os.exit(code)`** (v1.3): stops the whole program at once, with this exit code, between 0 and 255. Neither `pcall` nor a coroutine catches it. What was printed stays visible. It counts as an exit from the function, like `error`: no `return` is needed after it.
 - **`random`**: good for a game, not for a secret.
 

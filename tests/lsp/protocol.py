@@ -173,6 +173,8 @@ def test_completion_outside(editor):
         ("|", {"function", "import", "type", "local", "export", "extern"}),
         ("fun|", {"function"}),
         ("type P = { x: | }", {"int", "string", "P"}),
+        ("type P = |", {"int", "string", "P"}),
+        ("type P = {[string]: |", {"int", "string", "P"}),
         ("function f(a: |", {"int", "string"}),
         ("function f(): |\nend", {"int", "string"}),
         ("extern \"m\" function f(a: |", {"c_int", "float"}),
@@ -388,6 +390,34 @@ def test_rename(editor):
         found = apply(result["changes"], texts)
         content = texts[MAIN] + texts[PLAYER]
         assert found == count and wanted in content, f"{mark}: {found} edits\n{content}"
+
+
+ALIAS_TEXT = """type Point = { x: int }
+-- Some points.
+type Path = {Point}
+type Way = Path?
+
+function first(path: Path, way: Way): Point
+  local move: Path = path
+  return move[1]
+end
+"""
+
+
+def test_alias(editor):
+    editor.change(MAIN, ALIAS_TEXT)
+    use = ALIAS_TEXT.index("Path, way")
+    hover = editor.ask("textDocument/hover", at(MAIN, ALIAS_TEXT, use))
+    assert "type Path = {Point}" in hover["contents"]["value"], hover
+    assert "Some points." in hover["contents"]["value"], hover
+    result = editor.ask("textDocument/definition", at(MAIN, ALIAS_TEXT, use))
+    assert result["range"]["start"] == {"line": 2, "character": 5}, result
+    for place, count, wanted in [(use, 4, "type Way = Route?"),
+                                 (ALIAS_TEXT.index("Point}"), 3, "type Path = {Route}")]:
+        result = editor.ask("textDocument/rename",
+                            {**at(MAIN, ALIAS_TEXT, place), "newName": "Route"})
+        texts = {MAIN: ALIAS_TEXT}
+        assert apply(result["changes"], texts) == count and wanted in texts[MAIN], texts
 
 
 def test_refused_rename(editor):

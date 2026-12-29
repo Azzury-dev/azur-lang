@@ -1,0 +1,1 @@
+tests/errors/type_alias_value.azr:1:10: error E0012: expected a type before '5'

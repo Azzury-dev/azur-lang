@@ -153,6 +153,7 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_NIL_RESULT] = {"E0186", "the type of the result cannot be guessed from nil, write it after the parameters, like (n: int): string?"},
     [DIAG_UNREADABLE_PROJECT] = {"E0187", "the project file is wrong, azur check without --json explains it"},
     [DIAG_EXPORTED_REDEFINITION] = {"E0188", "a method provided by Azur can only be redefined for its own file, remove export"},
+    [DIAG_ALIAS_CYCLE] = {"E0189", "a type cannot be defined from itself, only a field of a { name: type } can refer to it"},
     [DIAG_USAGE] = {"E0901", "usage: azur COMMAND file.azr\n"
                    "  build   creates the executable (--release at the end: optimized, no contracts)\n"
                    "  run     compiles then runs (the rest is given to the program)\n"

@@ -444,6 +444,32 @@ static void resolve_derived(Checker *checker, Type *type) {
     }
 }
 
+// The type that an alias names. It can use other aliases, in any order, but not itself: it would
+// have no end. A struct can contain itself, since it is only a reference.
+static const Type *resolve_alias(Checker *checker, Structure *structure) {
+    structure->is_resolving = true;
+    const Type *type = resolve_type(checker, structure->alias);
+    structure->is_resolving = false;
+    return type;
+}
+
+// type is the name of structure, a struct or an alias.
+static void use_structure(Checker *checker, Type *type, Structure *structure) {
+    if (structure->alias == NULL) {
+        type->kind = TYPE_STRUCT;
+        type->structure = structure;
+        return;
+    }
+    type->alias = structure;
+    if (structure->is_resolving) {
+        diagnostic_report_source(error_at(checker, type->token), DIAG_ALIAS_CYCLE,
+                                 token_text(type->token));
+        type->kind = TYPE_UNKNOWN;
+        return;
+    }
+    types_follow_alias(type, resolve_alias(checker, structure));
+}
+
 // For player.Player. Returns NULL after reporting an error.
 static Structure *find_imported_structure(Checker *checker, const Type *type) {
     // The parser only creates this kind of type for an imported module.
@@ -484,8 +510,11 @@ static const Type *resolve_type(Checker *checker, Type *type) {
         return type;
     }
     if (type->module.length > 0) {
-        type->structure = find_imported_structure(checker, type);
-        type->kind = type->structure != NULL ? TYPE_STRUCT : TYPE_UNKNOWN;
+        Structure *imported = find_imported_structure(checker, type);
+        type->kind = TYPE_UNKNOWN;
+        if (imported != NULL) {
+            use_structure(checker, type, imported);
+        }
         return type;
     }
     type->kind = find_basic_type(type->token);
@@ -498,9 +527,9 @@ static const Type *resolve_type(Checker *checker, Type *type) {
     if (type->kind != TYPE_UNKNOWN) {
         return type;
     }
-    type->structure = find_structure(checker->module, type->token);
-    if (type->structure != NULL) {
-        type->kind = TYPE_STRUCT;
+    Structure *structure = find_structure(checker->module, type->token);
+    if (structure != NULL) {
+        use_structure(checker, type, structure);
     } else {
         report_unknown_type(checker, type->token);
     }
@@ -2163,8 +2192,11 @@ static void check_weak_field(Checker *checker, const Field *field) {
     }
 }
 
-static void check_structure(Checker *checker, const Structure *structure) {
+static void check_structure(Checker *checker, Structure *structure) {
     check_structure_name(checker, structure);
+    if (structure->alias != NULL) {
+        resolve_alias(checker, structure);
+    }
     for (Field *field = structure->fields; field != NULL; field = field->next) {
         resolve_type(checker, field->type);
         if (field->is_weak) {
@@ -2510,7 +2542,7 @@ static void check_imports(Checker *checker) {
 // Signatures first: a function can be called before its definition.
 static void check_declarations(Checker *checker, const Module *module) {
     check_imports(checker);
-    for (const Structure *structure = module->structures; structure != NULL;
+    for (Structure *structure = module->structures; structure != NULL;
          structure = structure->next) {
         check_structure(checker, structure);
     }

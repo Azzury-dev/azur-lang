@@ -1145,7 +1145,25 @@ static Field *parse_field(Parser *parser) {
     return field;
 }
 
-// type declaration = "type" NAME "=" "{" field {"," field} [","] "}"
+bool parser_is_alias(Lexer lexer) {
+    if (lexer_next(&lexer).kind != TOKEN_LEFT_BRACE) {
+        return true;
+    }
+    switch (lexer_next(&lexer).kind) {
+    case TOKEN_LEFT_BRACE:
+    case TOKEN_LEFT_BRACKET:
+    case TOKEN_LEFT_PAREN:
+        return true; // {{int}}, {[string]: int}, {(int) -> int}
+    case TOKEN_IDENTIFIER: {
+        TokenKind after = lexer_next(&lexer).kind; // {string}, {player.Player}
+        return after == TOKEN_RIGHT_BRACE || after == TOKEN_DOT || after == TOKEN_QUESTION;
+    }
+    default:
+        return false;
+    }
+}
+
+// type declaration = "type" NAME "=" ("{" field {"," field} [","] "}" | type)
 static Structure *parse_structure(Parser *parser) {
     expect(parser, TOKEN_TYPE);
     Structure *structure = ast_new_structure(expect_new_name(parser));
@@ -1153,6 +1171,12 @@ static Structure *parse_structure(Parser *parser) {
     unsigned index = 0;
 
     expect(parser, TOKEN_ASSIGN);
+    const char *end = parser->module->source + parser->module->length;
+    if (parser_is_alias(lexer_create(parser->current.start,
+                                     (size_t)(end - parser->current.start)))) {
+        structure->alias = parse_type(parser);
+        return structure;
+    }
     expect(parser, TOKEN_LEFT_BRACE);
     do {
         *slot = parse_field(parser);

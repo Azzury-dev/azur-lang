@@ -20,4 +20,7 @@ Function *parser_parse_instance(Diagnostics *diagnostics, const Function *generi
 bool parser_parse(Diagnostics *diagnostics, Module *module, TypeList *types,
                   bool is_tolerant);
 
+// lexer is just after "type NAME =". Is what follows another type, and not the fields of a struct?
+bool parser_is_alias(Lexer lexer);
+
 #endif

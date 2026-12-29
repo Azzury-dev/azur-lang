@@ -49,6 +49,7 @@ end
 - Strings in double quotes only. Comments: `--` on one line.
 - Types: `int`, `float`, `bool`, `string`, `T?` (T or nil), `{T}` (array, `{{T}}` for a
   grid), and tables declared by `type Name = { field: type }`, outside functions.
+  `type Formula = ({[string]: float}) -> float` gives another name to any other type.
 - A `local` outside functions can hold a table, but its computation cannot call a
   function of the same file, nor give one to a call.
 

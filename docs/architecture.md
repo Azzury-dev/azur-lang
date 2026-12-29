@@ -73,6 +73,9 @@ mean ...?), `captures.c` (variables used by an anonymous function) and `nil_trac
 - A type written in the source is first a simple name (`TYPE_NAMED`).
   `resolve_type` replaces it with what it designates. Always compare two types with
   `same_type`, never with `==`.
+- `type Rows = {{int}}` is a `Structure` with an `alias`, and no fields. `use_structure` makes each use
+  of this name the same type as the alias (`types_follow_alias`), so the other rules see no alias.
+  `Type.alias` only remembers what was written, for `azur lsp`.
 - A table `{ ... }` does not say its type: `check_value_as` gives it that of
   the place where it goes (variable, field, argument or returned value).
 - A method is a `Function` whose `receiver` is not `NULL`. In a call

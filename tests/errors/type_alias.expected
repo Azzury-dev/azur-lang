@@ -1,0 +1,13 @@
+tests/errors/type_alias.azr:1:14: error E0189: a type cannot be defined from itself, only a field of a { name: type } can refer to it: 'Loop'
+tests/errors/type_alias.azr:3:16: error E0189: a type cannot be defined from itself, only a field of a { name: type } can refer to it: 'First'
+tests/errors/type_alias.azr:5:14: error E0136: an array cannot contain nil: '{Name}'
+tests/errors/type_alias.azr:6:15: error E0134: only one '?' is allowed in: 'Name?'
+tests/errors/type_alias.azr:7:16: error E0103: unknown type: 'Unknown'
+tests/errors/type_alias.azr:9:6: error E0124: type already defined: 'Number' (line 8)
+tests/errors/type_alias.azr:10:6: error E0125: type provided by Azur, cannot be redefined: 'int'
+tests/errors/type_alias.azr:11:16: error E0145: type reserved for extern functions: 'c_string'
+tests/errors/type_alias.azr:16:10: error E0113: wrong type for the value returned by 'apply': expected Formula, got int
+tests/errors/type_alias.azr:20:9: error E0112: wrong type for an argument of 'apply': expected Formula, got (int) -> int
+tests/errors/type_alias.azr:20:45: error E0112: wrong type for an argument of 'apply': expected int, got string (to convert: s:to_int() or s:to_float())
+tests/errors/type_alias.azr:21:26: error E0132: wrong type for field 'x': expected Formula, got float
+tests/errors/type_alias.azr:23:3: error E0175: this value cannot be called 'f': expected Formula, got Formula? (test it first with ~= nil, in a variable)

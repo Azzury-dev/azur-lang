@@ -71,6 +71,10 @@ static void add_field(Text *output, const Field *field) {
 void describe_structure(Text *output, const Structure *structure) {
     text_add_string(output, "type ");
     add_token(output, structure->name);
+    if (structure->alias != NULL) {
+        text_add_format(output, " = %s", structure->alias->name);
+        return;
+    }
     text_add_string(output, " = {\n");
     for (const Field *field = structure->fields; field != NULL; field = field->next) {
         text_add_string(output, "  ");

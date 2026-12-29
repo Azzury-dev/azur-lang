@@ -87,6 +87,6 @@ breaking anything. The order comes from the third round of
 7. **`while true` without `break`** counted as never ending, so without a useless `return`.
 8. **Testing a field**: `if p.weapon ~= nil then` without copying it first. Difficult: a call can
    change the field meanwhile.
-9. **`type Rows = {{Value}}`**, another name for a type.
+9. **`type Rows = {{Value}}`**, another name for a type. Done in v1.3.
 10. **Default values** for the parameters and the fields.
 11. **`x or error("...")`**.

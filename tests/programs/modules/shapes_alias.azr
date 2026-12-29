@@ -1,0 +1,11 @@
+export type Point = { x: int, y: int }
+export type Path = {Point}
+export type Move = (Point) -> Point
+
+export function follow(path: Path, move: Move): Path
+  local result: Path = {}
+  for i, point in ipairs(path) do
+    result[i] = move(point)
+  end
+  return result
+end

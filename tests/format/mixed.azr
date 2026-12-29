@@ -77,3 +77,9 @@ end
 function texts()
   print( "abc" : upper( ) .. `a{ 1 }` :rep( 2 ) )
 end
+
+type  Formula=( { [ string ] :float } )->float
+type Rows ={ { int } }
+type Maybe= { string } ?
+type Pair ={first:Rows,second : Maybe}
+local pairs_of = {1,2}

@@ -1,0 +1,55 @@
+import "modules/shapes_alias" as shapes
+
+type Formula = ({[string]: float}) -> float
+type Formulas = {[string]: Formula}
+type Rows = {{int}}
+type Tree = { value: int, children: Trees }
+type Trees = {Tree} -- Used before its declaration.
+type Id = int
+type MaybeId = Id?
+type Same = Again
+type Again = shapes.Point
+type Anything = any
+type Route = shapes.Path
+
+function Rows.total(self: Rows): Id
+  local total = 0
+  for i, row in ipairs(self) do
+    for j, value in ipairs(row) do total += value end
+  end
+  return total
+end
+
+function find(ids: {Id}, wanted: Id): MaybeId
+  return ids:find(wanted)
+end
+
+function sum(tree: Tree): int
+  local total = tree.value
+  for i, child in ipairs(tree.children) do total += sum(child) end
+  return total
+end
+
+function main()
+  local formulas: Formulas = {}
+  formulas["area"] = function(v) return (v["w"] or 0.0) * (v["h"] or 0.0) end
+  local area = formulas["area"]
+  if area ~= nil then print(area({ w = 2.0, h = 1.5 })) end
+
+  local rows: Rows = { { 1, 2 }, { 3 } }
+  local plain: {{int}} = rows
+  print(plain:total() + #rows[1])
+
+  local position = find({ 4, 5 }, 5)
+  if position ~= nil then print(position + 1) end
+  print(find({}, 5) or -1)
+
+  local tree: Tree = { value = 1, children = { { value = 2, children = {} } } }
+  print(sum(tree))
+
+  local corner: Same = { x = 1, y = 2 }
+  local route: Route = shapes.follow({ corner }, function(p) return { x = p.y, y = p.x } end)
+  print(`{route[1].x} {route[1].y}`)
+  local json: Anything = { a = 1 }
+  print(json.a)
+end

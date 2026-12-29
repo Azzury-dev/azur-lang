@@ -487,6 +487,10 @@ static void print_function_line(const Function *function, FILE *output) {
 static void print_structure(const Structure *structure, FILE *output) {
     fputs(structure->is_exported ? "export type " : "type ", output);
     print_token(structure->name, output);
+    if (structure->alias != NULL) {
+        fprintf(output, " = %s\n", structure->alias->name);
+        return;
+    }
     fputs(" = {", output);
     for (const Field *field = structure->fields; field != NULL; field = field->next) {
         fputs(field->is_weak ? "weak " : "", output);

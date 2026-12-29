@@ -43,11 +43,13 @@ struct Field {
     Field *next;
 };
 
-// Declaration "type Name = { ... }".
+// Declaration "type Name = { ... }", or "type Name = " followed by another type: an alias.
 typedef struct Structure Structure;
 struct Structure {
     Token name;
     bool is_exported;
+    Type *alias;        // The type that it names, or NULL for a struct.
+    bool is_resolving;  // [checker] Its alias is being resolved: coming back here is a cycle.
     Field *fields;
     bool is_searched;    // [checker] See may_hold_function.
     bool has_weak_users; // [checker] A weak field can refer to this struct.
@@ -69,6 +71,7 @@ struct Type {
     Type **parameters; // For TYPE_FUNCTION: list of parameter_count types.
     size_t parameter_count;
     Structure *structure; // [checker] For TYPE_STRUCT.
+    Structure *alias; // [checker] The alias written here, or NULL. The rest is the real type.
     Type *next;       // Next type in the TypeList.
 };
 
@@ -107,6 +110,10 @@ Type *types_new_function(TypeList *list, Token token);
 void types_add_parameter(Type *function, Type *parameter);
 // To call last: only then does the function have its name.
 void types_set_result(Type *function, Type *result);
+
+// type is the name of an alias: makes it the same type as target. It keeps its name, unless
+// target is as simple as int: the messages then explain how to convert it.
+void types_follow_alias(Type *type, const Type *target);
 
 void types_free(TypeList *list);
 

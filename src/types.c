@@ -120,6 +120,22 @@ void types_set_result(Type *function, Type *result) {
     function->name = name;
 }
 
+void types_follow_alias(Type *type, const Type *target) {
+    type->kind = target->kind;
+    type->element = target->element;
+    type->key = target->key;
+    type->structure = target->structure;
+    for (size_t i = 0; i < target->parameter_count; i++) {
+        types_add_parameter(type, target->parameters[i]);
+    }
+    bool is_simple = target->element == NULL && target->kind != TYPE_STRUCT &&
+                     target->kind != TYPE_FUNCTION && target->kind != TYPE_UNKNOWN;
+    if (is_simple) {
+        free((char *)type->name);
+        type->name = format_text("%s", target->name);
+    }
+}
+
 void types_free(TypeList *list) {
     while (list->first != NULL) {
         Type *next = list->first->next;
@@ -145,6 +161,9 @@ static bool same_function(const Type *left, const Type *right) {
 }
 
 bool same_type(const Type *left, const Type *right) {
+    if (left == right) { // Aliases of aliases can share the same parts very many times.
+        return true;
+    }
     if (left->kind != right->kind) {
         return false;
     }

@@ -1,0 +1,25 @@
+type Loop = {Loop}
+type First = Second?
+type Second = (First) -> int
+type Name = string?
+type Names = {Name}
+type Double = Name?
+type Missing = Unknown
+type Number = int
+type Number = float
+type int = float
+type Address = c_string
+type Formula = (float) -> float
+type Point = { x: Formula, next: Point? }
+
+function apply(f: Formula, n: Number): Formula
+  return n
+end
+
+function main()
+  apply(function(x: int): int return x end, "a")
+  local p: Point = { x = 1.0 }
+  local f: Formula? = nil
+  f(1.0)
+  local unknown: Missing = 3
+end

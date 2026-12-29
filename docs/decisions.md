@@ -292,4 +292,5 @@ So the priorities are the library and `x or value`, before the shortcuts.
 | Exit code | Between 0 and 255, otherwise an error | Linux only keeps one byte: 256 would say that all went well. The same rule on Windows. |
 | `os.exit` in a `pcall` | Stops the program | As in Lua. An exit that something can catch is an `error`. |
 | `"abc":upper()` | Accepted, Lua requires parentheses | Not ambiguous in Azur: nothing else puts a colon and a name after a text. |
+| Alias of a type | The same type, not a new one | `type Id = int` must be simple: a different type would require conversions everywhere. As in Luau. |
 | `(3):max(7)`, `({ 1, 2 }):sort()` | Still with parentheses | `{ 1, 2 }:sort()` would only change a table that nobody keeps, and numbers are read more easily. |

@@ -12,6 +12,7 @@
 #include "files.h"
 #include "lexer.h"
 #include "memory.h"
+#include "parser.h"
 
 #include <stdbool.h>
 #include <stdlib.h>
@@ -34,6 +35,8 @@ typedef struct {
     size_t line_indent;
     Token before_previous;
     Token previous; // Kind TOKEN_END_OF_FILE at the start of the file.
+    bool in_declaration;    // After type NAME, up to what opens its type.
+    const char *source_end; // Of the text that is laid out.
 } Formatter;
 
 // --- Produced text ---
@@ -221,6 +224,10 @@ static bool opens_type(const Formatter *formatter, Token token) {
     if (token.kind == TOKEN_LEFT_BRACE && previous == TOKEN_FUNCTION) {
         return true;
     }
+    if (formatter->in_declaration && previous == TOKEN_ASSIGN) { // type Rows = {{int}}
+        size_t length = (size_t)(formatter->source_end - token.start);
+        return parser_is_alias(lexer_create(token.start, length));
+    }
     return (token.kind == TOKEN_LEFT_BRACE || token.kind == TOKEN_LEFT_PAREN) &&
            (previous == TOKEN_COLON || previous == TOKEN_ARROW ||
             (outer != NULL && outer->is_type));
@@ -388,6 +395,11 @@ static void write_token(Formatter *formatter, Token token, Token next, int line_
                                           .indent = formatter->line_indent,
                                           .is_type = opens_type(formatter, token)});
     }
+    if (token.kind == TOKEN_TYPE) {
+        formatter->in_declaration = next.kind == TOKEN_IDENTIFIER;
+    } else if (formatter->previous.kind == TOKEN_ASSIGN) {
+        formatter->in_declaration = false;
+    }
     formatter->before_previous = formatter->previous;
     formatter->previous = token;
 }
@@ -439,6 +451,7 @@ static Text lay_out(const char *source, size_t length) {
     Lexer lexer = lexer_create(source, length);
     length -= (size_t)(lexer.current - source); // The lexer can skip a mark at the start.
     source = lexer.current;
+    formatter.source_end = source + length;
     const char *position = source; // End of the last token written.
     Token token = lexer_next(&lexer);
     while (token.kind != TOKEN_END_OF_FILE) {

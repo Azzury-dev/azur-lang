@@ -3206,7 +3206,9 @@ static void declare_module(Codegen *codegen, Module *module) {
     module->file_name = c_text_constant(codegen, module->file);
     for (Structure *structure = module->structures; structure != NULL;
          structure = structure->next) {
-        declare_structure(codegen, structure);
+        if (structure->alias == NULL) {
+            declare_structure(codegen, structure);
+        }
     }
     for (Function *function = module->functions; function != NULL;
          function = function->next) {

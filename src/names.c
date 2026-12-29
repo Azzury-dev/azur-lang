@@ -196,14 +196,16 @@ static void give_imports(const Walk *walk) {
 // The types written in the source are all in the list of the program.
 static void give_types(const Walk *walk, const Program *program) {
     for (const Type *type = program->types.first; type != NULL; type = type->next) {
-        if (type->kind != TYPE_STRUCT || !is_in_module(walk->module, type->token)) {
+        const Structure *written = type->alias != NULL ? type->alias : type->structure;
+        bool is_name = type->alias != NULL || type->kind == TYPE_STRUCT;
+        if (!is_name || !is_in_module(walk->module, type->token)) {
             continue;
         }
         give_module(walk, type->module);
         give_name(walk, (Name){.kind = NAME_STRUCTURE,
                                .token = type->token,
-                               .declaration = type->structure->name.start,
-                               .structure = type->structure});
+                               .declaration = written->name.start,
+                               .structure = written});
     }
 }
 
