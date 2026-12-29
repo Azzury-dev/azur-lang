@@ -152,13 +152,29 @@ typedef enum {
     DIAG_UNKNOWN_PACKAGE,
 } DiagnosticKind;
 
+// An error kept in memory, for azur lsp.
+typedef struct KeptDiagnostic KeptDiagnostic;
+struct KeptDiagnostic {
+    const char *code;
+    char *file;
+    char *message;
+    int line;
+    int column;
+    KeptDiagnostic *next;
+};
+
 // The errors of one compilation. To be surrounded by diagnostics_begin and
 // diagnostics_end, which open and close the JSON array.
 typedef struct {
     const char *file;
     bool json;
+    bool is_kept;  // Nothing is printed: the errors go into kept.
+    bool is_muted; // The next errors are ignored. Only used with is_kept.
+    KeptDiagnostic *kept; // The last one first. To free with diagnostics_free.
     int count; // Number of errors already reported.
 } Diagnostics;
+
+void diagnostics_free(Diagnostics *diagnostics);
 
 void diagnostics_begin(const Diagnostics *diagnostics);
 void diagnostics_end(const Diagnostics *diagnostics);

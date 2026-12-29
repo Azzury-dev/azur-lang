@@ -34,7 +34,8 @@ SOURCES = src/lexer.c src/memory.c src/ast.c src/types.c src/parser.c src/module
           src/checker.c src/suggestions.c src/captures.c src/nil_tracking.c src/format.c \
           src/codegen.c src/diagnostic.c src/files.c src/sha256.c src/version.c \
           src/project.c src/source.c src/packages.c src/linker.c src/linker_$(SYSTEM).c \
-          src/system_$(SYSTEM).c
+          src/system_$(SYSTEM).c src/text.c src/lsp.c src/json.c src/locations.c \
+          src/documents.c src/names.c src/cursor.c src/describe.c src/completion.c src/rename.c
 OBJECTS = $(SOURCES:src/%.c=build/%.o)
 
 # The C part of the compiled programs.
@@ -111,36 +112,45 @@ build/%.o: tests/%.c | build
 build build/std build/lib:
 	mkdir -p $@
 
-test: build/azur$(EXE) build/test_lexer
-	build/test_lexer
-	tests/run_programs.sh build/azur
-	tests/run_depth.sh build/azur
-	tests/run_build.sh build/azur
-	tests/run_format.sh build/azur
-	tests/run_packages.sh build/azur
-	tests/run_network.sh build/azur
-	tests/run_discord.sh build/azur
-	tests/run_guide.sh build/azur
-	tests/run_leaks.sh build/azur
+# Each test works in its own folder of build/: make -j8 test runs several of them together.
+TESTS = programs depth build format packages network discord guide leaks lsp extension
+ASAN_TESTS = programs depth build format packages lsp
+
+test: $(TESTS:%=test_%) run_test_lexer
 ifeq ($(SYSTEM),windows)
-	python3 tests/windows/ctrl_c.py build/azur.exe build/ctrl_c
+test: test_ctrl_c
 endif
+
+run_test_lexer: build/test_lexer
+	build/test_lexer
+
+$(TESTS:%=test_%): test_%: build/azur$(EXE)
+	tests/run_$*.sh build/azur
+
+test_ctrl_c: build/azur$(EXE)
+	python3 tests/windows/ctrl_c.py build/azur.exe build/ctrl_c
 
 valgrind: build/azur build/test_lexer
 	tests/run_valgrind.sh
 	tests/run_network.sh build/azur valgrind --quiet --leak-check=full
 	tests/run_discord.sh build/azur valgrind --quiet --leak-check=full
 
-# Built separately: the normal .o files do not contain these checks.
-asan: $(RUNTIME) $(LIBRARY) | build
-	$(CC) $(CFLAGS) $(SANITIZERS) src/main.c $(SOURCES) $(LLVM_LIBS) -o build/azur_asan
-	$(CC) $(CFLAGS) $(SANITIZERS) -Isrc tests/test_lexer.c $(LEXER_SOURCES) -o build/test_lexer_asan
+asan: $(ASAN_TESTS:%=asan_%) run_test_lexer_asan
+
+run_test_lexer_asan: build/test_lexer_asan
 	build/test_lexer_asan
-	tests/run_programs.sh build/azur_asan
-	tests/run_depth.sh build/azur_asan
-	tests/run_build.sh build/azur_asan
-	tests/run_format.sh build/azur_asan
-	tests/run_packages.sh build/azur_asan
+
+$(ASAN_TESTS:%=asan_%): asan_%: build/azur_asan
+	tests/run_$*.sh build/azur_asan
+
+# Built separately, each time: the normal .o files do not contain these checks.
+build/azur_asan: force $(RUNTIME) $(LIBRARY) | build
+	$(CC) $(CFLAGS) $(SANITIZERS) src/main.c $(SOURCES) $(LLVM_LIBS) -o $@
+
+build/test_lexer_asan: force | build
+	$(CC) $(CFLAGS) $(SANITIZERS) -Isrc tests/test_lexer.c $(LEXER_SOURCES) -o $@
+
+force:
 
 # azur looks for its files beside the real executable: the link in bin leads there. Windows has no
 # such link: there, the installer of windows/setup.iss is for the users, not make install.
@@ -178,4 +188,5 @@ clean:
 
 -include $(wildcard build/*.d)
 
-.PHONY: all test valgrind asan install vscode uninstall clean
+.PHONY: all test valgrind asan install vscode uninstall clean force run_test_lexer test_ctrl_c \
+        run_test_lexer_asan $(TESTS:%=test_%) $(ASAN_TESTS:%=asan_%)

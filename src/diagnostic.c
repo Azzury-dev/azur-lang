@@ -9,6 +9,8 @@
 #include "diagnostic.h"
 
 #include "ast.h"
+#include "files.h"
+#include "memory.h"
 #include "system.h"
 
 #include <stdio.h>
@@ -164,6 +166,8 @@ static const DiagnosticText diagnostic_texts[] = {
                    "  azur remove NAME     removes a package\n"
                    "  azur install         installs what azur.toml asks for\n"
                    "  azur update [NAME]   moves to the latest compatible versions\n"
+                   "For the editors (docs/editors.md):\n"
+                   "  azur lsp             answers an editor, on the standard input and output\n"
                    "Also: azur --version, azur --help"},
     [DIAG_CANNOT_READ_FILE] = {"E0902", "cannot read the file"},
     [DIAG_OUT_OF_MEMORY] = {"E0903", "out of memory"},
@@ -327,6 +331,16 @@ static void print_json_error(SourcePosition position, const char *code,
     putchar('}');
 }
 
+void diagnostics_free(Diagnostics *diagnostics) {
+    while (diagnostics->kept != NULL) {
+        KeptDiagnostic *next = diagnostics->kept->next;
+        free(diagnostics->kept->file);
+        free(diagnostics->kept->message);
+        free(diagnostics->kept);
+        diagnostics->kept = next;
+    }
+}
+
 void diagnostics_begin(const Diagnostics *diagnostics) {
     if (diagnostics->json) {
         putchar('[');
@@ -377,12 +391,28 @@ static void print_visible(const char *text, size_t length) {
     }
 }
 
+// Takes the text of the message.
+static void keep_report(Report *report) {
+    Diagnostics *diagnostics = report->position.diagnostics;
+    KeptDiagnostic *kept = allocate(sizeof(KeptDiagnostic));
+    kept->code = report->code;
+    kept->file = format_text("%s", diagnostics->file);
+    kept->message = report->message.text;
+    kept->line = report->position.line;
+    kept->column = report->position.column;
+    kept->next = diagnostics->kept;
+    diagnostics->kept = kept;
+    report->message.text = NULL;
+}
+
 // suggestion is the replacement text given in JSON, or an empty text.
 static void finish_report(Report *report, SourceText suggestion) {
     SourcePosition position = report->position;
     close_message(report);
 
-    if (position.diagnostics->json) {
+    if (position.diagnostics->is_kept) {
+        keep_report(report);
+    } else if (position.diagnostics->json) {
         SourceText message = {report->message.text, report->message.length};
         print_json_error(position, report->code, message, suggestion);
     } else {
@@ -393,6 +423,14 @@ static void finish_report(Report *report, SourceText suggestion) {
     }
     free(report->message.text);
     position.diagnostics->count++;
+}
+
+// True if nobody will read this error. It still counts: the program is wrong.
+static bool is_ignored(SourcePosition position) {
+    if (position.diagnostics->is_muted) {
+        position.diagnostics->count++;
+    }
+    return position.diagnostics->is_muted;
 }
 
 static void print_quoted(FILE *stream, SourceText text) {
@@ -423,6 +461,9 @@ static void finish_syntax_report(Report *report, SourceText found) {
 
 void diagnostic_report_source(SourcePosition position, DiagnosticKind kind,
                               SourceText detail) {
+    if (is_ignored(position)) {
+        return;
+    }
     Report report;
     start_report(&report, position, kind);
     fputs(": ", report.stream);
@@ -432,6 +473,9 @@ void diagnostic_report_source(SourcePosition position, DiagnosticKind kind,
 
 void diagnostic_report_syntax(SourcePosition position, DiagnosticKind kind,
                               SourceText found) {
+    if (is_ignored(position)) {
+        return;
+    }
     Report report;
     start_report(&report, position, kind);
     finish_syntax_report(&report, found);
@@ -439,6 +483,9 @@ void diagnostic_report_syntax(SourcePosition position, DiagnosticKind kind,
 
 void diagnostic_report_missing_symbol(SourcePosition position, const char *expected,
                                       SourceText found) {
+    if (is_ignored(position)) {
+        return;
+    }
     Report report;
     start_report(&report, position, DIAG_EXPECTED_SYMBOL);
     fprintf(report.stream, "expected '%s'", expected);
@@ -448,6 +495,9 @@ void diagnostic_report_missing_symbol(SourcePosition position, const char *expec
 void diagnostic_report_missing_end(SourcePosition position,
                                    const char *opener, int opener_line,
                                    SourceText found) {
+    if (is_ignored(position)) {
+        return;
+    }
     Report report;
     start_report(&report, position, DIAG_MISSING_END);
     fprintf(report.stream, " '%s' (line %d)", opener, opener_line);
@@ -455,6 +505,9 @@ void diagnostic_report_missing_end(SourcePosition position,
 }
 
 void diagnostic_report_too_deep(SourcePosition position, int maximum) {
+    if (is_ignored(position)) {
+        return;
+    }
     Report report;
     start_report(&report, position, DIAG_TOO_DEEP);
     fprintf(report.stream, " (maximum %d levels)", maximum);
@@ -463,6 +516,9 @@ void diagnostic_report_too_deep(SourcePosition position, int maximum) {
 
 void diagnostic_report_unknown(SourcePosition position, DiagnosticKind kind,
                                SourceText name, SourceText suggestion) {
+    if (is_ignored(position)) {
+        return;
+    }
     Report report;
     start_report(&report, position, kind);
     fputs(": ", report.stream);
@@ -486,6 +542,9 @@ void diagnostic_report_unknown(SourcePosition position, DiagnosticKind kind,
 
 void diagnostic_report_duplicate(SourcePosition position, DiagnosticKind kind,
                                  SourceText name, int first_line) {
+    if (is_ignored(position)) {
+        return;
+    }
     Report report;
     start_report(&report, position, kind);
     fputs(": ", report.stream);
@@ -497,6 +556,9 @@ void diagnostic_report_duplicate(SourcePosition position, DiagnosticKind kind,
 void diagnostic_report_type(SourcePosition position, DiagnosticKind kind,
                             SourceText subject,
                             const char *expected, const char *actual) {
+    if (is_ignored(position)) {
+        return;
+    }
     Report report;
     start_report(&report, position, kind);
     fputc(' ', report.stream);
@@ -526,6 +588,9 @@ void diagnostic_report_type(SourcePosition position, DiagnosticKind kind,
 
 void diagnostic_report_argument_count(SourcePosition position, SourceText function,
                                       int minimum, int maximum, int actual) {
+    if (is_ignored(position)) {
+        return;
+    }
     Report report;
     start_report(&report, position, DIAG_ARGUMENT_COUNT);
     fputc(' ', report.stream);
@@ -554,6 +619,9 @@ void diagnostic_report_misplaced_not(SourcePosition position,
                                      const Expression *left,
                                      const char *comparison, const char *opposite,
                                      const Expression *right) {
+    if (is_ignored(position)) {
+        return;
+    }
     Report report;
     start_report(&report, position, DIAG_MISPLACED_NOT);
     fputs(" '", report.stream);

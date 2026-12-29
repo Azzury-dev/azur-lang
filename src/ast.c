@@ -8,6 +8,13 @@
 
 #include <inttypes.h>
 #include <stdlib.h>
+#include <string.h>
+
+bool same_name(Token a, Token b) {
+    // memcmp refuses NULL, which an absent name holds (length 0).
+    return a.length == b.length &&
+           (a.length == 0 || memcmp(a.start, b.start, a.length) == 0);
+}
 
 // --- Creation ---
 
@@ -329,6 +336,8 @@ void ast_print_expression(const Expression *expression, FILE *output) {
         break;
     case EXPRESSION_OLD_VALUE:
         ast_print_expression(expression->place, output);
+        break;
+    case EXPRESSION_MISSING:
         break;
     }
 }

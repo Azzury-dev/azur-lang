@@ -1,5 +1,5 @@
 // Role: entry point of the compiler, chains the steps.
-// Receives: a command (build, run, check, fmt, --tree, --llvm) and an .azr file. With run,
+// Receives: a command (build, run, check, fmt, --tree, --llvm) and an .azr file, or lsp. With run,
 //           the rest of the command line is given to the program. Or a command for the
 //           packages (init, add...), which goes to packages.c.
 // Produces: depending on the command, an executable, its execution, text or the
@@ -13,6 +13,7 @@
 #include "files.h"
 #include "format.h"
 #include "linker.h"
+#include "lsp.h"
 #include "modules.h"
 #include "packages.h"
 #include "system.h"
@@ -135,7 +136,7 @@ static bool check(char **arguments, Program *program) {
 
 static bool format(char **arguments, Program *program) {
     const Module *module = ast_main_module(program);
-    FormattedText text = format_module(module);
+    Text text = format_module(module);
     bool is_same = text.length == module->length &&
                    memcmp(text.bytes, module->source, text.length) == 0;
     bool success = true;
@@ -254,10 +255,18 @@ static bool run_information(int argc, char **argv) {
     return is_help || is_version;
 }
 
+// Some editors always add --stdio, to say that the messages go through the standard input.
+static bool is_lsp(int argc, char **argv) {
+    return argc >= 2 && strcmp(argv[1], "lsp") == 0 &&
+           (argc == 2 || (argc == 3 && strcmp(argv[2], "--stdio") == 0));
+}
+
 int main(int argc, char **argv) {
     system_start();
     bool success = true;
-    if (!run_information(argc, argv) && !run_package_command(argc, argv, &success)) {
+    if (is_lsp(argc, argv)) {
+        success = lsp_run();
+    } else if (!run_information(argc, argv) && !run_package_command(argc, argv, &success)) {
         success = run_compiler(argc, argv);
     }
     codegen_shutdown();

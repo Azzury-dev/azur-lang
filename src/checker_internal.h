@@ -23,8 +23,6 @@ typedef struct {
     Program *program;     // To note what codegen.c must know: has_pcall, has_callbacks.
 } Checker;
 
-bool same_name(Token a, Token b);
-
 // The visible variable of this name, or NULL.
 Variable *find_variable(const Checker *checker, Token name);
 

@@ -8,6 +8,10 @@
 // At the first syntax error, the current token becomes the end of the file.
 // All the functions in progress then finish by themselves, without having
 // to test for a failure after each call. The incomplete tree is thrown away at the end.
+//
+// For azur lsp (is_tolerant), the tree of a faulty file is useful too. The functions in progress
+// finish in the same way, but only up to the block or the file around: it then calls resume,
+// which gives back the tokens from the next line that can start something.
 
 #include "parser.h"
 
@@ -26,6 +30,9 @@ typedef struct {
     TypeList *types; // Receives all the types created.
     const Module *module; // File being read.
     const Lexer *after_text; // While reading a value of a text: where the text ends.
+    bool is_tolerant; // Continue after an error: see resume.
+    bool is_stopped;  // After an error, before resume.
+    Token stopped_at; // The token where the error was found.
 } Parser;
 
 // --- Tokens ---
@@ -43,6 +50,9 @@ static Token next_valid_token(Parser *parser) {
 }
 
 static void advance(Parser *parser) {
+    if (parser->is_stopped) {
+        return; // As at the end of the file.
+    }
     parser->previous = parser->current;
     parser->current = next_valid_token(parser);
 }
@@ -77,16 +87,37 @@ static SourcePosition error_position(const Parser *parser, DiagnosticKind kind) 
     return (SourcePosition){parser->diagnostics, previous.line, previous.end_column};
 }
 
-// Reads the rest of the file without analyzing it, to still report the
-// lexer errors found in it.
-static void stop_parsing(Parser *parser) {
+static void leave_text(Parser *parser) {
     if (parser->after_text != NULL) { // The end of a text is not made of tokens.
         parser->lexer = *parser->after_text;
         parser->after_text = NULL;
         parser->current = next_valid_token(parser);
     }
+}
+
+// Reads the rest of the file without analyzing it, to still report the
+// lexer errors found in it.
+static void skip_file(Parser *parser) {
+    leave_text(parser);
     while (!check(parser, TOKEN_END_OF_FILE)) {
         parser->current = next_valid_token(parser);
+    }
+}
+
+static void stop_parsing(Parser *parser) {
+    if (!parser->is_tolerant) {
+        skip_file(parser);
+        return;
+    }
+    leave_text(parser);
+    if (!parser->is_stopped && !check(parser, TOKEN_END_OF_FILE)) {
+        parser->is_stopped = true;
+        parser->stopped_at = parser->current;
+        parser->current = (Token){.kind = TOKEN_END_OF_FILE,
+                                  .start = parser->current.start,
+                                  .line = parser->current.line,
+                                  .column = parser->current.column,
+                                  .end_column = parser->current.column};
     }
 }
 
@@ -202,7 +233,12 @@ static void report_too_deep(Parser *parser, Token token) {
         SourcePosition position = {parser->diagnostics, token.line, token.column};
         diagnostic_report_too_deep(position, AST_MAX_DEPTH);
     }
-    stop_parsing(parser);
+    // Even if is_tolerant: continuing would allow a tree of any depth.
+    if (parser->is_stopped) {
+        parser->is_stopped = false;
+        parser->current = parser->stopped_at;
+    }
+    skip_file(parser);
 }
 
 // To call before any recursive reading, with leave_level after. If
@@ -273,6 +309,70 @@ static Token expect_new_name(Parser *parser) {
         stop_parsing(parser);
     }
     return name;
+}
+
+// --- After an error ---
+
+// Can this token start a statement, or end a block?
+static bool can_resume_block(TokenKind kind) {
+    switch (kind) {
+    case TOKEN_IDENTIFIER:
+    case TOKEN_BREAK:
+    case TOKEN_CONTINUE:
+    case TOKEN_ELSE:
+    case TOKEN_ELSEIF:
+    case TOKEN_END:
+    case TOKEN_EXPORT:
+    case TOKEN_EXTERN:
+    case TOKEN_FOR:
+    case TOKEN_FUNCTION:
+    case TOKEN_IF:
+    case TOKEN_LOCAL:
+    case TOKEN_PCALL:
+    case TOKEN_RETURN:
+    case TOKEN_TYPE:
+    case TOKEN_WHILE:
+        return true;
+    default:
+        return false;
+    }
+}
+
+static bool can_resume_module(TokenKind kind) {
+    return kind == TOKEN_EXPORT || kind == TOKEN_EXTERN || kind == TOKEN_FUNCTION ||
+           kind == TOKEN_TYPE || kind == TOKEN_LOCAL || kind == TOKEN_IMPORT;
+}
+
+// If the reading is stopped, continues at the first token of a line that can_resume accepts, or
+// just after opener if it comes before: the then of an if, for example. start is where what
+// failed begins: resuming there would fail again, without end.
+static void resume(Parser *parser, bool (*can_resume)(TokenKind), TokenKind opener,
+                   const char *start) {
+    if (!parser->is_stopped) {
+        return;
+    }
+    parser->is_stopped = false;
+    int line = parser->previous.line;
+    parser->current = parser->stopped_at;
+    while (!check(parser, TOKEN_END_OF_FILE)) {
+        bool is_opener = check(parser, opener);
+        bool starts_line = parser->current.line > line && parser->current.start != start;
+        if (!is_opener && starts_line && can_resume(parser->current.kind)) {
+            return;
+        }
+        line = parser->current.line;
+        advance(parser);
+        if (is_opener) {
+            return;
+        }
+    }
+}
+
+// Before the block of an if, a while or a for: its statements are read even after an error in
+// the condition.
+static void expect_opener(Parser *parser, TokenKind opener) {
+    expect(parser, opener);
+    resume(parser, can_resume_block, opener, NULL);
 }
 
 // Token after the current token, without consuming anything.
@@ -426,10 +526,6 @@ static Expression *parse_table_entry(Parser *parser) {
         advance(parser);
     }
     Expression *value = parse_expression(parser);
-    if (value == NULL) {
-        ast_free_expression(key);
-        return NULL;
-    }
     value->entry_name = name;
     value->entry_key = key;
     return value;
@@ -443,9 +539,6 @@ static Expression *parse_table(Parser *parser) {
 
     while (!check(parser, TOKEN_RIGHT_BRACE)) {
         *slot = parse_table_entry(parser);
-        if (*slot == NULL) {
-            break;
-        }
         slot = &(*slot)->next;
         if (!match(parser, TOKEN_COMMA)) {
             break;
@@ -461,9 +554,6 @@ static Expression *parse_table(Parser *parser) {
 static void parse_argument_list(Parser *parser, Expression *call, Expression **slot) {
     do {
         *slot = parse_expression(parser);
-        if (*slot == NULL) {
-            return; // The current token is already the end of the file.
-        }
         slot = &(*slot)->next;
     } while (match(parser, TOKEN_COMMA));
     update_height(parser, call);
@@ -586,8 +676,8 @@ static Expression *parse_text(Parser *parser) {
             break;
         }
         *slot = parse_text_value(parser);
-        if (check(parser, TOKEN_END_OF_FILE)) {
-            return text; // After an error.
+        if (parser->after_text == NULL) {
+            return text; // After an error: see leave_text.
         }
         slot = &(*slot)->next;
         parser->lexer.current = parser->current.start; // Back on the }.
@@ -602,7 +692,7 @@ static Expression *parse_text(Parser *parser) {
 
 // primary = INTEGER | FLOAT | STRING | text | "true" | "false" | "nil" | table | name
 //         | lambda | "(" expression ")" with its accesses
-// Returns NULL on error.
+// On error, gives EXPRESSION_MISSING.
 static Expression *parse_primary(Parser *parser) {
     Token token = parser->current;
 
@@ -640,17 +730,17 @@ static Expression *parse_primary(Parser *parser) {
         // No node for the parentheses: the shape of the tree is enough.
         Expression *inside = parse_expression(parser);
         expect(parser, TOKEN_RIGHT_PAREN);
-        return inside != NULL ? parse_accesses(parser, inside) : NULL;
+        return parse_accesses(parser, inside);
     }
     case TOKEN_FUNCTION:
         advance(parser);
         return parse_lambda(parser, token);
     case TOKEN_PCALL:
         report_syntax_error(parser, DIAG_PCALL_IN_EXPRESSION);
-        return NULL;
+        return ast_new_expression(EXPRESSION_MISSING, token);
     default:
         report_syntax_error(parser, DIAG_EXPECTED_EXPRESSION);
-        return NULL;
+        return ast_new_expression(EXPRESSION_MISSING, token);
     }
 }
 
@@ -720,9 +810,6 @@ static Statement *parse_pcall(Parser *parser) {
     expect(parser, TOKEN_PCALL);
     expect(parser, TOKEN_LEFT_PAREN);
     Expression *callee = parse_expression(parser);
-    if (callee == NULL) {
-        return statement;
-    }
     bool is_called = callee->kind == EXPRESSION_CALL || callee->kind == EXPRESSION_METHOD_CALL;
     if (is_called && check(parser, TOKEN_RIGHT_PAREN)) { // pcall(f(x))
         report_syntax_error(parser, DIAG_PCALL_ARGUMENTS);
@@ -790,7 +877,7 @@ static Statement *parse_if(Parser *parser, Token opener) {
     Statement *statement = ast_new_statement(STATEMENT_IF, parser->current);
     advance(parser);
     statement->value = parse_expression(parser);
-    expect(parser, TOKEN_THEN);
+    expect_opener(parser, TOKEN_THEN);
     statement->body = parse_block(parser);
 
     if (check(parser, TOKEN_ELSEIF)) {
@@ -812,7 +899,7 @@ static Statement *parse_while(Parser *parser) {
     Statement *statement = ast_new_statement(STATEMENT_WHILE, opener);
     advance(parser);
     statement->value = parse_expression(parser);
-    expect(parser, TOKEN_DO);
+    expect_opener(parser, TOKEN_DO);
     statement->body = parse_block(parser);
     expect_end(parser, opener);
     return statement;
@@ -842,7 +929,7 @@ static Statement *parse_for_each(Parser *parser, Token opener, Token first) {
     expect(parser, TOKEN_LEFT_PAREN);
     statement->value = parse_expression(parser);
     expect(parser, TOKEN_RIGHT_PAREN);
-    expect(parser, TOKEN_DO);
+    expect_opener(parser, TOKEN_DO);
     statement->body = parse_block(parser);
     expect_end(parser, opener);
     return statement;
@@ -867,7 +954,7 @@ static Statement *parse_for(Parser *parser) {
     if (match(parser, TOKEN_COMMA)) {
         statement->step = parse_expression(parser);
     }
-    expect(parser, TOKEN_DO);
+    expect_opener(parser, TOKEN_DO);
     statement->body = parse_block(parser);
     expect_end(parser, opener);
     return statement;
@@ -978,6 +1065,7 @@ static Statement *parse_assign_or_call(Parser *parser) {
         assign->value = parse_update(parser, place);
     } else {
         report_syntax_error(parser, DIAG_EXPECTED_ASSIGN_OR_CALL);
+        assign->value = ast_new_expression(EXPRESSION_MISSING, parser->current);
     }
     return assign;
 }
@@ -1023,14 +1111,15 @@ static Statement *parse_block(Parser *parser) {
 
     while (!is_at_block_end(parser)) {
         // Every nested block goes through here: a single check is enough.
+        const char *start = parser->current.start;
         enter_level(parser);
         Statement *statement = parse_statement(parser);
         leave_level(parser);
-        if (statement == NULL) {
-            break;
+        if (statement != NULL) {
+            *slot = statement;
+            slot = &statement->next;
         }
-        *slot = statement;
-        slot = &statement->next;
+        resume(parser, can_resume_block, TOKEN_END_OF_FILE, start);
     }
     return first;
 }
@@ -1103,6 +1192,7 @@ static Function *parse_extern(Parser *parser) {
     Token library = parser->current;
     if (!match(parser, TOKEN_STRING)) {
         report_syntax_error(parser, DIAG_EXPECTED_LIBRARY);
+        library = (Token){0}; // The function remains, like an ordinary one.
     }
     expect(parser, TOKEN_FUNCTION);
     Function *function = ast_new_function(expect_new_name(parser));
@@ -1151,6 +1241,7 @@ static Function *parse_function(Parser *parser) {
     parser->has_lambda = false;
     parse_signature(parser, function, false);
     function->contracts = parse_contracts(parser);
+    resume(parser, can_resume_block, TOKEN_END_OF_FILE, NULL);
     function->body = parse_block(parser);
     function->has_lambda = parser->has_lambda;
     expect_end(parser, opener);
@@ -1171,6 +1262,7 @@ static Expression *parse_lambda(Parser *parser, Token name) {
     int outer_tallest = parser->tallest;
     parser->tallest = 0;
     parse_signature(parser, lambda, true);
+    resume(parser, can_resume_block, TOKEN_END_OF_FILE, NULL);
     lambda->body = parse_block(parser);
     expect_end(parser, opener);
     expression->height = parser->tallest + 1;
@@ -1213,13 +1305,20 @@ Function *parser_parse_instance(Diagnostics *diagnostics, const Function *generi
     return instance;
 }
 
+// An import, a function, a type... of the whole file.
+static void resume_module(Parser *parser, const char *start) {
+    resume(parser, can_resume_module, TOKEN_END_OF_FILE, start);
+}
+
 // module = {import} {["export"] function | ["export"] extern function
 //          | ["export"] type declaration | local}
-bool parser_parse(Diagnostics *diagnostics, Module *module, TypeList *types) {
+bool parser_parse(Diagnostics *diagnostics, Module *module, TypeList *types,
+                  bool is_tolerant) {
     Parser parser = {.diagnostics = diagnostics,
                      .lexer = lexer_create(module->source, module->length),
                      .types = types,
-                     .module = module};
+                     .module = module,
+                     .is_tolerant = is_tolerant};
     parser.current = next_valid_token(&parser);
 
     // Same principle as in parse_block.
@@ -1228,10 +1327,13 @@ bool parser_parse(Diagnostics *diagnostics, Module *module, TypeList *types) {
     Statement **global = &module->globals;
     Import **import = &module->imports;
     while (check(&parser, TOKEN_IMPORT)) {
+        const char *start = parser.current.start;
         *import = parse_import(&parser);
         import = &(*import)->next;
+        resume_module(&parser, start);
     }
     while (!check(&parser, TOKEN_END_OF_FILE)) {
+        const char *start = parser.current.start;
         bool is_exported = match(&parser, TOKEN_EXPORT);
         if (check(&parser, TOKEN_FUNCTION) || check(&parser, TOKEN_EXTERN)) {
             *function = check(&parser, TOKEN_FUNCTION) ? parse_function(&parser)
@@ -1253,6 +1355,7 @@ bool parser_parse(Diagnostics *diagnostics, Module *module, TypeList *types) {
         } else {
             report_syntax_error(&parser, DIAG_EXPECTED_DECLARATION);
         }
+        resume_module(&parser, start);
     }
     return !has_error(&parser);
 }

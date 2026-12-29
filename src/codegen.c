@@ -2209,6 +2209,8 @@ static LLVMValueRef generate_unconverted(Codegen *codegen, const Expression *exp
     case EXPRESSION_FIELD:
     case EXPRESSION_INDEX:
         return generate_access(codegen, expression, false);
+    case EXPRESSION_MISSING:
+        break;
     }
     return NULL;
 }

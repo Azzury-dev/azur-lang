@@ -263,3 +263,21 @@ So the priorities are the library and `x or value`, before the shortcuts.
 | Installer | Inno Setup, for the current user | No administrator rights. It is free and already on the computers of GitHub. |
 | `azur --version` of a candidate | `1.1.0`, without `-rc1` | As for v1.0. The final tag builds the files again, with the latest LLVM 23: try them too. |
 | Test left out on Windows | Only with a reason, printed by the tests | An absence without a word would look like a success. |
+
+## v1.2
+
+| Subject | Decision | Reason |
+| --- | --- | --- |
+| Language server | A command of azur, `azur lsp` | The same lexer, parser and checker: an editor can never disagree with the compiler. Nothing else to install. |
+| Change of a file | Everything is analyzed again | A few milliseconds for 1,000 lines. An incremental analysis is where the bugs of the other servers are. |
+| Incomplete code | A `_` added at the cursor, then the normal analysis | No second parser that guesses. |
+| Errors after a syntax error | The parser goes on only for an editor | `azur check` keeps one syntax error at a time, as promised by v1. |
+| Names and types in a file with a syntax error | Not reported | What was skipped could declare them: the errors would be false. |
+| Methods after a dot | Suggested, the dot becomes a colon | Many languages write a dot. The error would come just after. |
+| Renaming | Checked by analyzing the result, refused in doubt | A wrong renaming damages several files at once. |
+| Renaming with an error in another file | Refused if this file contains the name | Its uses cannot all be known. |
+| Files searched for a renaming | The folder of `azur.toml`, without `pkg/` nor the folders that start with a dot. 20,000 entries at most | The packages come from elsewhere. Without `azur.toml`, the folder could be the whole disk. |
+| JSON and protocol | Written by hand, in `json.c` and `lsp.c` | No dependency other than LLVM and libc. The part that is needed is small. |
+| VS Code extension | No npm package: `client.js` replaces `vscode-languageclient` | No build step, nothing to update. It is about 130 lines. This replaces the single file of v0.8. |
+| azur missing or too old in VS Code | One message, colors and snippets stay | The extension can be updated before azur. |
+| Zed | A setting that borrows the Lua extension | Zed requires a Tree-sitter grammar for a language: too much for v1.2. |

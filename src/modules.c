@@ -48,9 +48,16 @@ static char *find_project_folder(const char *main_path) {
     }
 }
 
+// For azur lsp, what follows is only read to help the user: the errors stay those of azur check,
+// which stops at the first file that is wrong. Returns success.
+static bool mute_after_failure(Diagnostics *diagnostics, bool success) {
+    diagnostics->is_muted = diagnostics->is_muted || (diagnostics->is_kept && !success);
+    return success;
+}
+
 // The reason was written as text. Whoever reads the JSON must also see an error.
 static void report_wrong_project(Diagnostics *diagnostics) {
-    if (diagnostics->json) {
+    if (diagnostics->json || diagnostics->is_kept) {
         SourcePosition whole_file = {diagnostics, 0, 0};
         const char *name = "azur.toml";
         diagnostic_report_source(whole_file, DIAG_UNREADABLE_PROJECT,
@@ -190,10 +197,20 @@ static bool load_imports(Diagnostics *diagnostics, Program *program, Module *mod
 static bool parse_module(Diagnostics *diagnostics, Program *program, Module *module) {
     diagnostics->file = module->file;
     module->is_loading = true;
-    bool success = parser_parse(diagnostics, module, &program->types) &&
-                   load_imports(diagnostics, program, module);
+    bool is_tolerant = program->editor.is_tolerant;
+    bool success = mute_after_failure(
+        diagnostics, parser_parse(diagnostics, module, &program->types, is_tolerant));
+    if (success || is_tolerant) {
+        success = load_imports(diagnostics, program, module) && success;
+    }
     module->is_loading = false;
     return success;
+}
+
+static char *read_source(const Program *program, const char *path, size_t *length) {
+    const EditorRequest *editor = &program->editor;
+    return editor->read != NULL ? editor->read(editor->read_context, path, length)
+                                : read_file(path, length);
 }
 
 // m is the mathematical part of the C library, present everywhere.
@@ -235,7 +252,7 @@ static bool check_libraries(Diagnostics *diagnostics, const Module *module) {
 static bool load_new_module(SourcePosition position, Program *program, Module *importer,
                             Import *import, const Location *location) {
     size_t length;
-    char *source = read_file(location->path, &length);
+    char *source = read_source(program, location->path, &length);
     if (source == NULL) {
         free(location->path);
         free(location->package_folder);
@@ -251,8 +268,9 @@ static bool load_new_module(SourcePosition position, Program *program, Module *i
            check_libraries(position.diagnostics, module);
 }
 
-static bool load_import(Diagnostics *diagnostics, Program *program, Module *importer,
-                        Import *import) {
+// Returns false if import->module cannot be used, or is still NULL.
+static bool find_or_load(Diagnostics *diagnostics, Program *program, Module *importer,
+                         Import *import) {
     diagnostics->file = importer->file; // Another import may have changed it.
     SourcePosition position = {diagnostics, import->path.line, import->path.column};
     Location location = {0};
@@ -265,18 +283,32 @@ static bool load_import(Diagnostics *diagnostics, Program *program, Module *impo
     free(location.package_folder);
     if (success && import->module->is_loading) {
         diagnostic_report_source(position, DIAG_IMPORT_CYCLE, token_text(import->path));
+        import->module = NULL;
         return false;
     }
     return success;
 }
 
+static bool load_import(Diagnostics *diagnostics, Program *program, Module *importer,
+                        Import *import) {
+    bool success = mute_after_failure(diagnostics,
+                                      find_or_load(diagnostics, program, importer, import));
+    if (import->module == NULL && program->editor.is_tolerant) {
+        // An empty file in its place: the checker needs one.
+        import->module = ast_new_module(program, format_text("%s", ""), allocate(1), importer);
+    }
+    return success;
+}
+
 static bool load_imports(Diagnostics *diagnostics, Program *program, Module *module) {
+    bool success = true;
     for (Import *import = module->imports; import != NULL; import = import->next) {
-        if (!load_import(diagnostics, program, module, import)) {
+        success = load_import(diagnostics, program, module, import) && success;
+        if (!success && !program->editor.is_tolerant) {
             return false;
         }
     }
-    return true;
+    return success;
 }
 
 // Adds at the end of the program a file that nobody imports, without analyzing its
@@ -284,7 +316,7 @@ static bool load_imports(Diagnostics *diagnostics, Program *program, Module *mod
 static Module *add_file(Diagnostics *diagnostics, Program *program, const char *path) {
     diagnostics->file = path;
     size_t length;
-    char *source = read_file(path, &length);
+    char *source = read_source(program, path, &length);
     if (source == NULL) {
         diagnostic_report_unreadable_file(diagnostics);
         return NULL;
@@ -311,16 +343,27 @@ bool modules_load(Diagnostics *diagnostics, Program *program, const char *librar
     program->library = library;
     program->project_folder = find_project_folder(main_path);
     diagnostics->file = main_path;
-    if ((program->project_folder != NULL &&
-         !check_project(diagnostics, program->project_folder)) ||
-        !load_prelude(diagnostics, program)) {
+    bool success = program->project_folder == NULL ||
+                   mute_after_failure(diagnostics,
+                                      check_project(diagnostics, program->project_folder));
+    if ((!success && !program->editor.is_tolerant) || !load_prelude(diagnostics, program)) {
         return false;
     }
     Module *module = add_file(diagnostics, program, main_path);
-    return module != NULL && parse_module(diagnostics, program, module);
+    return module != NULL && parse_module(diagnostics, program, module) && success;
 }
 
 bool modules_load_alone(Diagnostics *diagnostics, Program *program, const char *path) {
     Module *module = add_file(diagnostics, program, path);
-    return module != NULL && parser_parse(diagnostics, module, &program->types);
+    return module != NULL && parser_parse(diagnostics, module, &program->types, false);
+}
+
+bool modules_parse_text(Diagnostics *diagnostics, Program *program, const char *path,
+                        const char *text, size_t length) {
+    diagnostics->file = path;
+    char *source = allocate(length + 1); // Filled with zeros.
+    memcpy(source, text, length);
+    Module *module = ast_new_module(program, strdup(path), source, NULL);
+    module->length = length;
+    return parser_parse(diagnostics, module, &program->types, false);
 }

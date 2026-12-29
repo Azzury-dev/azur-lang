@@ -237,6 +237,7 @@ The development environment is Linux, with GCC and LLVM. The Windows version is 
 | `azur check main.azr` | Checks without compiling |
 | `azur check main.azr --json` | Checks without compiling, errors as JSON |
 | `azur fmt main.azr` | Formats the file |
+| `azur lsp` | Answers an editor: errors, suggestions, documentation, renaming |
 | `azur --llvm main.azr` | Prints the generated LLVM code, before optimization |
 | `azur --tree main.azr` | Prints the tree of the program without checking types, to understand or debug |
 
@@ -282,7 +283,8 @@ Each version must compile real programs before moving to the next.
 13. **v1.0-rc4**: words reserved for later, tables of options in `std/http` and `std/websocket`.
 14. **v1.0**: published on 28 December 2026, after Robin's trial with the real Discord.
 15. **v1.1**: Windows, published files for both systems, made by GitHub.
-16. **Afterwards**: Luau transpiler for Roblox, then a compiler rewritten in Azur, able to compile itself.
+16. **v1.2**: language server `azur lsp`, used by the VS Code extension.
+17. **Afterwards**: Luau transpiler for Roblox, then a compiler rewritten in Azur, able to compile itself.
 
 ### Details of v0
 
@@ -546,6 +548,19 @@ The specification assumes an answer to each of these points. They remain to be c
 - [x] Methods: `function Player.heal(self: Player, …)` is the only writing, frozen by v1.0.
 - [x] Modules: `export` and `import … as …`, in v0.3.
 - [x] Compiler messages: in English.
+
+### Editors, in v1.2
+
+`azur lsp` follows the Language Server Protocol, on the standard input and output. How to use it: `docs/editors.md`.
+
+- **Requests**: `completion`, `hover`, `signatureHelp`, `definition`, `prepareRename`, `rename`, `formatting`. Another one gets the error -32601.
+- **Errors**: those of `azur check`, with the same codes, and those that follow a syntax error if they can be trusted. The names and the types are not reported in a file with a syntax error: they could be false.
+- **Errors of an imported file**: shown on its `import`. The text open in the editor counts, not the one of the disk.
+- **Broken files**: the server always answers. `bob.` alone on a line gives the fields and the methods of `bob`.
+- **Methods**: also suggested after a dot, which becomes a colon.
+- **Renaming**: a variable, a function, a method, a field, a type or the name of an import, in the project (the folder of `azur.toml`, otherwise the one of the file). Refused for what belongs to Azur, to a package or to a C library, if the result has a new error, and if a name then designates something else.
+- **Documentation**: the lines `--` just above a declaration, and the comment that follows a field on its line.
+- `azur build`, `run` and `check` do not change: they still stop at the first syntax error.
 
 ### Windows, in v1.1
 

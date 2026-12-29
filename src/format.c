@@ -27,7 +27,7 @@ typedef struct {
 } Opening;
 
 typedef struct {
-    FormattedText output;
+    Text output;
     Opening *openings; // The last one opened is at the end.
     size_t opening_count;
     size_t opening_capacity;
@@ -38,29 +38,14 @@ typedef struct {
 
 // --- Produced text ---
 
-// Always keeps a '\0' after the text, required by the lexer.
-static void append(FormattedText *text, const char *bytes, size_t length) {
-    if (text->length + length >= text->capacity) {
-        text->capacity = 2 * (text->length + length) + 1;
-        char *larger = allocate(text->capacity);
-        if (text->bytes != NULL) {
-            memcpy(larger, text->bytes, text->length);
-        }
-        free(text->bytes);
-        text->bytes = larger;
-    }
-    memcpy(text->bytes + text->length, bytes, length);
-    text->length += length;
-}
-
 // Starts a line. line_breaks counts the author's line breaks: we keep at
 // most one blank line, and none at the start of the file.
 static void begin_line(Formatter *formatter, int line_breaks, size_t indent) {
     if (formatter->output.length > 0) {
-        append(&formatter->output, "\n\n", line_breaks > 1 ? 2 : 1);
+        text_add(&formatter->output, "\n\n", line_breaks > 1 ? 2 : 1);
     }
     for (size_t i = 0; i < indent * INDENT_WIDTH; i++) {
-        append(&formatter->output, " ", 1);
+        text_add(&formatter->output, " ", 1);
     }
     formatter->line_indent = indent;
 }
@@ -69,7 +54,7 @@ static void begin_line(Formatter *formatter, int line_breaks, size_t indent) {
 
 // Text of the program with shorter assignments, and where we are in the original.
 typedef struct {
-    FormattedText output;
+    Text output;
     const char *position; // Everything before is already in output.
 } Shortener;
 
@@ -128,10 +113,10 @@ static void shorten_assign(Shortener *shortener, const Statement *assign) {
     }
     const char *after = assign->operator.start + assign->operator.length;
     if (is_same_place(assign, after, update->token.start)) {
-        append(&shortener->output, shortener->position,
+        text_add(&shortener->output, shortener->position,
                (size_t)(assign->operator.start - shortener->position));
-        append(&shortener->output, update->token.start, update->token.length);
-        append(&shortener->output, "=", 1);
+        text_add(&shortener->output, update->token.start, update->token.length);
+        text_add(&shortener->output, "=", 1);
         shortener->position = update->token.start + update->token.length;
     }
 }
@@ -165,7 +150,7 @@ static void shorten_block(Shortener *shortener, const Statement *statement) {
     }
 }
 
-static FormattedText shorten_assignments(const Module *module) {
+static Text shorten_assignments(const Module *module) {
     Shortener shortener = {.position = module->source};
     const Function *function = module->functions;
     const Statement *global = module->globals;
@@ -180,7 +165,7 @@ static FormattedText shorten_assignments(const Module *module) {
         }
     }
     const char *end = module->source + module->length;
-    append(&shortener.output, shortener.position, (size_t)(end - shortener.position));
+    text_add(&shortener.output, shortener.position, (size_t)(end - shortener.position));
     return shortener.output;
 }
 
@@ -366,9 +351,9 @@ static const char *write_comment(Formatter *formatter, const char *start, const 
     if (formatter->output.length == 0 || line_breaks > 0) {
         begin_line(formatter, line_breaks, content_indent(formatter));
     } else {
-        append(&formatter->output, " ", 1);
+        text_add(&formatter->output, " ", 1);
     }
-    append(&formatter->output, start, (size_t)(last - start));
+    text_add(&formatter->output, start, (size_t)(last - start));
     return line_end;
 }
 
@@ -392,9 +377,9 @@ static void write_token(Formatter *formatter, Token token, Token next, int line_
     if (formatter->output.length == 0 || line_breaks > 0) {
         begin_line(formatter, line_breaks, token_indent(formatter, token));
     } else if (needs_space(formatter, token, next)) {
-        append(&formatter->output, " ", 1);
+        text_add(&formatter->output, " ", 1);
     }
-    append(&formatter->output, token.start, token.length);
+    text_add(&formatter->output, token.start, token.length);
 
     if (is_closer(token.kind) && formatter->opening_count > 0) {
         formatter->opening_count--;
@@ -409,7 +394,7 @@ static void write_token(Formatter *formatter, Token token, Token next, int line_
 
 // --- Verification ---
 
-static bool has_same_tokens(const char *source, size_t length, const FormattedText *text) {
+static bool has_same_tokens(const char *source, size_t length, const Text *text) {
     Lexer first = lexer_create(source, length);
     Lexer second = lexer_create(text->bytes, text->length);
     Token left;
@@ -427,7 +412,7 @@ static bool has_same_tokens(const char *source, size_t length, const FormattedTe
 // Compares everything except spaces: the comments, which the lexer does not give, are
 // therefore all there.
 static bool has_same_characters(const char *source, size_t length,
-                                const FormattedText *text) {
+                                const Text *text) {
     size_t i = 0;
     size_t j = 0;
     while (true) {
@@ -448,9 +433,9 @@ static bool has_same_characters(const char *source, size_t length,
     }
 }
 
-static FormattedText lay_out(const char *source, size_t length) {
+static Text lay_out(const char *source, size_t length) {
     Formatter formatter = {0};
-    append(&formatter.output, "", 0); // An empty file gives an empty text, not NULL.
+    text_add(&formatter.output, "", 0); // An empty file gives an empty text, not NULL.
     Lexer lexer = lexer_create(source, length);
     length -= (size_t)(lexer.current - source); // The lexer can skip a mark at the start.
     source = lexer.current;
@@ -468,7 +453,7 @@ static FormattedText lay_out(const char *source, size_t length) {
     }
     write_comments(&formatter, position, source + length);
     if (formatter.output.length > 0) {
-        append(&formatter.output, "\n", 1);
+        text_add(&formatter.output, "\n", 1);
     }
     free(formatter.openings);
 
@@ -481,9 +466,9 @@ static FormattedText lay_out(const char *source, size_t length) {
     return formatter.output;
 }
 
-FormattedText format_module(const Module *module) {
-    FormattedText shortened = shorten_assignments(module);
-    FormattedText result = lay_out(shortened.bytes, shortened.length);
+Text format_module(const Module *module) {
+    Text shortened = shorten_assignments(module);
+    Text result = lay_out(shortened.bytes, shortened.length);
     free(shortened.bytes);
     if (uses_crlf(module->source)) { // Written by a Windows editor: it stays so.
         char *text = copy_with_line_ends(result.bytes, &result.length, true);

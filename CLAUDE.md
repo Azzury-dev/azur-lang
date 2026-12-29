@@ -32,6 +32,9 @@ understand, not the cleverest one.
   - packages.c: azur init, add, remove, install and update.
   - project.c: reads and writes azur.toml and azur.lock.
   - source.c: where packages come from (git, local folder).
+  - lsp.c: azur lsp, the server for the editors. Helped by documents.c (open files),
+    names.c, describe.c, cursor.c, completion.c, rename.c, locations.c, json.c.
+  - text.c: a text built piece by piece.
   - files.c, sha256.c, version.c: files and folders, fingerprints, version numbers.
 - runtime/prelude.azr: functions provided by Azur, written in Azur.
 - runtime/std/*.azr: what `import "std/..."` gives: json, file, math, time,
@@ -45,7 +48,7 @@ understand, not the cleverest one.
 - windows/: manifest, installer and libraries given with azur.exe.
 - release/: makes the files that users download. docs/releasing.md: how to publish a version.
 - packages/discord/: the discord package. examples/discord_bot/: its bot.
-- editors/vscode/: colors and errors in VS Code. .github/workflows/: tests at each push.
+- editors/vscode/: the VS Code extension, a client of azur lsp. .github/workflows/: tests at each push.
 - examples/: programs to try. benchmarks/: comparison programs and their results.
 - Short functions (aim for 40 lines at most), one job each.
 - Explicit names.

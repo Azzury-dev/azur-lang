@@ -90,7 +90,8 @@ azur fmt main.azr                tidies up the file
 azur add user/repo               adds a package
 ```
 
-For VS Code, see [editors/vscode](editors/vscode/README.md).
+For VS Code, see [editors/vscode](editors/vscode/README.md). For Neovim, Zed and the others,
+[docs/editors.md](docs/editors.md).
 
 ## What it has
 

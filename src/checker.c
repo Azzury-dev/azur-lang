@@ -25,12 +25,6 @@ static SourcePosition error_at(const Checker *checker, Token token) {
 
 // --- Lookup ---
 
-bool same_name(Token a, Token b) {
-    // memcmp refuses NULL, which an absent name holds (length 0).
-    return a.length == b.length &&
-           (a.length == 0 || memcmp(a.start, b.start, a.length) == 0);
-}
-
 typedef struct {
     Token name;
     Builtin builtin;
@@ -208,6 +202,14 @@ Variable *find_variable(const Checker *checker, Token name) {
 }
 
 // --- Variables ---
+
+// Keeps the variables visible where the user of an editor writes.
+static void notice_cursor(Checker *checker, Token token) {
+    EditorRequest *editor = &checker->program->editor;
+    if (editor->cursor != NULL && token.start == editor->cursor) {
+        editor->visible = checker->variables;
+    }
+}
 
 static void report_unknown_variable(Checker *checker, Token name) {
     // A file-level local that is not visible is declared further down: it is computed later.
@@ -1674,6 +1676,7 @@ static const Type *check_value(Checker *checker, Expression *expression) {
 static const Type *check_value_as(Checker *checker, Expression *expression,
                                   const Type *expected) {
     const Type *type = &type_unknown;
+    notice_cursor(checker, expression->token);
 
     switch (expression->kind) {
     case EXPRESSION_INTEGER:
@@ -1724,6 +1727,8 @@ static const Type *check_value_as(Checker *checker, Expression *expression,
         break;
     case EXPRESSION_INDEX:
         type = check_index(checker, expression);
+        break;
+    case EXPRESSION_MISSING:
         break;
     }
 
@@ -1845,9 +1850,11 @@ static void check_assign_variable(Checker *checker, Statement *statement) {
             report_unknown_variable(checker, statement->token);
         }
         // Probably a forgotten local: we declare the variable, so as not to
-        // report each of its following uses.
-        declare_variable(checker, &statement->variable, statement->token,
-                         &type_unknown);
+        // report each of its following uses. Not for a name alone, being written in an editor.
+        if (statement->value->kind != EXPRESSION_MISSING) {
+            declare_variable(checker, &statement->variable, statement->token,
+                             &type_unknown);
+        }
         return;
     }
     statement->place->variable = capture_variable(checker->function, variable);
@@ -2068,6 +2075,7 @@ static void check_return(Checker *checker, Statement *statement) {
 }
 
 static void check_statement(Checker *checker, Statement *statement) {
+    notice_cursor(checker, statement->token);
     switch (statement->kind) {
     case STATEMENT_LOCAL:
         check_local(checker, statement);
@@ -2529,6 +2537,27 @@ static void check_bodies(Checker *checker, const Module *module) {
             check_body(checker, function);
         }
     }
+}
+
+// --- For azur lsp ---
+
+const char *checker_builtin_name(size_t index) {
+    return index < builtin_count ? builtin_names[index].name.start : NULL;
+}
+
+const char *checker_type_name(size_t index) {
+    return index < basic_type_count ? basic_types[index].name.start : NULL;
+}
+
+const Function *checker_next_visible(const Program *program, const Module *module,
+                                     const Function *previous, bool is_generic) {
+    const Checker checker = {.modules = program->modules, .module = module};
+    return next_visible(&checker, previous, is_generic);
+}
+
+bool checker_accepts_receiver(const Function *method, const Type *type) {
+    return method->is_generic ? method->receiver->kind == type->kind
+                              : same_type(method->receiver, type);
 }
 
 bool checker_check(Diagnostics *diagnostics, Program *program, bool must_run) {

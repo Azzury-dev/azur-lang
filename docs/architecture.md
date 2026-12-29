@@ -1,6 +1,6 @@
 # Compiler architecture
 
-State: v1.1.
+State: v1.2.
 
 ## Tools used
 
@@ -58,6 +58,8 @@ operation is in parentheses: `1 + 2 * 3` is printed `(1 + (2 * 3))`. An
 - At the first syntax error, the current token becomes the end of the file:
   all the functions in progress finish by themselves. A single syntax error
   is therefore reported per compilation.
+- For an editor (`is_tolerant`), it goes on after an error: it skips to a line where a statement or
+  a declaration can start again. See "The language server".
 - The tree has at most `AST_MAX_DEPTH` levels (`ast.h`). Beyond that, error E0019
   prevents the recursive functions from exhausting the stack. `enter_level` counts
   parentheses and blocks, `update_height` the long chains `1 + 1 + ...`.
@@ -377,10 +379,45 @@ the `diagnostic_report_...` function whose shape fits.
 
 - `make install` copies what `build/` contains and programs need into `~/.local/lib/azur`, with a
   link in `~/.local/bin`. `main.c` finds these files beside the real executable.
-- `editors/vscode`: `syntaxes/` for the colors, `extension.js` for the errors, which runs
-  `azur check --json`. A new keyword is added in the list of `syntaxes/azur.tmLanguage.json`.
+- `editors/vscode`: `syntaxes/` for the colors, `snippets/`, `client.js` which talks with `azur lsp`, and
+  `extension.js` which connects it to VS Code. A new keyword is added in the list of
+  `syntaxes/azur.tmLanguage.json`; `azur lsp` suggests it by itself.
 - `.github/workflows/tests.yml` runs the tests on both systems at each push, makes the files to
   download and tries them. `release.yml` publishes them: see `docs/releasing.md`.
+
+## The language server
+
+```
+editor → lsp.c → documents.c → modules.c → lexer.c → parser.c → checker.c → answer
+```
+
+`azur lsp` uses the same steps as `azur check`. At each change of a text, `documents.c` analyzes the
+whole file and its imports again: a few milliseconds for 1,000 lines. Nothing is kept from one
+analysis to the next, so nothing can be out of date.
+
+- `lsp.c`: reads the messages, calls one function per request, writes the answers.
+- `json.c`, `text.c`: read JSON, build a text piece by piece.
+- `locations.c`: lines and columns of the editor, addresses `file://`.
+- `documents.c`: the open files and their `Analysis`: a `Program` and its errors.
+- `names.c`: walks the checked tree, and gives each name with what it designates. Hover, definition
+  and renaming all use it. A new kind of node that contains a name must be added there.
+- `describe.c`: the text shown for a name. A new function known by the checker (`print`...) must be
+  added to `builtins`.
+- `cursor.c`: what is around the cursor, read from the tokens: comment, string, call.
+- `completion.c`: adds a `_` at the cursor and analyzes this text. `bob.` becomes `bob._`: the node called `_`
+  says what is expected there.
+- `rename.c`: finds the uses in the files of the project, then analyzes them again with the new name before
+  answering.
+
+`EditorRequest`, in `ast.h`, is what the other steps know of the editor:
+
+- `is_tolerant`: the parser and `modules.c` go on after an error. A missing value is an
+  `EXPRESSION_MISSING`, an import not found is an empty module. The errors that follow from it are hidden
+  (`is_muted`).
+- `read`: gives the text of an open file, instead of the one of the disk.
+- `cursor` and `visible`: the checker notes there the variables seen from the cursor.
+
+To add a request: see the top of `lsp.c`.
 
 ## Linux and Windows
 
@@ -408,7 +445,8 @@ certificates: it accepts the wrong ones.
 
 ## The tests
 
-- `make test`: runs everything.
+- `make test`: runs everything. `make -j8 test` runs several scripts together, each in its own folder of
+  `build/`.
 - `make asan`: the same with AddressSanitizer, which finds leaks and invalid
   accesses.
 - `make valgrind`: looks for the same problems with Valgrind, in
@@ -426,6 +464,11 @@ certificates: it accepts the wrong ones.
 - `tests/run_leaks.sh`: runs `tests/programs/` under Valgrind. Any new counted
   value needs a program here, with `return` and `break`.
 - `tests/run_format.sh`: `azur fmt` on `tests/format/`, then on all the files of the project.
+- `tests/run_lsp.sh`: `azur lsp`, with an imitation of an editor in Python.
+  - `tests/lsp/protocol.py`: the answers. `test_same_errors_as_check` compares it to `tests/errors/`.
+  - `tests/lsp/stress.py`: files cut at random, memory, less than 100 ms for 1,000 lines. A file that stops
+    the server stays in `build/`, and the message says where.
+- `tests/run_extension.sh`: the VS Code extension, with an imitation of VS Code and Node.
 - `tests/run_guide.sh`: compiles and runs the examples of `docs/ai-guide.md`.
 - `tests/run_build.sh`: difficult file names, temporary files.
 - `tests/run_installed.sh` and `tests/windows/installed.py`: the published files, as a user has them.

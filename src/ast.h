@@ -85,6 +85,8 @@ typedef enum {
     EXPRESSION_FIELD,    // token: the field name; left (the table)
     EXPRESSION_INDEX,    // token: [; left (array or dictionary), right (index or key)
     EXPRESSION_OLD_VALUE, // In t[i] += 1, the value of t[i] before the change; place
+    EXPRESSION_MISSING,  // A value that the parser expected and did not find. Never reaches
+                         // codegen.c, since it comes with an error.
 } ExpressionKind;
 
 typedef struct Expression Expression;
@@ -235,6 +237,20 @@ struct Module {
     void *file_name; // [codegen] The path, for runtime errors.
 };
 
+// Gives the content of a file, like read_file in files.h.
+typedef char *SourceReader(void *context, const char *path, size_t *length);
+
+// What azur lsp asks of the steps before codegen.c. All empty for the other commands.
+typedef struct {
+    // After an error, the next steps still run, to know what the rest of the file means. Only
+    // the errors that azur check would give are kept.
+    bool is_tolerant;
+    SourceReader *read; // The text of the editor, perhaps not saved yet. Otherwise NULL.
+    void *read_context;
+    const char *cursor; // The name being written, in the source of the main file, or NULL.
+    const Variable *visible; // [checker] The variables that cursor sees, chained by previous.
+} EditorRequest;
+
 typedef struct {
     Module *modules; // The prelude, the imported files, then the main file.
     const char *library; // Folder of prelude.azr and std, with its final /. Not owned.
@@ -242,7 +258,10 @@ typedef struct {
     bool has_pcall; // [checker] An error can make functions return, instead of stopping.
     bool has_callbacks; // [checker] An extern function can call Azur functions.
     TypeList types; // All the types written in the program or inferred.
+    EditorRequest editor;
 } Program;
+
+bool same_name(Token a, Token b);
 
 // These functions never return NULL: if memory runs out, the
 // compiler stops with a message.

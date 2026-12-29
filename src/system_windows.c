@@ -32,6 +32,7 @@ static void restore_terminal(void) {
 
 void system_start(void) {
     // The same bytes as on Linux: no \r added before \n.
+    _setmode(_fileno(stdin), _O_BINARY);
     _setmode(_fileno(stdout), _O_BINARY);
     _setmode(_fileno(stderr), _O_BINARY);
     previous_code_page = GetConsoleOutputCP();

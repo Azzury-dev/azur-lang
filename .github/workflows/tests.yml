@@ -25,7 +25,7 @@ jobs:
       DEBUGINFOD_URLS: https://debuginfod.archlinux.org
     steps:
       - name: Install the tools
-        run: pacman -Syu --noconfirm base-devel llvm curl git python valgrind debuginfod openssl
+        run: pacman -Syu --noconfirm base-devel llvm curl git python valgrind debuginfod openssl nodejs
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -135,6 +135,7 @@ jobs:
         run: |
           version=$(release/version.sh "$TAG")
           node --check editors/vscode/extension.js
+          node --check editors/vscode/client.js
           make vscode
           mv build/azur.vsix "build/azur-$version.vsix"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
