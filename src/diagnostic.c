@@ -92,7 +92,7 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_WRONG_BOUND] = {"E0123", "wrong type for a bound or the step of"},
     [DIAG_DUPLICATE_TYPE] = {"E0124", "type already defined"},
     [DIAG_REDEFINED_TYPE] = {"E0125", "type provided by Azur, cannot be redefined"},
-    [DIAG_DUPLICATE_FIELD] = {"E0126", "field already written in this table"},
+    [DIAG_DUPLICATE_FIELD] = {"E0126", "this field is already written"},
     [DIAG_UNKNOWN_FIELD] = {"E0127", "unknown field"},
     [DIAG_MISSING_FIELD] = {"E0128", "missing value for field"},
     [DIAG_UNNAMED_FIELD] = {"E0129", "expected a field name (field = value) in a table of type"},

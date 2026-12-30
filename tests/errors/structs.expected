@@ -1,4 +1,4 @@
-tests/errors/structs.azr:1:34: error E0126: field already written in this table: 'x' (line 1)
+tests/errors/structs.azr:1:34: error E0126: this field is already written: 'x' (line 1)
 tests/errors/structs.azr:2:6: error E0124: type already defined: 'A' (line 1)
 tests/errors/structs.azr:3:6: error E0125: type provided by Azur, cannot be redefined: 'int'
 tests/errors/structs.azr:4:21: error E0103: unknown type: 'Unknown'
@@ -7,7 +7,7 @@ tests/errors/structs.azr:11:13: error E0130: this table needs a type (local t: N
 tests/errors/structs.azr:12:18: error E0131: table given instead of a value of type: 'int'
 tests/errors/structs.azr:13:22: error E0132: wrong type for field 'x': expected int, got float
 tests/errors/structs.azr:13:39: error E0127: unknown field: 'nmae'
-tests/errors/structs.azr:13:51: error E0126: field already written in this table: 'x' (line 13)
+tests/errors/structs.azr:13:51: error E0126: this field is already written: 'x' (line 13)
 tests/errors/structs.azr:14:18: error E0129: expected a field name (field = value) in a table of type: 'A'
 tests/errors/structs.azr:14:21: error E0129: expected a field name (field = value) in a table of type: 'A'
 tests/errors/structs.azr:15:11: error E0127: unknown field: 'nama', did you mean 'name'?

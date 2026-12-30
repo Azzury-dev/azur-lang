@@ -14,7 +14,6 @@
 #include <errno.h>
 #include <poll.h>
 #include <signal.h>
-#include <stdio.h>
 #include <termios.h>
 #include <time.h>
 #include <unistd.h>
@@ -56,6 +55,7 @@ static void start_reading(Terminal *terminal) {
     }
     struct termios mode = terminal->mode;
     mode.c_lflag &= ~(tcflag_t)(ICANON | ECHO);
+    mode.c_iflag &= ~(tcflag_t)IXON; // Otherwise Ctrl-S would freeze the output.
     mode.c_cc[VMIN] = 1;
     mode.c_cc[VTIME] = 0;
     tcsetattr(STDIN_FILENO, TCSANOW, &mode);
@@ -70,6 +70,9 @@ static void stop_reading(const Terminal *terminal) {
 }
 
 static int read_terminal_byte(void *context, bool is_rest) {
+    if (received != 0) { // It came in the middle of a key: no other wait.
+        return AZUR_NO_BYTE;
+    }
     const Terminal *terminal = context;
     struct pollfd input = {.fd = STDIN_FILENO, .events = POLLIN};
     const struct timespec rest = {.tv_nsec = REST_MILLISECONDS * 1000000L};
@@ -81,17 +84,10 @@ static int read_terminal_byte(void *context, bool is_rest) {
     return count > 0 && read(STDIN_FILENO, &byte, 1) == 1 ? byte : AZUR_NO_BYTE;
 }
 
-static int read_file_byte(void *context, bool is_rest) {
-    (void)context;
-    (void)is_rest;
-    int byte = getchar(); // Shares what read_line has already read in advance.
-    return byte != EOF ? byte : AZUR_NO_BYTE;
-}
-
 bool azur_sys_read_key(char *key) {
     Terminal terminal;
     if (tcgetattr(STDIN_FILENO, &terminal.mode) != 0) {
-        return azur_key_from_bytes(read_file_byte, NULL, key);
+        return azur_key_from_file(key);
     }
     while (true) {
         start_reading(&terminal);

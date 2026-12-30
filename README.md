@@ -37,7 +37,7 @@ Alice has 30 HP
 {"winner":"Bob"}
 ```
 
-**State**: version 1.1. A program that compiles today will continue to compile and to give the same
+**State**: version 1.3. A program that compiles today will continue to compile and to give the same
 result with every 1.x version: see [docs/v1-freeze.md](docs/v1-freeze.md).
 
 **Designed by Azzury, written with AI assistance.** The code is reviewed by a human and aims to be
@@ -142,7 +142,7 @@ neither uses `discord.py` or `discord.js`.
 - One thread. Network requests wait for their end.
 - No generics for your own types and functions, only for those of the library.
 - A `string` contains bytes: `#"é"` is 2.
-- No debugger, no language server. A young language has bugs.
+- No debugger. A young language has bugs.
 
 ## Learning more
 

@@ -24,6 +24,9 @@ bool azur_sys_read_key(char *key);
 // The same from bytes: a terminal of Linux writes "\x1b[A" for the up arrow, and so can a file.
 bool azur_key_from_bytes(ReadByte *read_byte, void *context, char *key);
 
+// The same when the input is not a terminal.
+bool azur_key_from_file(char *key);
+
 // Names a character before the space, or 127: "enter", "ctrl+a"... Empty if it has no name.
 void azur_name_control(int character, char *key);
 

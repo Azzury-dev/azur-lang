@@ -112,6 +112,25 @@ def test_signals():
         assert program.stop() == -number
 
 
+def test_stop_in_a_key():
+    """The signal comes when the key has started, but does not go on."""
+    for start in [b"\x1b[", b"\xc3"]:
+        program = Program()
+        os.write(program.screen, start)
+        time.sleep(0.01)
+        os.write(program.screen, b"\x03")
+        assert program.stop() == -signal.SIGINT
+
+
+def test_flow_keys():
+    """Outside of read_key, Ctrl-S freezes the terminal until Ctrl-Q."""
+    program = Program()
+    program.type(b"\x13", "<ctrl+s>")
+    program.type(b"\x11", "<ctrl+q>")
+    program.type(b"q", "<q>")
+    assert program.stop() == 0
+
+
 def test_ignored_signal():
     """nohup asks to ignore SIGHUP: the program goes on."""
     program = Program(lambda: signal.signal(signal.SIGHUP, signal.SIG_IGN))

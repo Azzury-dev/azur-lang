@@ -69,7 +69,8 @@ static bool is_called(const CursorPlace *place) {
 // These words are never directly inside the arguments of a call.
 static bool starts_statement(TokenKind kind) {
     return kind == TOKEN_LOCAL || kind == TOKEN_IF || kind == TOKEN_FOR || kind == TOKEN_WHILE ||
-           kind == TOKEN_MATCH || kind == TOKEN_RETURN || kind == TOKEN_THEN || kind == TOKEN_DO || kind == TOKEN_END;
+           kind == TOKEN_MATCH || kind == TOKEN_RETURN || kind == TOKEN_THEN ||
+           kind == TOKEN_DO || kind == TOKEN_END;
 }
 
 static bool starts_block(TokenKind kind) {
@@ -82,6 +83,10 @@ static void add_keyword(Scan *scan, Token token) {
         while (scan->innermost != NULL) {
             close_group(scan);
         }
+    }
+    if (token.kind == TOKEN_MATCH && scan->innermost != NULL &&
+        scan->innermost->kind == OPENING_VALUE) {
+        return; // The field of a table: { match = 1 }.
     }
     if (starts_statement(token.kind)) {
         close_values(scan);

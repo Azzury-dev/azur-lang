@@ -204,6 +204,10 @@ v1.3, on the branch `v1.3`. Not to be published without the agreement of Azzury.
 - An `any` cannot contain a struct, nor a typed array or dictionary.
 - `azur fmt` does not break lines that are too long.
 - An infinite recursion gives a message without line or column.
+- An enum that carries an array or a dictionary of itself can be in a cycle, never freed: `weak` only marks
+  the field of a struct.
+- Tens of thousands of aliases that use each other in a chain stop the compiler (stack, or time).
+- In VS Code, the second `case` of a `match` starts one step too far, until the file is formatted.
 - `read_key` on Linux: what is typed between two calls is shown. `kill -9` during a wait leaves the terminal
   without echo (`reset` repairs it). On Windows, the window of Git Bash is not a terminal for the programs: it
   waits for Enter.

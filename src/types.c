@@ -128,8 +128,8 @@ void types_follow_alias(Type *type, const Type *target) {
     for (size_t i = 0; i < target->parameter_count; i++) {
         types_add_parameter(type, target->parameters[i]);
     }
-    bool is_simple = target->element == NULL && target->kind != TYPE_STRUCT &&
-                     target->kind != TYPE_ENUM && target->kind != TYPE_FUNCTION && target->kind != TYPE_UNKNOWN;
+    bool is_simple = target->element == NULL && target->structure == NULL &&
+                     target->kind != TYPE_FUNCTION && target->kind != TYPE_UNKNOWN;
     if (is_simple) {
         free((char *)type->name);
         type->name = format_text("%s", target->name);

@@ -7,7 +7,6 @@
 
 #include "keyboard.h"
 
-#include <stdio.h>
 #include <string.h>
 #include <windows.h>
 
@@ -64,18 +63,11 @@ static void name_event(const INPUT_RECORD *event, wchar_t *high, char *key) {
     }
 }
 
-static int read_file_byte(void *context, bool is_rest) {
-    (void)context;
-    (void)is_rest;
-    int byte = _getchar_nolock(); // Shares what read_line has already read in advance.
-    return byte != EOF ? byte : AZUR_NO_BYTE;
-}
-
 bool azur_sys_read_key(char *key) {
     HANDLE input = GetStdHandle(STD_INPUT_HANDLE);
     DWORD mode;
     if (!GetConsoleMode(input, &mode)) {
-        return azur_key_from_bytes(read_file_byte, NULL, key);
+        return azur_key_from_file(key);
     }
     wchar_t high = 0;
     key[0] = '\0';

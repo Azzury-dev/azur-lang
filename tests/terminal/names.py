@@ -17,6 +17,8 @@ CASES = [
      ["home", "end", "home", "end", "insert", "page_up", "page_down"]),
     (b"\x1bOP\x1b[15~\x1b[24~\x1b[[E", ["f1", "f5", "f12", "f5"]),
     (b"\x1b\x1b", ["escape"]),
+    (b"\x1b\x1b[A", ["up"]),  # Alt and an arrow, in some terminals.
+    (b"a\r\nb\r", ["a", "enter", "b", "enter"]),
     (b"a\x1b", ["a", "escape"]),
     (b"\x1bx", ["x"]),  # Alt is ignored.
     # Without a name, or wrong: skipped.

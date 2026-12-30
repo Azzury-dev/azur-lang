@@ -204,10 +204,10 @@ def test_signature(editor):
         ("double(double(|", "double(n: int): int", "n: int"),
         ("names:insert(1, |", "insert(position: int, value: string)", "value: string"),
         ("on_hit(1, |", "on_hit(int, string): bool", "string"),
-        ("print(|", "print(value: int | float | bool | string | any)",
-         "value: int | float | bool | string | any"),
-        ("print(\"a, b|\")", "print(value: int | float | bool | string | any)",
-         "value: int | float | bool | string | any"),
+        ("print(|", "print(value: int | float | bool | string | enum | any)",
+         "value: int | float | bool | string | enum | any"),
+        ("print(\"a, b|\")", "print(value: int | float | bool | string | enum | any)",
+         "value: int | float | bool | string | enum | any"),
         ("print(`{double(|)}`)", "double(n: int): int", "n: int"),
         ("double({ 1, 2 }, |", "double(n: int): int", None),
         ("names:insert(1, { 2, |", "insert(position: int, value: string)", "value: string"),
@@ -478,6 +478,16 @@ def test_enum_completion(editor):
     result = editor.ask("textDocument/signatureHelp", at(MAIN, text, offset))
     assert result["signatures"][0]["label"] == "Rect(width: float, height: float)", result
     assert result["activeParameter"] == 1, result
+
+
+def test_match_field(editor):
+    """In a table, match is a field and not a block."""
+    text, offset = without_mark("type Options = { match: int, enum: int }\n"
+                                "function take(o: Options, n: int) end\n"
+                                "function main()\n  take({ match = 1, enum = 2 }, |)\nend\n")
+    editor.change(MAIN, text)
+    result = editor.ask("textDocument/signatureHelp", at(MAIN, text, offset))
+    assert result is not None and result["activeParameter"] == 1, result
 
 
 def test_refused_rename(editor):

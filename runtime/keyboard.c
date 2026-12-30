@@ -100,8 +100,10 @@ bool azur_key_from_bytes(ReadByte *read_byte, void *context, char *key) {
             return false;
         }
         if (byte == ESCAPE) {
-            byte = read_byte(context, true);
-            if (byte == AZUR_NO_BYTE || byte == ESCAPE) { // Alone, or pressed twice.
+            do { // Alt and an arrow can give two ESC.
+                byte = read_byte(context, true);
+            } while (byte == ESCAPE);
+            if (byte == AZUR_NO_BYTE) { // Alone.
                 azur_name_control(ESCAPE, key);
                 continue;
             }
@@ -122,6 +124,24 @@ bool azur_key_from_bytes(ReadByte *read_byte, void *context, char *key) {
         }
     }
     return true;
+}
+
+static int read_file_byte(void *context, bool is_rest) {
+    (void)context;
+    (void)is_rest;
+    int byte = getchar(); // Shares what read_line has already read in advance.
+    if (byte == '\r') {   // The line break of Windows is a single Enter.
+        int next = getchar();
+        if (next == '\n') {
+            return next;
+        }
+        ungetc(next, stdin); // Does nothing at the end.
+    }
+    return byte != EOF ? byte : AZUR_NO_BYTE;
+}
+
+bool azur_key_from_file(char *key) {
+    return azur_key_from_bytes(read_file_byte, NULL, key);
 }
 
 // NULL at the end of the input.

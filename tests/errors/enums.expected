@@ -1,5 +1,5 @@
 tests/errors/enums.azr:4:28: error E0190: this enum already has a case with this name: 'Red' (line 4)
-tests/errors/enums.azr:5:26: error E0126: field already written in this table: 'x' (line 5)
+tests/errors/enums.azr:5:26: error E0126: this field is already written: 'x' (line 5)
 tests/errors/enums.azr:6:6: error E0124: type already defined: 'Shape' (line 3)
 tests/errors/enums.azr:7:21: error E0103: unknown type: 'Nope'
 tests/errors/enums.azr:8:6: error E0125: type provided by Azur, cannot be redefined: 'int'

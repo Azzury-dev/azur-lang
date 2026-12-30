@@ -10,10 +10,10 @@
 #include <string.h>
 
 static const BuiltinDescription builtins[] = {
-    {"print", "value: int | float | bool | string | any", "", "Writes the value, then a line break."},
+    {"print", "value: int | float | bool | string | enum | any", "", "Writes the value, then a line break."},
     {"int", "value: float", ": int", "The number without its decimals: `int(2.9)` gives `2`."},
     {"float", "value: int", ": float", "The same number, as a `float`."},
-    {"string", "value: int | float | bool | any", ": string", "The text that `print` would write."},
+    {"string", "value: int | float | bool | enum | any", ": string", "The text that `print` would write."},
     {"error", "message: string", "",
      "Stops the program with this message, or goes back to the nearest `pcall`."},
     {"type", "value: any", ": string",
