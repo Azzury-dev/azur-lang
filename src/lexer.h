@@ -30,6 +30,7 @@ typedef enum {
     TOKEN_ELSEIF,
     TOKEN_END,
     TOKEN_ENSURES,
+    TOKEN_ENUM,
     TOKEN_EXPORT,
     TOKEN_EXTERN,
     TOKEN_FALSE,
@@ -39,6 +40,7 @@ typedef enum {
     TOKEN_IMPORT,
     TOKEN_IN,
     TOKEN_LOCAL,
+    TOKEN_MATCH,
     TOKEN_NIL,
     TOKEN_NOT,
     TOKEN_OR,
@@ -53,8 +55,6 @@ typedef enum {
 
     // Words reserved for a future version: see is_reserved_word in parser.c.
     TOKEN_CONST,
-    TOKEN_ENUM,
-    TOKEN_MATCH,
     TOKEN_REPEAT,
     TOKEN_UNTIL,
 

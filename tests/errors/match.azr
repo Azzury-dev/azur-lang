@@ -1,0 +1,80 @@
+enum Shape = { Circle(radius: float), Rect(width: float, height: float), Empty }
+enum Color = { Red, Green }
+
+function cases(s: Shape)
+  match s
+    case Circle(r) then print(r)
+    case Circle(r) then print(r)
+    case Rect(w) then print(w)
+    case Empt then print(1)
+  end
+  match s
+    case Circle then print(1)
+    case Rect(a, b, c) then print(1)
+    case Empty(a) then print(1)
+  end
+  match s
+    case Rect(a, a) then print(a)
+    else
+  end
+end
+
+function subjects(o: Shape?, n: int, s: Shape)
+  match o
+    case Circle(r) then print(r)
+  end
+  match n
+    case Circle(r) then print(r)
+  end
+  match s.radius
+    case Circle(r) then print(r)
+  end
+  match unknown
+    case Circle(r) then print(r)
+  end
+end
+
+function one_missing(c: Color): int
+  match c
+    case Red then return 1
+  end
+end
+
+function no_return(c: Color): int
+  match c
+    case Red then return 1
+    case Green then print(2)
+  end
+end
+
+-- What a case tests or changes is only known in this case.
+function maybe_nil(c: Color, n: int?, m: int?): int
+  match c
+    case Red then
+      n = 1
+      m = 2
+    case Green then m = 3
+  end
+  print(m + 1)
+  return n + 1
+end
+
+function after_loop(c: Color)
+  local n: int? = 1
+  while n ~= nil do
+    print(n + 1)
+    match c
+      case Red then n = nil
+      case Green then break
+    end
+  end
+  print(n + 1)
+  match c
+    case Red then
+      local inside = 1
+    case Green then print(inside)
+  end
+end
+
+function main()
+end

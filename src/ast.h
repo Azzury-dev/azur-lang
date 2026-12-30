@@ -84,6 +84,9 @@ typedef enum {
     EXPRESSION_TABLE,    // token: {; arguments (the values)
     EXPRESSION_FIELD,    // token: the field name; left (the table)
     EXPRESSION_INDEX,    // token: [; left (array or dictionary), right (index or key)
+    EXPRESSION_CASE,     // token: the case name. In a match, the case written after "case".
+                         // Elsewhere, from the checker, Shape.Circle(2.0): left (Shape.Circle,
+                         // or Shape for a case without values); arguments
     EXPRESSION_OLD_VALUE, // In t[i] += 1, the value of t[i] before the change; place
     EXPRESSION_MISSING,  // A value that the parser expected and did not find. Never reaches
                          // codegen.c, since it comes with an error.
@@ -111,6 +114,8 @@ struct Expression {
     // the one the author named.
     Function *function;
     const Field *field; // [checker] For EXPRESSION_FIELD.
+    // [checker] For EXPRESSION_CASE: the case. For the Shape of Shape.Circle: what it names.
+    Structure *structure;
     const Field *entry_field; // [checker] The one that entry_name designates.
     const Expression *place; // For EXPRESSION_OLD_VALUE. It belongs to the statement.
     int height;       // Levels under this node, to respect AST_MAX_DEPTH.
@@ -125,10 +130,14 @@ typedef enum {
     STATEMENT_WHILE,  // token: while; value (condition), body
     STATEMENT_FOR,    // token: the counter; value (start), limit, step, body
     STATEMENT_FOR_EACH, // token: pairs or ipairs; value (the table), body, variable, element
+    STATEMENT_MATCH,  // token: match; value, body (its cases), else_token, else_body, collection
+    STATEMENT_CASE,   // token: the case name; value (EXPRESSION_CASE), parameters, body
     STATEMENT_BREAK,  // token: break
     STATEMENT_CONTINUE, // token: continue
     STATEMENT_RETURN, // token: return; value, or NULL without a value
 } StatementKind;
+
+typedef struct Parameter Parameter;
 
 // An elseif is an if placed alone in the else_body of the previous one: the following
 // steps therefore have no special case to handle.
@@ -144,16 +153,18 @@ struct Statement {
     Expression *limit;
     Expression *step; // NULL if the step is not written: it is 1.
     Statement *body;
+    Token else_token; // For a match: its else, or length 0. An else can be empty.
     Statement *else_body;
+    Parameter *parameters; // The variables of a case, without a type.
     Statement *next;
     Variable variable; // [checker] The one declared by a local or a for, or the ok of a pcall.
     Variable pcall_result;  // A variable with no name was not requested by the author.
     Variable pcall_message;
     Variable element;    // Second variable of a for ... in, if it is written.
-    Variable collection; // [checker] Hidden variable: the table this for walks.
+    // [checker] Hidden variable: the table that this for walks, or the value of this match.
+    Variable collection;
 };
 
-typedef struct Parameter Parameter;
 struct Parameter {
     Token name;
     Type *type; // NULL if not written: allowed in an anonymous function.

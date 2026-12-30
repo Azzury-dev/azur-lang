@@ -2,6 +2,6 @@ tests/errors/provided.azr:1:24: error E0188: a method provided by Azur can only 
 tests/errors/provided.azr:13:9: error E0102: unknown function: 'azur_rt_find', did you mean 'azur_rt_sub'?
 tests/errors/provided.azr:14:15: error E0114: wrong number of arguments for 'sub': expected 1 to 2, got 0
 tests/errors/provided.azr:15:15: error E0114: wrong number of arguments for 'sub': expected 1 to 2, got 3
-tests/errors/provided.azr:16:15: error E0112: wrong type for an argument of 'print': expected int, float, bool or string, got int?
+tests/errors/provided.azr:16:15: error E0112: wrong type for an argument of 'print': expected int, float, bool, string or enum, got int?
 tests/errors/provided.azr:17:15: error E0143: unknown method for this type: 'slit', did you mean 'split'?
 tests/errors/provided.azr:18:20: error E0143: unknown method for this type: 'join'

@@ -10,6 +10,6 @@ tests/errors/shortcuts.azr:10:5: error E0109: wrong type for operator '..': expe
 tests/errors/shortcuts.azr:11:5: error E0127: unknown field: 'b'
 tests/errors/shortcuts.azr:12:3: error E0101: unknown variable: 'z'
 tests/errors/shortcuts.azr:13:3: error E0109: wrong type for operator '+': expected int, got int? (test it first with ~= nil, in a variable)
-tests/errors/shortcuts.azr:14:11: error E0173: wrong type for a value of the text 'p': expected int, float, bool, string or any, got P
-tests/errors/shortcuts.azr:14:15: error E0173: wrong type for a value of the text 'nil': expected int, float, bool, string or any, got nil
+tests/errors/shortcuts.azr:14:11: error E0173: wrong type for a value of the text 'p': expected int, float, bool, string, enum or any, got P
+tests/errors/shortcuts.azr:14:15: error E0173: wrong type for a value of the text 'nil': expected int, float, bool, string, enum or any, got nil
 tests/errors/shortcuts.azr:15:3: error E0174: 'continue' outside of a loop: 'continue'

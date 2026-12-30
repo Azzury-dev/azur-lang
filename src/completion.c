@@ -30,9 +30,11 @@ typedef enum {
     ITEM_FIELD = 5,
     ITEM_VARIABLE = 6,
     ITEM_MODULE = 9,
+    ITEM_ENUM = 13,
     ITEM_KEYWORD = 14,
     ITEM_FILE = 17,
     ITEM_FOLDER = 19,
+    ITEM_CASE = 20,
     ITEM_STRUCT = 22,
     ITEM_TYPE = 25,
 } ItemKind;
@@ -116,7 +118,18 @@ static void add_structure(Completion *completion, const Structure *structure) {
     Text comment = {0};
     describe_structure(&detail, structure);
     describe_comment(&comment, completion->program, structure->name.start);
-    add_item(completion, structure->name, ITEM_STRUCT, detail, comment);
+    ItemKind kind = types_enum_of(structure) != NULL ? ITEM_ENUM : ITEM_STRUCT;
+    add_item(completion, structure->name, kind, detail, comment);
+}
+
+// Shape, to write Shape.Circle. An alias of an enum too.
+static void add_enums(Completion *completion, const Module *module, bool is_exported) {
+    for (const Structure *structure = module->structures; structure != NULL;
+         structure = structure->next) {
+        if (types_enum_of(structure) != NULL && (structure->is_exported || !is_exported)) {
+            add_structure(completion, structure);
+        }
+    }
 }
 
 static void add_modules(Completion *completion) {
@@ -137,6 +150,16 @@ static void add_fields(Completion *completion, const Structure *structure) {
         text_add_string(&detail, field->type->name);
         describe_field_comment(&comment, completion->program, field->name.start);
         add_item(completion, field->name, ITEM_FIELD, detail, comment);
+    }
+}
+
+static void add_cases(Completion *completion, const Structure *enumeration) {
+    for (const Structure *choice = enumeration->cases; choice != NULL; choice = choice->next) {
+        Text detail = {0};
+        Text comment = {0};
+        describe_case(&detail, choice);
+        describe_field_comment(&comment, completion->program, choice->name.start);
+        add_item(completion, choice->name, ITEM_CASE, detail, comment);
     }
 }
 
@@ -193,6 +216,9 @@ static void add_exports(Completion *completion, Token alias, bool wants_types) {
             add_structure(completion, structure);
         }
     }
+    if (!wants_types) {
+        add_enums(completion, import->module, true);
+    }
     for (const Function *function = import->module->functions;
          !wants_types && function != NULL; function = function->next) {
         if (function->is_exported && function->receiver == NULL) {
@@ -242,11 +268,13 @@ static void add_keywords(Completion *completion) {
     for (TokenKind kind = TOKEN_AND; kind <= TOKEN_WHILE; kind++) {
         add_simple(completion, token_kind_name(kind), ITEM_KEYWORD);
     }
+    add_simple(completion, "case", ITEM_KEYWORD); // Only a keyword inside a match.
 }
 
 static void add_values(Completion *completion) {
     add_variables(completion);
     add_functions_in(completion, true);
+    add_enums(completion, completion->module, false);
     add_modules(completion);
     add_functions_in(completion, false);
     add_builtins(completion);
@@ -273,7 +301,7 @@ static void add_types(Completion *completion) {
 
 // Outside of any function.
 static void add_declarations(Completion *completion) {
-    const TokenKind keywords[] = {TOKEN_FUNCTION, TOKEN_EXPORT, TOKEN_TYPE,
+    const TokenKind keywords[] = {TOKEN_FUNCTION, TOKEN_EXPORT, TOKEN_TYPE,  TOKEN_ENUM,
                                   TOKEN_LOCAL,    TOKEN_IMPORT, TOKEN_EXTERN};
     for (size_t i = 0; i < sizeof(keywords) / sizeof(keywords[0]); i++) {
         add_simple(completion, token_kind_name(keywords[i]), ITEM_KEYWORD);
@@ -318,7 +346,14 @@ static const Type *find_type(const Completion *completion) {
 }
 
 static void add_after_expression(Completion *completion, const Expression *expression) {
-    if (expression->kind == EXPRESSION_FIELD) {
+    const Structure *named = expression->left != NULL ? expression->left->structure : NULL;
+    if (expression->kind == EXPRESSION_CASE) { // After the "case" of a match.
+        if (expression->type->kind == TYPE_ENUM) {
+            add_cases(completion, expression->type->structure);
+        }
+    } else if (expression->kind == EXPRESSION_FIELD && named != NULL) { // Shape.
+        add_cases(completion, types_enum_of(named));
+    } else if (expression->kind == EXPRESSION_FIELD) {
         add_members(completion, expression->left->type);
     } else if (expression->kind == EXPRESSION_METHOD_CALL) {
         add_members(completion, expression->arguments->type);
@@ -450,7 +485,7 @@ static bool is_new_name(const CursorPlace *place) {
     TokenKind previous = place->previous.kind;
     return !place->is_first_of_line &&
            (previous == TOKEN_LOCAL || previous == TOKEN_FUNCTION || previous == TOKEN_AS ||
-            previous == TOKEN_FOR);
+            previous == TOKEN_FOR || previous == TOKEN_ENUM);
 }
 
 static void complete_name(Completion *completion, const Documents *documents,
@@ -543,12 +578,27 @@ static void add_function_type(Signature *signature, Token name, const Type *type
     }
 }
 
+static void add_case_values(Signature *signature, const Structure *choice) {
+    text_add(&signature->label, choice->name.start, choice->name.length);
+    text_add_string(&signature->label, "(");
+    for (const Field *field = choice->fields; field != NULL; field = field->next) {
+        add_separator(signature);
+        size_t start = signature->label.length;
+        text_add(&signature->label, field->name.start, field->name.length);
+        text_add_format(&signature->label, ": %s", field->type->name);
+        add_range(signature, start);
+    }
+    text_add_string(&signature->label, ")");
+}
+
 static void add_called(Signature *signature, const Expression *call) {
     const Type *type = call->left != NULL ? call->left->type : NULL;
     const BuiltinDescription *builtin =
         call->builtin != BUILTIN_NONE ? describe_builtin(call->token.start, call->token.length)
                                       : NULL;
-    if (call->function != NULL) {
+    if (call->structure != NULL) {
+        add_case_values(signature, call->structure);
+    } else if (call->function != NULL) {
         add_known_function(signature, call->function);
     } else if (type != NULL && type->kind == TYPE_FUNCTION) {
         add_function_type(signature, call->token, type);
@@ -568,7 +618,10 @@ typedef struct {
 
 static void look_for_call(const Expression *expression, void *context) {
     CallSearch *search = context;
-    if ((expression->kind == EXPRESSION_CALL || expression->kind == EXPRESSION_METHOD_CALL) &&
+    bool is_call = expression->kind == EXPRESSION_CALL ||
+                   expression->kind == EXPRESSION_METHOD_CALL ||
+                   expression->kind == EXPRESSION_CASE;
+    if (is_call &&
         expression->token.start == search->place) {
         search->call = expression;
     }

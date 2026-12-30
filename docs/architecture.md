@@ -76,6 +76,9 @@ mean ...?), `captures.c` (variables used by an anonymous function) and `nil_trac
 - `type Rows = {{int}}` is a `Structure` with an `alias`, and no fields. `use_structure` makes each use
   of this name the same type as the alias (`types_follow_alias`), so the other rules see no alias.
   `Type.alias` only remembers what was written, for `azur lsp`.
+- An `enum` is a `Structure` too, and so is each of its `cases`: their fields are the values they carry.
+  The parser sees `Shape.Circle(2.0)` as a call, and `Shape.Empty` as a field. `check_case_value` makes an
+  `EXPRESSION_CASE` of them. A `match` is a statement whose body is a list of `STATEMENT_CASE`.
 - A table `{ ... }` does not say its type: `check_value_as` gives it that of
   the place where it goes (variable, field, argument or returned value).
 - A method is a `Function` whose `receiver` is not `NULL`. In a call
@@ -115,6 +118,9 @@ on a small program while reading `codegen.c`.
   function. The optimizer then turns them into registers.
 - `if`, `while`, `and`, `or` create blocks. `continue_in` chooses the block where
   the rest of the code goes. After a `return`, a block is finished: `block_is_finished`.
+- The value of an `enum` is an object like a struct, with the number of its case before its fields. A case
+  without values is a constant (`case_constant`). `match` is an LLVM `switch` on this number, and
+  `enum_text` writes the function that gives the text of an enum, only if a program needs it.
 - A `for` counts its turns in advance (`generate_for_bounds`). Testing `i <= end`
   at each turn would make `i` overflow when the end is the largest `int`.
 - `fail_if` adds a check: if the condition is true, the program calls
@@ -194,7 +200,7 @@ holds the address of this object and not that of the struct: `field_content` pre
   parser checks that it is well written, then `format_source` starts again from the tokens.
 - `token_indent` chooses the indentation of a line, `needs_space` the space between two tokens.
   Neither looks at the starting spaces: running `azur fmt` again therefore changes nothing.
-- A new keyword that opens a block is added in `is_opener`, and a new operator between
+- A new keyword that opens a block is added in `is_opener` and in `starts_block` (`cursor.c`), and a new operator between
   `TOKEN_PLUS` and `TOKEN_ASSIGN` needs nothing.
 - `replace_file` (`main.c`) writes a neighboring file, then renames it.
 
@@ -480,8 +486,8 @@ certificates: it accepts the wrong ones.
 
 ## How to add a keyword
 
-For `match`, `enum`, `const`, `repeat` and `until`, steps 1 to 3 are done: remove the word from
-`is_reserved_word` in `parser.c`.
+For `const`, `repeat` and `until`, steps 1 to 3 are done: remove the word from `is_reserved_word` in
+`parser.c`, and move it among the other keywords of `TokenKind`, for `azur lsp`.
 
 1. `lexer.h`: add `TOKEN_...` in the "Keywords" part.
 2. `lexer.c`: add a line in `keywords` and one in `token_names`.

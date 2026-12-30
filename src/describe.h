@@ -23,6 +23,8 @@ void describe_function(Text *output, const Function *function);
 // name: type
 void describe_parameter(Text *output, const Parameter *parameter);
 // type Player = { ... }, with a line for each field.
+// The case of an enum: Circle(radius: float).
+void describe_case(Text *output, const Structure *choice);
 void describe_structure(Text *output, const Structure *structure);
 
 // The lines of comment just above declaration, a place in the source of a file of program. Adds

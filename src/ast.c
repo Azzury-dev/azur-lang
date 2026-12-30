@@ -134,6 +134,14 @@ void ast_free_expression(Expression *expression) {
     free_expressions(expression);
 }
 
+static void free_parameters(Parameter *parameter) {
+    while (parameter != NULL) {
+        Parameter *next = parameter->next;
+        free(parameter);
+        parameter = next;
+    }
+}
+
 static void free_statements(Statement *statement) {
     while (statement != NULL) {
         Statement *next = statement->next;
@@ -143,16 +151,9 @@ static void free_statements(Statement *statement) {
         free_expressions(statement->step);
         free_statements(statement->body);
         free_statements(statement->else_body);
+        free_parameters(statement->parameters);
         free(statement);
         statement = next;
-    }
-}
-
-static void free_parameters(Parameter *parameter) {
-    while (parameter != NULL) {
-        Parameter *next = parameter->next;
-        free(parameter);
-        parameter = next;
     }
 }
 
@@ -174,6 +175,7 @@ static void free_structures(Structure *structure) {
             free(field);
             field = next_field;
         }
+        free_structures(structure->cases);
         free(structure);
         structure = next;
     }
@@ -258,6 +260,21 @@ static void print_module(const Expression *expression, FILE *output) {
     }
 }
 
+static void print_case(const Expression *expression, FILE *output) {
+    const Expression *left = expression->left;
+    if (left != NULL) {
+        ast_print_expression(left, output);
+    }
+    if (left != NULL && left->kind == EXPRESSION_FIELD) {
+        fputc('(', output);
+        print_list(expression->arguments, output);
+        fputc(')', output);
+        return;
+    }
+    fputs(left != NULL ? "." : "", output);
+    print_token(expression->token, output);
+}
+
 void ast_print_expression(const Expression *expression, FILE *output) {
     switch (expression->kind) {
     case EXPRESSION_INTEGER:
@@ -334,6 +351,9 @@ void ast_print_expression(const Expression *expression, FILE *output) {
         ast_print_expression(expression->right, output);
         fputc(']', output);
         break;
+    case EXPRESSION_CASE:
+        print_case(expression, output);
+        break;
     case EXPRESSION_OLD_VALUE:
         ast_print_expression(expression->place, output);
         break;
@@ -388,6 +408,17 @@ static void print_pcall_line(const Statement *statement, FILE *output) {
     fputc('\n', output);
 }
 
+static void print_case_line(const Statement *statement, FILE *output) {
+    fputs("case ", output);
+    print_token(statement->token, output);
+    for (const Parameter *parameter = statement->parameters; parameter != NULL;
+         parameter = parameter->next) {
+        fputs(parameter == statement->parameters ? "(" : ", ", output);
+        print_token(parameter->name, output);
+    }
+    fputs(statement->parameters != NULL ? ")\n" : "\n", output);
+}
+
 // First line of a statement, without its blocks.
 static void print_statement_line(const Statement *statement, FILE *output) {
     switch (statement->kind) {
@@ -420,6 +451,12 @@ static void print_statement_line(const Statement *statement, FILE *output) {
     case STATEMENT_FOR_EACH:
         print_for_each_line(statement, output);
         return;
+    case STATEMENT_MATCH:
+        fputs("match ", output);
+        break;
+    case STATEMENT_CASE:
+        print_case_line(statement, output);
+        return;
     case STATEMENT_BREAK:
     case STATEMENT_CONTINUE:
         print_token(statement->token, output);
@@ -441,7 +478,7 @@ static void print_statements(const Statement *statement, int depth, FILE *output
         print_statement_line(statement, output);
         print_statements(statement->body, depth + 1, output);
 
-        if (statement->else_body != NULL) {
+        if (statement->else_body != NULL || statement->else_token.length > 0) {
             print_indentation(depth, output);
             fputs("else\n", output);
             print_statements(statement->else_body, depth + 1, output);
@@ -484,7 +521,35 @@ static void print_function_line(const Function *function, FILE *output) {
     print_signature(function, output);
 }
 
+static void print_fields(const Field *field, FILE *output) {
+    for (; field != NULL; field = field->next) {
+        fputs(field->is_weak ? "weak " : "", output);
+        print_token(field->name, output);
+        fprintf(output, ": %s%s", field->type->name, field->next != NULL ? ", " : "");
+    }
+}
+
+static void print_enum(const Structure *structure, FILE *output) {
+    fputs(structure->is_exported ? "export enum " : "enum ", output);
+    print_token(structure->name, output);
+    fputs(" = {", output);
+    for (const Structure *choice = structure->cases; choice != NULL; choice = choice->next) {
+        print_token(choice->name, output);
+        if (choice->fields != NULL) {
+            fputc('(', output);
+            print_fields(choice->fields, output);
+            fputc(')', output);
+        }
+        fputs(choice->next != NULL ? ", " : "", output);
+    }
+    fputs("}\n", output);
+}
+
 static void print_structure(const Structure *structure, FILE *output) {
+    if (structure->cases != NULL) {
+        print_enum(structure, output);
+        return;
+    }
     fputs(structure->is_exported ? "export type " : "type ", output);
     print_token(structure->name, output);
     if (structure->alias != NULL) {
@@ -492,11 +557,7 @@ static void print_structure(const Structure *structure, FILE *output) {
         return;
     }
     fputs(" = {", output);
-    for (const Field *field = structure->fields; field != NULL; field = field->next) {
-        fputs(field->is_weak ? "weak " : "", output);
-        print_token(field->name, output);
-        fprintf(output, ": %s%s", field->type->name, field->next != NULL ? ", " : "");
-    }
+    print_fields(structure->fields, output);
     fputs("}\n", output);
 }
 

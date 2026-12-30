@@ -1,0 +1,8 @@
+enum Color = { Red, Green(n: int) }
+
+function main()
+  local c = Color.Red
+  match c
+    case 1 then print(1)
+  end
+end

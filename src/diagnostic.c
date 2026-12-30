@@ -44,7 +44,7 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_EXPECTED_ASSIGN_OR_CALL] = {"E0015", "expected '=' or '('"},
     [DIAG_RETURN_NOT_LAST] = {"E0016", "expected the end of the block after 'return'"},
     [DIAG_MISSING_END] = {"E0017", "expected 'end' to close"},
-    [DIAG_EXPECTED_DECLARATION] = {"E0018", "expected 'export', 'function', 'type', 'local' or 'extern'"},
+    [DIAG_EXPECTED_DECLARATION] = {"E0018", "expected 'export', 'function', 'type', 'enum', 'local' or 'extern'"},
     [DIAG_TOO_DEEP] = {"E0019", "code nested too deeply or expression too long, split it"},
     [DIAG_BREAK_NOT_LAST] = {"E0020", "expected the end of the block after 'break'"},
     [DIAG_CALL_WITH_DOT] = {"E0021", "a method is called with ':' and not '.', and there is no function in this field"},
@@ -59,11 +59,13 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_PCALL_ARGUMENTS] = {"E0030", "pcall takes a function then its arguments, pcall(f, x) and not pcall(f(x)): expected ',' or ')'"},
     [DIAG_MISPLACED_CONTRACT] = {"E0031", "requires and ensures go right after the signature: expected a statement"},
     [DIAG_IMPORT_NOT_FIRST] = {"E0032", "imports go at the top of the file: expected a declaration"},
-    [DIAG_WRONG_EXPORT] = {"E0033", "export applies to function, type or extern: expected a declaration"},
+    [DIAG_WRONG_EXPORT] = {"E0033", "export applies to function, type, enum or extern: expected a declaration"},
     [DIAG_EXPECTED_PATH] = {"E0034", "expected a path in quotes, like import \"player\" as player,"},
     [DIAG_EMPTY_VALUE] = {"E0035", "expected a value between { and }, or \\{ for a simple brace,"},
     [DIAG_CONTINUE_NOT_LAST] = {"E0036", "expected the end of the block after 'continue'"},
     [DIAG_RESERVED_WORD] = {"E0037", "word reserved for a future version of Azur, it cannot be used yet"},
+    [DIAG_EXPECTED_CASE] = {"E0038", "a match contains cases, like case Circle(r) then: expected 'case'"},
+    [DIAG_QUALIFIED_CASE] = {"E0039", "after case, write only the name of the case, Circle and not Shape.Circle: expected 'then' or '('"},
     [DIAG_UNKNOWN_VARIABLE] = {"E0101", "unknown variable"},
     [DIAG_UNKNOWN_FUNCTION] = {"E0102", "unknown function"},
     [DIAG_UNKNOWN_TYPE] = {"E0103", "unknown type"},
@@ -154,6 +156,15 @@ static const DiagnosticText diagnostic_texts[] = {
     [DIAG_UNREADABLE_PROJECT] = {"E0187", "the project file is wrong, azur check without --json explains it"},
     [DIAG_EXPORTED_REDEFINITION] = {"E0188", "a method provided by Azur can only be redefined for its own file, remove export"},
     [DIAG_ALIAS_CYCLE] = {"E0189", "a type cannot be defined from itself, only a field of a { name: type } can refer to it"},
+    [DIAG_DUPLICATE_CASE] = {"E0190", "this enum already has a case with this name"},
+    [DIAG_UNKNOWN_CASE] = {"E0191", "this enum has no such case"},
+    [DIAG_CASE_VALUES] = {"E0192", "wrong number of values for case"},
+    [DIAG_CASE_PARENTHESES] = {"E0193", "this case carries no value, write it without parentheses"},
+    [DIAG_REPEATED_CASE] = {"E0194", "this match already handles this case"},
+    [DIAG_MISSING_CASE] = {"E0195", "this match does not cover every case, add the missing ones or an else"},
+    [DIAG_WRONG_MATCH] = {"E0196", "wrong type after"},
+    [DIAG_ENUM_EQUALITY] = {"E0197", "== does not compare an enum whose cases carry values, use match"},
+    [DIAG_CASE_ASSIGNED] = {"E0198", "the case of an enum cannot be changed"},
     [DIAG_USAGE] = {"E0901", "usage: azur COMMAND file.azr\n"
                    "  build   creates the executable (--release at the end: optimized, no contracts)\n"
                    "  run     compiles then runs (the rest is given to the program)\n"
@@ -607,6 +618,23 @@ void diagnostic_report_argument_count(SourcePosition position, SourceText functi
     if (hint != NULL) {
         fprintf(report.stream, " (in Azur: %s)", hint);
     }
+    finish_report(&report, (SourceText){0});
+}
+
+void diagnostic_report_case_values(SourcePosition position, SourceText name, const char *fields,
+                                   int expected, int actual) {
+    if (is_ignored(position)) {
+        return;
+    }
+    Report report;
+    start_report(&report, position, DIAG_CASE_VALUES);
+    fputc(' ', report.stream);
+    print_quoted(report.stream, name);
+    fprintf(report.stream, ": expected %d", expected);
+    if (expected > 0) {
+        fprintf(report.stream, " (%s)", fields);
+    }
+    fprintf(report.stream, ", got %d", actual);
     finish_report(&report, (SourceText){0});
 }
 

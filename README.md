@@ -97,6 +97,7 @@ For VS Code, see [editors/vscode](editors/vscode/README.md). For Neovim, Zed and
 
 - Types found by the compiler: `local n = 1` is an `int`. No implicit conversion.
 - `nil` only where the type says so, with `T?`, and tested before use.
+- Enums whose cases carry values, and `match`, which does not compile if a case is missing.
 - Structs, methods, arrays, dictionaries, functions as values, coroutines, modules.
 - `error` and `pcall`, and contracts: `requires`, `ensures`.
 - Integer overflow, division by zero and indexes out of bounds stop the program with a clear

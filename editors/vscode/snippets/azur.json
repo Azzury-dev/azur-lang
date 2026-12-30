@@ -44,6 +44,26 @@
     ],
     "description": "Type"
   },
+  "Enum": {
+    "prefix": "enum",
+    "body": [
+      "enum ${1:Name} = {",
+      "  ${2:Case}(${3:value}: ${4:int}),",
+      "  ${5:Other},$0",
+      "}"
+    ],
+    "description": "Enum"
+  },
+  "Match": {
+    "prefix": "match",
+    "body": [
+      "match ${1:value}",
+      "  case ${2:Case}(${3:value}) then",
+      "    $0",
+      "end"
+    ],
+    "description": "Match"
+  },
   "If": {
     "prefix": "if",
     "body": [

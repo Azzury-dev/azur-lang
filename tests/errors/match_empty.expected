@@ -1,0 +1,1 @@
+tests/errors/match_empty.azr:5:10: error E0038: a match contains cases, like case Circle(r) then: expected 'case' before 'end'

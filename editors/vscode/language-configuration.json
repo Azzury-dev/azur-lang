@@ -10,7 +10,7 @@
   ],
   "surroundingPairs": [["{", "}"], ["[", "]"], ["(", ")"], ["\"", "\""], ["`", "`"]],
   "indentationRules": {
-    "increaseIndentPattern": "^(?!\\s*--)\\s*(?!.*\\bend\\b)(?:.*\\b(?:then|do)|else|(?:export\\s+|local\\s+)?function\\b.*|.*\\bfunction\\s*\\(.*\\).*|.*[{(\\[])\\s*(?:--.*)?$",
+    "increaseIndentPattern": "^(?!\\s*--)\\s*(?!.*\\bend\\b)(?:.*\\b(?:then|do)|\\s*match\\s+[^=:\\s].*|else|(?:export\\s+|local\\s+)?function\\b.*|.*\\bfunction\\s*\\(.*\\).*|.*[{(\\[])\\s*(?:--.*)?$",
     "decreaseIndentPattern": "^\\s*(?:end\\b|else\\b|elseif\\b|[})\\]])"
   }
 }

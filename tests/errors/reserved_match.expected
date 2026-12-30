@@ -1,1 +1,1 @@
-tests/errors/reserved_match.azr:2:9: error E0037: word reserved for a future version of Azur, it cannot be used yet: 'match'
+tests/errors/reserved_match.azr:2:9: error E0011: expected a name before 'match'

@@ -1,0 +1,57 @@
+12.56
+2.0
+0.0
+Circle(2.0)
+Empty
+Rect(1.0, 2.0)
+Red!
+Add(Num(1.0), Neg(Add(Num(2.5), Num(3.0)))) = -4.5
+Join(...)
+Say("hi", nil)
+Say("hi", "Al")
+Move(..., 3, Green)
+Move(..., nil, nil)
+Call(...)
+Data(3)
+Data(nil)
+Bob
+seen
+hi
+hi to Al
+?
+4 steps
+24
+data
+Red false false
+Green false true
+Blue true true
+Red false false
+false
+true
+true
+false
+true
+false
+circle 1
+Empty
+Rect(1.0, 1.0)
+1
+circle 1
+-2
+1.5
+Empty
+ab!
+true
+3.0
+3.0
+false
+lost?
+no error
+2
+14
+45000150000
+Round(1.5)
+9.0
+round
+blue
+[code 0]

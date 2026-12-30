@@ -163,7 +163,7 @@ function testSnippets() {
     }
     text = text.replace(/\$\{?\d+\}?/g, "");
     text = name === "Anonymous function" ? `local f = ${text}` : text;
-    const isDeclaration = /^(function|type|import)/.test(text);
+    const isDeclaration = /^(function|type|enum|import)/.test(text);
     const file = path.join(folder, "snippet.azr");
     fs.writeFileSync(file, isDeclaration ? text : `function main()\n${text}\nend\n`);
     execFileSync(program, ["--tree", file]); // An exception if the text is wrong.

@@ -15,6 +15,7 @@
 #include "checker_internal.h"
 #include "memory.h"
 #include "parser.h"
+#include "text.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -177,6 +178,15 @@ static const Module *find_import(const Checker *checker, Token name) {
          import = import->next) {
         if (same_name(import->name, name)) {
             return import->module;
+        }
+    }
+    return NULL;
+}
+
+static Structure *find_case(const Structure *enumeration, Token name) {
+    for (Structure *choice = enumeration->cases; choice != NULL; choice = choice->next) {
+        if (same_name(choice->name, name)) {
+            return choice;
         }
     }
     return NULL;
@@ -456,7 +466,7 @@ static const Type *resolve_alias(Checker *checker, Structure *structure) {
 // type is the name of structure, a struct or an alias.
 static void use_structure(Checker *checker, Type *type, Structure *structure) {
     if (structure->alias == NULL) {
-        type->kind = TYPE_STRUCT;
+        type->kind = structure->cases != NULL ? TYPE_ENUM : TYPE_STRUCT;
         type->structure = structure;
         return;
     }
@@ -661,7 +671,8 @@ static void check_arguments(Checker *checker, Expression *call, const Type *func
 static bool is_printable(const Type *type) {
     return type->kind == TYPE_INT || type->kind == TYPE_FLOAT ||
            type->kind == TYPE_BOOL || type->kind == TYPE_STRING ||
-           type->kind == TYPE_ANY || type->kind == TYPE_UNKNOWN;
+           type->kind == TYPE_ANY || type->kind == TYPE_ENUM ||
+           type->kind == TYPE_UNKNOWN;
 }
 
 // print, int, float, string, error and type all have a single argument. The other provided functions
@@ -686,14 +697,14 @@ static const Type *check_builtin_call(Checker *checker, const Expression *call) 
             (argument->type->kind == TYPE_STRING || !is_printable(argument->type))) {
             diagnostic_report_type(error_at(checker, argument->token),
                                    DIAG_WRONG_ARGUMENT, token_text(call->token),
-                                   "int, float or bool", argument->type->name);
+                                   "int, float, bool or enum", argument->type->name);
         }
         return &type_string;
     case BUILTIN_PRINT:
         if (valid && !is_printable(argument->type)) {
             diagnostic_report_type(error_at(checker, argument->token),
                                    DIAG_WRONG_ARGUMENT, token_text(call->token),
-                                   "int, float, bool or string", argument->type->name);
+                                   "int, float, bool, string or enum", argument->type->name);
         }
         break;
     case BUILTIN_ERROR:
@@ -724,9 +735,20 @@ static void check_argument_values(Checker *checker, Expression *argument,
     }
 }
 
-// A struct already searched stays marked: searching it again would give nothing new.
+static bool finds_function(const Type *type);
+
+static bool finds_function_in(const Field *field) {
+    for (; field != NULL; field = field->next) {
+        if (finds_function(field->type)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// A struct or an enum already searched stays marked: searching it again would give nothing new.
 static bool finds_function(const Type *type) {
-    if (type->kind != TYPE_STRUCT) {
+    if (type->kind != TYPE_STRUCT && type->kind != TYPE_ENUM) {
         return type->kind == TYPE_FUNCTION ||
                (type->element != NULL && finds_function(type->element));
     }
@@ -734,12 +756,13 @@ static bool finds_function(const Type *type) {
         return false;
     }
     type->structure->is_searched = true;
-    for (const Field *field = type->structure->fields; field != NULL; field = field->next) {
-        if (finds_function(field->type)) {
+    for (const Structure *choice = type->structure->cases; choice != NULL;
+         choice = choice->next) {
+        if (finds_function_in(choice->fields)) {
             return true;
         }
     }
-    return false;
+    return finds_function_in(type->structure->fields);
 }
 
 // Can a value of this type hold a function, even through a table?
@@ -845,6 +868,9 @@ static bool is_lua_library(Token name) {
 }
 
 static const Type *field_type(Checker *checker, Expression *access, const Type *owner);
+static bool names_enum(const Checker *checker, const Expression *name);
+static const Type *check_case_value(Checker *checker, Expression *expression,
+                                    const Expression *access);
 
 // Field called like a function: p.on_hit(5). If it does not exist, the author calls a
 // method with a dot, or a Lua function like io.read.
@@ -871,9 +897,13 @@ static const Type *check_called_field(Checker *checker, Expression *access) {
     return access->type;
 }
 
-// Call of a function held by a value: call->left.
+// Call of a function held by a value: call->left. Or Shape.Circle(2.0), which looks like one.
 static const Type *check_value_call(Checker *checker, Expression *call) {
     Expression *callee = call->left;
+    if (callee->kind == EXPRESSION_FIELD && names_enum(checker, callee->left)) {
+        call->type = check_case_value(checker, call, callee);
+        return call->type;
+    }
     const Type *type = callee->kind == EXPRESSION_FIELD
                            ? check_called_field(checker, callee)
                            : check_value(checker, callee);
@@ -991,8 +1021,9 @@ static void check_signature(Checker *checker, Function *function);
 static void check_body(Checker *checker, Function *function);
 
 // The method generic for this receiver: {int} for {T}, for example. It then stays in the
-// module, where find_method finds it for the next calls.
-static Function *create_instance(Checker *checker, Function *generic, const Type *receiver) {
+// module, where find_method finds it for the next calls. call is the name of the method there.
+static Function *create_instance(Checker *checker, Function *generic, const Type *receiver,
+                                 Token call) {
     Function *instance = parser_parse_instance(checker->diagnostics, generic,
                                                receiver->element, receiver->key,
                                                checker->types);
@@ -1006,6 +1037,10 @@ static Function *create_instance(Checker *checker, Function *generic, const Type
     checker->in_global = false;
     checker->loop_depth = 0;
     checker->function = instance;
+    if (outer.instance_file == NULL) {
+        checker->instance_call = call;
+        checker->instance_file = outer.module->file;
+    }
     check_signature(checker, instance);
     check_body(checker, instance);
     *checker = outer;
@@ -1022,7 +1057,7 @@ static Function *find_or_create_method(Checker *checker, const Type *receiver, T
         return method;
     }
     Function *generic = find_generic_method(checker, receiver, name);
-    return generic != NULL ? create_instance(checker, generic, receiver) : NULL;
+    return generic != NULL ? create_instance(checker, generic, receiver, name) : NULL;
 }
 
 // Like check_call, but the function also depends on the type before the colon.
@@ -1269,7 +1304,116 @@ static const Type *field_type(Checker *checker, Expression *access, const Type *
     return access->field->type;
 }
 
+// --- Enums ---
+
+// What name.something designates by name, if it is not a variable. NULL if it is nothing.
+static Structure *find_named_structure(const Checker *checker, const Expression *name) {
+    if (name->kind != EXPRESSION_VARIABLE) {
+        return NULL;
+    }
+    if (name->module.length > 0) {
+        return find_structure(find_import(checker, name->module), name->token);
+    }
+    return find_variable(checker, name->token) == NULL
+               ? find_structure(checker->module, name->token)
+               : NULL;
+}
+
+// Is it the Shape of Shape.Circle?
+static bool names_enum(const Checker *checker, const Expression *name) {
+    const Structure *structure = find_named_structure(checker, name);
+    return structure != NULL && types_enum_of(structure) != NULL;
+}
+
+static unsigned count_fields(const Structure *structure) {
+    unsigned count = 0;
+    for (const Field *field = structure->fields; field != NULL; field = field->next) {
+        count++;
+    }
+    return count;
+}
+
+static void report_unknown_case(Checker *checker, const Structure *enumeration, Token name) {
+    Suggestion suggestion = start_suggestion(name);
+    for (const Structure *choice = enumeration->cases; choice != NULL; choice = choice->next) {
+        consider_name(&suggestion, choice->name);
+    }
+    diagnostic_report_unknown(error_at(checker, name), DIAG_UNKNOWN_CASE, token_text(name),
+                              token_text(suggestion.best));
+}
+
+// name is where the case is written, with actual values.
+static bool expect_case_values(Checker *checker, Token name, const Structure *choice,
+                               unsigned actual) {
+    unsigned expected = count_fields(choice);
+    if (actual == expected) {
+        return true;
+    }
+    Text names = {0};
+    text_add_string(&names, "");
+    for (const Field *field = choice->fields; field != NULL; field = field->next) {
+        text_add(&names, field->name.start, field->name.length);
+        text_add_string(&names, field->next != NULL ? ", " : "");
+    }
+    diagnostic_report_case_values(error_at(checker, name), token_text(name), names.bytes,
+                                  (int)expected, (int)actual);
+    free(names.bytes);
+    return false;
+}
+
+// The values between the parentheses of Shape.Circle(2.0).
+static void check_case_arguments(Checker *checker, const Expression *expression,
+                                 const Structure *choice) {
+    unsigned count = 0;
+    const Field *field = choice->fields;
+    for (Expression *value = expression->arguments; value != NULL; value = value->next) {
+        check_value_as(checker, value, field != NULL ? field->type : &type_unknown);
+        field = field != NULL ? field->next : NULL;
+        count++;
+    }
+    if (!expect_case_values(checker, expression->token, choice, count)) {
+        return;
+    }
+    field = choice->fields;
+    for (Expression *value = expression->arguments; value != NULL; value = value->next) {
+        expect_type(checker, value, field->type, DIAG_WRONG_ARGUMENT, expression->token);
+        field = field->next;
+    }
+}
+
+// Shape.Empty, or Shape.Circle(2.0): access is then the Shape.Circle before the parentheses.
+// Otherwise it is expression itself.
+static const Type *check_case_value(Checker *checker, Expression *expression,
+                                    const Expression *access) {
+    Expression *name = access->left;
+    notice_cursor(checker, name->token);
+    name->structure = find_named_structure(checker, name);
+    const Structure *enumeration = types_enum_of(name->structure);
+    if (name->module.length > 0 && !name->structure->is_exported) {
+        diagnostic_report_source(error_at(checker, name->token), DIAG_PRIVATE,
+                                 token_text(name->token));
+    }
+    Structure *choice = find_case(enumeration, access->token);
+    if (choice == NULL) {
+        check_argument_values(checker, expression->arguments, NULL, 0);
+        report_unknown_case(checker, enumeration, access->token);
+        return &type_unknown;
+    }
+    bool has_parentheses = expression != access;
+    expression->kind = EXPRESSION_CASE;
+    expression->structure = choice;
+    if (has_parentheses && choice->fields == NULL && expression->arguments == NULL) {
+        diagnostic_report_source(error_at(checker, access->token), DIAG_CASE_PARENTHESES,
+                                 token_text(access->token));
+    }
+    check_case_arguments(checker, expression, choice);
+    return enumeration->type;
+}
+
 static const Type *check_field(Checker *checker, Expression *access) {
+    if (names_enum(checker, access->left)) {
+        return check_case_value(checker, access, access);
+    }
     return field_type(checker, access, check_value(checker, access->left));
 }
 
@@ -1369,6 +1513,23 @@ static const Type *nil_comparison_result(Checker *checker, const Expression *bin
     return &type_bool;
 }
 
+static bool is_enum_with_values(const Type *type) {
+    type = type->kind == TYPE_OPTIONAL ? type->element : type;
+    return type->kind == TYPE_ENUM && types_carries_values(type->structure);
+}
+
+// In a method like find, provided by Azur, the author only knows the call.
+static void report_enum_equality(Checker *checker, Token operator, const Type *type) {
+    const char *file = checker->diagnostics->file;
+    bool is_instance = checker->instance_file != NULL;
+    if (is_instance) {
+        checker->diagnostics->file = checker->instance_file;
+    }
+    diagnostic_report_source(error_at(checker, is_instance ? checker->instance_call : operator),
+                             DIAG_ENUM_EQUALITY, type_text(type));
+    checker->diagnostics->file = file;
+}
+
 // Any type, but the same on both sides, or a T? and a T: the T is then converted to a T?.
 // Two T? can only be compared to nil.
 static const Type *equality_result(Checker *checker, const Expression *binary) {
@@ -1380,6 +1541,10 @@ static const Type *equality_result(Checker *checker, const Expression *binary) {
     }
     const Type *left = binary->left->type;
     const Type *right = binary->right->type;
+    if (is_enum_with_values(left) || is_enum_with_values(right)) {
+        report_enum_equality(checker, binary->token, is_enum_with_values(left) ? left : right);
+        return &type_unknown;
+    }
     if (left->kind == TYPE_ANY || right->kind == TYPE_ANY) {
         return expect_operands(checker, binary, &type_any, &type_bool);
     }
@@ -1578,7 +1743,7 @@ static const Type *check_text(Checker *checker, const Expression *text) {
         if (!is_printable(type)) {
             diagnostic_report_type(error_at(checker, piece->token), DIAG_WRONG_TEXT_VALUE,
                                    token_text(piece->token),
-                                   "int, float, bool, string or any", type->name);
+                                   "int, float, bool, string, enum or any", type->name);
         }
     }
     return &type_string;
@@ -1757,6 +1922,7 @@ static const Type *check_value_as(Checker *checker, Expression *expression,
     case EXPRESSION_INDEX:
         type = check_index(checker, expression);
         break;
+    case EXPRESSION_CASE: // Only given by check_case_value.
     case EXPRESSION_MISSING:
         break;
     }
@@ -1826,7 +1992,7 @@ static void check_pcall(Checker *checker, Statement *statement) {
     Variable *message = &statement->pcall_message;
 
     const Type *type = check_call(checker, call);
-    if (call->builtin != BUILTIN_NONE ||
+    if (call->builtin != BUILTIN_NONE || call->kind == EXPRESSION_CASE ||
         (call->function != NULL && ast_is_extern(call->function))) {
         diagnostic_report_source(error_at(checker, call->token), DIAG_PCALL_FUNCTION,
                                  token_text(call->token));
@@ -1859,6 +2025,11 @@ static void check_assign_inside(Checker *checker, Statement *statement) {
     Expression *place = statement->place;
     const Type *type = check_value(checker, place);
     check_value_as(checker, statement->value, type);
+    if (place->kind == EXPRESSION_CASE) {
+        diagnostic_report_source(error_at(checker, place->token), DIAG_CASE_ASSIGNED,
+                                 token_text(place->token));
+        return;
+    }
     if (place->kind == EXPRESSION_FIELD) {
         expect_type(checker, statement->value, type, DIAG_WRONG_FIELD_VALUE, place->token);
     } else if (statement->value->kind != EXPRESSION_NIL && type->kind != TYPE_UNKNOWN) {
@@ -1920,6 +2091,18 @@ static bool ends_program(const Statement *statement) {
            same_name(function->name, exit_name);
 }
 
+static bool always_leaves(const Statement *statement, bool jumps_count);
+
+// The checker guarantees that one of the cases, or the else, always runs.
+static bool match_leaves(const Statement *match, bool jumps_count) {
+    for (const Statement *choice = match->body; choice != NULL; choice = choice->next) {
+        if (!always_leaves(choice->body, jumps_count)) {
+            return false;
+        }
+    }
+    return match->else_token.length == 0 || always_leaves(match->else_body, jumps_count);
+}
+
 // True if all the paths of the block go through a return, an error or os.exit, or also a break or a
 // continue if jumps_count. A loop never counts: its body may not run.
 static bool always_leaves(const Statement *statement, bool jumps_count) {
@@ -1928,6 +2111,9 @@ static bool always_leaves(const Statement *statement, bool jumps_count) {
             ends_program(statement) ||
             (jumps_count && (statement->kind == STATEMENT_BREAK ||
                              statement->kind == STATEMENT_CONTINUE))) {
+            return true;
+        }
+        if (statement->kind == STATEMENT_MATCH && match_leaves(statement, jumps_count)) {
             return true;
         }
         // Without else, else_body is empty and so exits nothing.
@@ -1959,6 +2145,123 @@ static void check_if(Checker *checker, Statement *statement) {
     } else {
         merge_not_nil(checker, after_body);
     }
+}
+
+// Finds the case that choice handles, and notes it. NULL after an error.
+static const Structure *check_case_name(Checker *checker, const Statement *match,
+                                        Statement *choice, const Type *type) {
+    choice->value->type = type;
+    if (type->kind == TYPE_UNKNOWN) {
+        return NULL;
+    }
+    Structure *found = find_case(type->structure, choice->token);
+    if (found == NULL) {
+        report_unknown_case(checker, type->structure, choice->token);
+        return NULL;
+    }
+    choice->value->structure = found;
+    const Statement *first = match->body;
+    while (!same_name(first->token, choice->token)) {
+        first = first->next;
+    }
+    if (first != choice) {
+        diagnostic_report_duplicate(error_at(checker, choice->token), DIAG_REPEATED_CASE,
+                                    token_text(choice->token), first->token.line);
+    }
+    unsigned count = 0;
+    for (const Parameter *variable = choice->parameters; variable != NULL;
+         variable = variable->next) {
+        count++;
+    }
+    return expect_case_values(checker, choice->token, found, count) ? found : NULL;
+}
+
+static void check_case(Checker *checker, const Statement *match, Statement *choice,
+                       const Type *type) {
+    notice_cursor(checker, choice->token);
+    const Structure *found = check_case_name(checker, match, choice, type);
+    const Field *field = found != NULL ? found->fields : NULL;
+    enter_block(checker);
+    for (Parameter *parameter = choice->parameters; parameter != NULL;
+         parameter = parameter->next) {
+        check_variable_name(checker, parameter->name);
+        declare_variable(checker, &parameter->variable, parameter->name,
+                         field != NULL ? field->type : &type_unknown);
+        field = field != NULL ? field->next : NULL;
+    }
+    check_block(checker, choice->body);
+    leave_block(checker);
+}
+
+static void check_missing_cases(Checker *checker, const Statement *match,
+                                const Structure *enumeration) {
+    Text missing = {0};
+    for (const Structure *choice = enumeration->cases; choice != NULL; choice = choice->next) {
+        const Statement *handled = match->body;
+        while (handled != NULL && !same_name(handled->token, choice->name)) {
+            handled = handled->next;
+        }
+        if (handled == NULL) {
+            text_add_string(&missing, missing.length > 0 ? ", " : "");
+            text_add(&missing, choice->name.start, choice->name.length);
+        }
+    }
+    if (missing.length > 0) {
+        diagnostic_report_source(error_at(checker, match->token), DIAG_MISSING_CASE,
+                                 (SourceText){missing.bytes, missing.length});
+    }
+    free(missing.bytes);
+}
+
+// What the variables are after one of the paths of a match. after is what the previous paths
+// give, or NULL if none reaches the end. Returns the same for all of them.
+static bool *join_path(Checker *checker, const Statement *body, bool *after) {
+    if (always_leaves(body, true)) {
+        return after;
+    }
+    if (after != NULL) {
+        merge_not_nil(checker, after);
+    }
+    return save_not_nil(checker);
+}
+
+// Type of the matched value, or type_unknown after an error.
+static const Type *check_matched(Checker *checker, const Statement *match) {
+    const Type *type = check_value(checker, match->value);
+    if (type->kind != TYPE_ENUM && type->kind != TYPE_UNKNOWN) {
+        bool is_optional_enum =
+            type->kind == TYPE_OPTIONAL && type->element->kind == TYPE_ENUM;
+        diagnostic_report_type(error_at(checker, match->value->token), DIAG_WRONG_MATCH,
+                               token_text(match->token),
+                               is_optional_enum ? type->element->name : "enum", type->name);
+        return &type_unknown;
+    }
+    return type;
+}
+
+static void check_match(Checker *checker, Statement *match) {
+    const Type *type = check_matched(checker, match);
+    if (type->kind == TYPE_ENUM && match->else_token.length == 0) {
+        check_missing_cases(checker, match, type->structure);
+    }
+    enter_block(checker);
+    // Without a name, nobody can modify it: the value stays alive during the whole match.
+    declare_variable(checker, &match->collection, (Token){0}, type);
+    bool *after = NULL;
+    for (Statement *choice = match->body; choice != NULL; choice = choice->next) {
+        bool *before = save_not_nil(checker);
+        check_case(checker, match, choice, type);
+        after = join_path(checker, choice->body, after);
+        restore_not_nil(checker, before);
+    }
+    if (match->else_token.length > 0) {
+        check_block(checker, match->else_body);
+        after = join_path(checker, match->else_body, after);
+    }
+    if (after != NULL) {
+        restore_not_nil(checker, after);
+    }
+    leave_block(checker);
 }
 
 // Returns true if the body contains a break of this loop. The caller must have
@@ -2139,6 +2442,11 @@ static void check_statement(Checker *checker, Statement *statement) {
     case STATEMENT_IF:
         check_if(checker, statement);
         break;
+    case STATEMENT_MATCH:
+        check_match(checker, statement);
+        break;
+    case STATEMENT_CASE: // Only inside a match: see check_case.
+        break;
     case STATEMENT_WHILE:
         check_while(checker, statement);
         break;
@@ -2192,11 +2500,7 @@ static void check_weak_field(Checker *checker, const Field *field) {
     }
 }
 
-static void check_structure(Checker *checker, Structure *structure) {
-    check_structure_name(checker, structure);
-    if (structure->alias != NULL) {
-        resolve_alias(checker, structure);
-    }
+static void check_fields(Checker *checker, const Structure *structure) {
     for (Field *field = structure->fields; field != NULL; field = field->next) {
         resolve_type(checker, field->type);
         if (field->is_weak) {
@@ -2208,6 +2512,33 @@ static void check_structure(Checker *checker, Structure *structure) {
                                         DIAG_DUPLICATE_FIELD, token_text(field->name),
                                         first->name.line);
         }
+    }
+}
+
+static void check_enum(Checker *checker, Structure *enumeration) {
+    Type *type = types_new_named(checker->types, enumeration->name);
+    type->kind = TYPE_ENUM;
+    type->is_resolved = true;
+    type->structure = enumeration;
+    enumeration->type = type;
+    for (const Structure *choice = enumeration->cases; choice != NULL; choice = choice->next) {
+        check_fields(checker, choice);
+        const Structure *first = find_case(enumeration, choice->name);
+        if (first != choice) {
+            diagnostic_report_duplicate(error_at(checker, choice->name), DIAG_DUPLICATE_CASE,
+                                        token_text(choice->name), first->name.line);
+        }
+    }
+}
+
+static void check_structure(Checker *checker, Structure *structure) {
+    check_structure_name(checker, structure);
+    if (structure->alias != NULL) {
+        resolve_alias(checker, structure);
+    } else if (structure->cases != NULL) {
+        check_enum(checker, structure);
+    } else {
+        check_fields(checker, structure);
     }
 }
 

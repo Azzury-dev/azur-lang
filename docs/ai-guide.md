@@ -139,8 +139,13 @@ end
 - **Loops**: `for i = 1, n do` and `for i = n, 1, -1 do`, with `int`s. Any step, never 0. `while`: after a
   `while true`, a function that returns a value still needs a `return`. `break`,
   `continue` and `return` are always last in their block. No `repeat`, no `goto`.
-  `match`, `enum`, `const`, `repeat` and `until` are reserved: never a name, except the first three for
-  a field.
+  `const`, `repeat` and `until` are reserved: never a name, except `const` for a field.
+- **Enums**, outside functions: `enum Shape = { Circle(radius: float), Rect(w: float, h: float), Empty }`.
+  Create: `Shape.Circle(2.0)`, `Shape.Empty` without parentheses. An enum can contain itself. Read the values
+  with `match`, the only way: `match shape`, then `case Circle(r) then ...`, `case Rect(w, _) then ...`,
+  `case Empty then ...`, and one `end` for the whole `match`. Every case must be there, or an `else` last.
+  Never `case Shape.Circle(r)`. `match` only takes an enum, not an `int` nor a `string`: use `if`.
+  `==` works if no case of the enum carries a value. `print(shape)` writes `Circle(2.0)`.
 - **Shortcuts**: `+= -= *= ..=`.
 - **Functions as values**: type `(int, string) -> bool`, `() -> ()` for nothing,
   `((int) -> int)?` for a function or `nil`. Closures and `local function f(n: int): int` work

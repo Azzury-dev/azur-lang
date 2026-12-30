@@ -1,0 +1,45 @@
+export enum Shape = {
+  Circle(radius: float),
+  Rect(w: float, list: {int}), -- Two values.
+  Empty }
+function f(s: Shape, case: int): int
+  match s
+    -- Round.
+    case Circle(r) then
+      print(r)
+      -- inside
+      if r > 1.0 then return case end
+    -- Flat.
+
+    case Rect(w, _) then print(w)
+      local x = case
+    case Empty then
+      match s case Circle(_) then print(1)
+        else print(2) end
+    else
+      case += 1
+      print(3)
+      return case
+  end
+  local t = { match = 1, x = 2 }
+  print(t.match)
+  return 1
+end
+function g(case: Shape)
+  match case
+    case Empty then return
+    case Circle(r)
+      then print(-r)
+    case Rect(w,
+      h) then
+  end
+end
+function h(case: int, color: Color): int
+  match color
+    case Red then
+      return case
+    case Green then return
+    case Blue then return -
+        case
+  end
+end

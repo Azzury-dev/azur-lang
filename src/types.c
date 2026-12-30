@@ -129,11 +129,27 @@ void types_follow_alias(Type *type, const Type *target) {
         types_add_parameter(type, target->parameters[i]);
     }
     bool is_simple = target->element == NULL && target->kind != TYPE_STRUCT &&
-                     target->kind != TYPE_FUNCTION && target->kind != TYPE_UNKNOWN;
+                     target->kind != TYPE_ENUM && target->kind != TYPE_FUNCTION && target->kind != TYPE_UNKNOWN;
     if (is_simple) {
         free((char *)type->name);
         type->name = format_text("%s", target->name);
     }
+}
+
+const Structure *types_enum_of(const Structure *structure) {
+    if (structure->alias != NULL) {
+        return structure->alias->kind == TYPE_ENUM ? structure->alias->structure : NULL;
+    }
+    return structure->cases != NULL ? structure : NULL;
+}
+
+bool types_carries_values(const Structure *enumeration) {
+    for (const Structure *choice = enumeration->cases; choice != NULL; choice = choice->next) {
+        if (choice->fields != NULL) {
+            return true;
+        }
+    }
+    return false;
 }
 
 void types_free(TypeList *list) {
@@ -179,6 +195,6 @@ bool same_type(const Type *left, const Type *right) {
     if (left->element != NULL) {
         return same_type(left->element, right->element);
     }
-    // NULL on both sides if it is not a struct.
+    // NULL on both sides if it is neither a struct nor an enum.
     return left->structure == right->structure;
 }

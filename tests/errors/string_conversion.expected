@@ -1,6 +1,6 @@
-tests/errors/string_conversion.azr:9:16: error E0112: wrong type for an argument of 'string': expected int, float or bool, got int?
-tests/errors/string_conversion.azr:10:16: error E0112: wrong type for an argument of 'string': expected int, float or bool, got nil
-tests/errors/string_conversion.azr:11:16: error E0112: wrong type for an argument of 'string': expected int, float or bool, got {int}
-tests/errors/string_conversion.azr:12:16: error E0112: wrong type for an argument of 'string': expected int, float or bool, got P
-tests/errors/string_conversion.azr:13:18: error E0112: wrong type for an argument of 'string': expected int, float or bool, got bool?
-tests/errors/string_conversion.azr:14:18: error E0112: wrong type for an argument of 'string': expected int, float or bool, got string?
+tests/errors/string_conversion.azr:9:16: error E0112: wrong type for an argument of 'string': expected int, float, bool or enum, got int?
+tests/errors/string_conversion.azr:10:16: error E0112: wrong type for an argument of 'string': expected int, float, bool or enum, got nil
+tests/errors/string_conversion.azr:11:16: error E0112: wrong type for an argument of 'string': expected int, float, bool or enum, got {int}
+tests/errors/string_conversion.azr:12:16: error E0112: wrong type for an argument of 'string': expected int, float, bool or enum, got P
+tests/errors/string_conversion.azr:13:18: error E0112: wrong type for an argument of 'string': expected int, float, bool or enum, got bool?
+tests/errors/string_conversion.azr:14:18: error E0112: wrong type for an argument of 'string': expected int, float, bool or enum, got string?

@@ -1,0 +1,21 @@
+enum Shape = { Circle(radius: float), Rect(width: float, list: {int}), Empty }
+export enum Expr = { Num(value: float), Add(left: Expr, right: Expr), }
+
+function f(s: Shape, case: int): int
+  match s
+    case Circle(r) then print(r)
+    case Rect(_, list) then
+      case = case + 1
+      return case
+    case Empty then
+  end
+  match s
+    case Empty then
+      match s case Empty then return 1 else end
+    else
+  end
+  match f(Shape.Circle(1.0), 2)
+    case A then return -case
+    else return Shape.Empty
+  end
+end

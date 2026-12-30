@@ -12,7 +12,7 @@
 typedef enum {
     OPENING_CALL,  // The parenthesis of a call.
     OPENING_VALUE, // Another parenthesis, a bracket or a brace.
-    OPENING_BLOCK, // function, if, while or for, up to its end.
+    OPENING_BLOCK, // function, if, while, for or match, up to its end.
 } OpeningKind;
 
 // What is not closed before the cursor.
@@ -69,11 +69,12 @@ static bool is_called(const CursorPlace *place) {
 // These words are never directly inside the arguments of a call.
 static bool starts_statement(TokenKind kind) {
     return kind == TOKEN_LOCAL || kind == TOKEN_IF || kind == TOKEN_FOR || kind == TOKEN_WHILE ||
-           kind == TOKEN_RETURN || kind == TOKEN_THEN || kind == TOKEN_DO || kind == TOKEN_END;
+           kind == TOKEN_MATCH || kind == TOKEN_RETURN || kind == TOKEN_THEN || kind == TOKEN_DO || kind == TOKEN_END;
 }
 
 static bool starts_block(TokenKind kind) {
-    return kind == TOKEN_FUNCTION || kind == TOKEN_IF || kind == TOKEN_FOR || kind == TOKEN_WHILE;
+    return kind == TOKEN_FUNCTION || kind == TOKEN_IF || kind == TOKEN_FOR ||
+           kind == TOKEN_WHILE || kind == TOKEN_MATCH;
 }
 
 static void add_keyword(Scan *scan, Token token) {
@@ -115,7 +116,9 @@ static void add_token(Scan *scan, Token token) {
         }
         break;
     default:
-        add_keyword(scan, token);
+        if (place->previous.kind != TOKEN_DOT) { // Always a name, even x.end or x.match.
+            add_keyword(scan, token);
+        }
         break;
     }
     bool is_same_line = token.line == place->previous.line;

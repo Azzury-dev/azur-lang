@@ -83,6 +83,7 @@ The type of a local variable is inferred from its value, and does not change aft
 | `T?` | A value of type T, or `nil` | `string?` |
 | `any` | Type known only at run time | `local x: any = 5` |
 | `(T) -> R` | A function | `(int) -> int` |
+| `enum` | One of several cases, each with its values | `Shape.Circle(2.0)` |
 
 A `T?` value must be tested before use. Inside the `if`, the compiler knows it is no longer `nil`.
 
@@ -97,6 +98,29 @@ end
 No conversion between `int` and `float` is automatic: you must write `float(n)` or `int(x)`. The `/` operator gives a `float`, `//` gives an integer division.
 
 `any` costs more, because each operation checks the type at run time.
+
+### Enums
+
+An `enum` lists the cases of a value. `match` runs the block of the case it finds, and gives a name to its values:
+
+```lua
+enum Shape = { Circle(radius: float), Rect(width: float, height: float), Empty }
+
+function area(shape: Shape): float
+  match shape
+    case Circle(r) then return 3.14 * r * r
+    case Rect(w, h) then return w * h
+    case Empty then return 0.0
+  end
+end
+
+function main()
+  print(area(Shape.Circle(2.0)))
+  print(Shape.Empty)
+end
+```
+
+A `match` that forgets a case does not compile: adding a case to an `enum` shows every place to complete.
 
 ## Tables and memory
 
@@ -476,6 +500,11 @@ v0.1 extends some of these rules to `float` and `string`: see the next section.
 - **JSON**: `null` becomes `nil`, so the key is absent, and an array that contains `null` keeps a hole: written again, it is an object. A number without point nor exponent is an `int`, or a `float` if it is too large. An empty table is written `[]`. More than 500 tables inside one another are refused, when reading and when writing.
 - **Method of a written text** (v1.3): `"a,b":split(",")` and `` `{n}`:pad_left(3) ``, with or without parentheses around the text. A number or a table still needs them: `(-3):abs()`.
 - **Alias** (v1.3): `type Formula = ({[string]: float}) -> float` gives another name to a type. Both names are the same type: nothing to convert, and a method of one is a method of the other. An alias can use types declared further down and other aliases, but not itself (E0189), unless a struct is in between: `type Trees = {Tree}` with `type Tree = { children: Trees }`. After `=`, `{ name: type }` declares a struct, everything else is an alias. `export type` works for both.
+- **Enum** (v1.3): `enum Name = { Case, Case(name: type, ...) }`, at the top of a file, with `export` for the other files. A value is created by `Name.Case(value, ...)`, with all its values in order, or `Name.Case` if it carries none. It cannot be modified. A case can carry any type, even its own enum: `enum Expr = { Num(value: float), Add(left: Expr, right: Expr) }`. An enum can have methods and an alias, and be in a `T?`, an array, or the values of a dictionary, but not in an `any`. In a function, a variable with the name of the enum hides it.
+- **`match`** (v1.3): `match value`, then cases `case Name(a, b) then block`, then perhaps `else block`, and a single `end`. Only for an enum: a `T?` is tested first (E0196). Each case is written at most once (E0194), with its name alone and one variable per value (E0192), `_` for those that are not used. Without `else`, all the cases must be there (E0195). The variables of a case exist until the next one; changing them does not change the value. `break`, `continue` and `return` work as in an `if`, and a `match` whose blocks all leave needs no `return` after it.
+- **`case`** (v1.3): not a keyword. In a `match`, `case` followed by a name starts a case; everywhere else, it is an ordinary name.
+- **`==` between enums** (v1.3): allowed if no case of the enum carries a value, otherwise refused (E0197), also through `find` and `contains`. Comparing with `nil` is always allowed.
+- **Text of an enum** (v1.3): `print`, `string(x)` and `` `{x}` `` give `Circle(2.0)`, `Empty`, `Add(Num(1.0), Num(2.0))`. A string is between quotes, and a table or a function is written `...`.
 - **`os.exit(code)`** (v1.3): stops the whole program at once, with this exit code, between 0 and 255. Neither `pcall` nor a coroutine catches it. What was printed stays visible. It counts as an exit from the function, like `error`: no `return` is needed after it.
 - **`random`**: good for a game, not for a secret.
 
@@ -530,7 +559,7 @@ The connection to Discord goes through a C library: libcurl or Concord. A first 
 - **Redefining what Azur provides**: a file can write its own `function char(...)`, `function print(...)`, `function string.trim(...)` or `function {int}.sort(...)`, with the parameters and the result it wants. The function of the file wins everywhere in this file, and only there: the other files, and the functions of Azur, keep the one of Azur.
 - **`export` and redefinition**: a redefined method cannot be exported (E0188), since it is only for its own file. A redefined function can be, because the other files write the name of the module: `player.char(65)`.
 - **Variables with the name of a function of Azur**: `local char = 1` and `function f(string: string)` are allowed. The variable hides the function until the end of its block, as in Lua: `char(65)` is then an error (E0175), unless the variable holds a function. The value is computed before: `local char = char(65)` calls the function of Azur. The types keep their names: `local int: int = 5`.
-- **Reserved words**: `match`, `enum`, `const`, `repeat` and `until` do nothing yet, and cannot be used (E0037): a future version can then give them a meaning without breaking programs. `match`, `enum` and `const` can name a field, `repeat` and `until` cannot, as in Lua. `goto` is an ordinary name.
+- **Reserved words**: `const`, `repeat` and `until` do nothing yet, and cannot be used (E0037): a future version can then give them a meaning without breaking programs. `match` and `enum` were reserved too, until v1.3. `match`, `enum` and `const` can name a field, `repeat` and `until` cannot, as in Lua. `goto` is an ordinary name.
 - **Same key twice in JSON**: `json.encode` calls `error` if a table has the keys `7` and `"7"`, which are the same in JSON.
 - **What cannot be redefined**: the types of Azur, `type(x)` and `pcall`, whose names are keywords, `pairs` and `ipairs` in a `for` (a variable with this name changes nothing there), and the methods that an imported file adds to a type (E0151).
 

@@ -1,0 +1,4 @@
+enum Shape = { Circle(radius) }
+
+function main()
+end

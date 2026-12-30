@@ -14,7 +14,7 @@ tests/errors/arrays.azr:18:9: error E0138: wrong type for a value of '{int}': ex
 tests/errors/arrays.azr:19:7: error E0111: wrong type for variable 'd': expected {int}, got {float}
 tests/errors/arrays.azr:20:7: error E0138: wrong type for a value of '{int}': expected int, got string
 tests/errors/arrays.azr:21:13: error E0139: this value has no elements to read with '[': expected {int}, got {int}? (test it first with ~= nil, in a variable)
-tests/errors/arrays.azr:22:9: error E0112: wrong type for an argument of 'print': expected int, float, bool or string, got {int}
+tests/errors/arrays.azr:22:9: error E0112: wrong type for an argument of 'print': expected int, float, bool, string or enum, got {int}
 tests/errors/arrays.azr:23:10: error E0109: wrong type for operator '#': expected string, array or dictionary, got int
 tests/errors/arrays.azr:24:14: error E0109: wrong type for operator '==': expected {int}, got {float}
 tests/errors/arrays.azr:25:5: error E0133: value without fields, cannot look up 'x': expected struct, got {int}

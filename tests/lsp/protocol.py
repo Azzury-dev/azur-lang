@@ -420,6 +420,66 @@ def test_alias(editor):
         assert apply(result["changes"], texts) == count and wanted in texts[MAIN], texts
 
 
+ENUM_TEXT = """enum Shape = {
+  -- A disk.
+  Circle(radius: float),
+  Rect(width: float, height: float),
+  Empty,
+}
+type Alias = Shape
+
+function area(shape: Shape): float
+  match shape
+    case Circle(r) then return r
+    case Rect(w, h) then return w * h
+    case Empty then return area(Shape.Circle(1.0)) + area(Alias.Rect(1.0, 2.0))
+  end
+end
+
+function main()
+end
+"""
+
+
+def test_enum(editor):
+    editor.change(MAIN, ENUM_TEXT)
+    assert editor.errors_of(MAIN) == [], editor.errors_of(MAIN)
+    for word, wanted in [("Circle(r)", "Shape.Circle(radius: float)"),
+                         ("Circle(1.0)", "A disk."),
+                         ("Shape)", "enum Shape = {\n  Circle(radius: float),\n"),
+                         ("Empty then", "Shape.Empty"), ("w * h", "w: float")]:
+        hover = editor.ask("textDocument/hover", at(MAIN, ENUM_TEXT, ENUM_TEXT.index(word)))
+        assert wanted in hover["contents"]["value"], f"{word}: {hover}"
+    for word, count, wanted in [("Circle(1.0)", 3, "case Other(r)"), ("Shape.C", 4, "Other.Circle"),
+                                ("w * h", 2, "case Rect(Other, h)"), ("radius", 1, "Circle(Other:")]:
+        result = editor.ask("textDocument/rename", {
+            **at(MAIN, ENUM_TEXT, ENUM_TEXT.index(word)), "newName": "Other"})
+        texts = {MAIN: ENUM_TEXT}
+        assert apply(result["changes"], texts) == count and wanted in texts[MAIN], texts
+
+
+def test_enum_completion(editor):
+    cases = {"Circle", "Rect", "Empty"}
+    for code, wanted in [("local s = Shape.|", cases), ("local s = Shape.Ci|", cases),
+                         ("print(Alias.|)", cases), ("match shape case | end", cases),
+                         ("match shape case Ci| then end", cases),
+                         ("match shape case Empty then case | then end", cases),
+                         ("local s = Sha|", {"Shape", "Alias", "match"}),
+                         ("match shape case Circle(r) then r| end", {"r", "case"})]:
+        text, offset = without_mark(ENUM_TEXT + "function use(shape: Shape)\n  " + code +
+                                    "\nend\n")
+        editor.change(MAIN, text)
+        items = editor.ask("textDocument/completion", at(MAIN, text, offset))
+        labels = {item["label"] for item in items}
+        assert wanted <= labels, f"{code}: {labels}"
+        assert wanted != cases or labels == cases, f"{code}: {labels}"
+    text, offset = without_mark(ENUM_TEXT + "function use()\n  print(Shape.Rect(1.0, |))\nend\n")
+    editor.change(MAIN, text)
+    result = editor.ask("textDocument/signatureHelp", at(MAIN, text, offset))
+    assert result["signatures"][0]["label"] == "Rect(width: float, height: float)", result
+    assert result["activeParameter"] == 1, result
+
+
 def test_refused_rename(editor):
     for code, new, reason in [
         ("bo|b.hp = 1", "names", "already declared"),

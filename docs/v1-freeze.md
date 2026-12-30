@@ -8,9 +8,9 @@ Only a new major version, 2.0, can break this rule.
 
 ## Frozen
 
-1. **Keywords**: `and as break continue do else elseif end ensures export extern false for
-   function if import in local nil not or pcall requires return then true type weak while`,
-   and those reserved for later: `const enum match repeat until`. Those that Lua does not have can
+1. **Keywords**: `and as break continue do else elseif end ensures enum export extern false for
+   function if import in local match nil not or pcall requires return then true type weak while`,
+   and those reserved for later: `const repeat until`. Those that Lua does not have can
    name a field.
 2. **Files**: `.azr`, one `main` function, only declarations outside of the functions.
 3. **Types**: `int` (64 bits), `float` (64 bits), `bool`, `string` (bytes), `T?`, `{T}`,
@@ -53,7 +53,7 @@ Each of these would have broken programs, or been impossible, after v1.
    `checker.c` (E0106). So after v1, write new functions in the prelude, and choose the names of
    new methods with care.
 2. **Reserved words.** Done in `v1.0-rc4`: `match`, `enum`, `const`, `repeat` and `until` are refused
-   (E0037). `goto` stays an ordinary name: Azur will never have it.
+   (E0037). `match` and `enum` have a meaning since v1.3. `goto` stays an ordinary name: Azur will never have it.
 3. **Tables of options.** Done in `v1.0-rc4` for `http.request` and `websocket.connect`. A new option
    is a new `T?` field: no program breaks. The other functions of `std/` and of the discord
    package have at most one optional parameter. `http.get` and `http.post` stay short forms: what
@@ -83,7 +83,7 @@ breaking anything. The order comes from the third round of
 4. **`local x = if a then b else c`**, as in Luau. No choice expression today.
 5. **`json.encode(player)`**: a struct or a typed array in an `any`, and back with a check.
 6. **Variants**: a value that is one of several kinds, each with its fields. Today, a
-   `kind: string` and `T?` fields, where a typing mistake is not seen.
+   `kind: string` and `T?` fields, where a typing mistake is not seen. Done in v1.3: `enum` and `match`.
 7. **`while true` without `break`** counted as never ending, so without a useless `return`.
 8. **Testing a field**: `if p.weapon ~= nil then` without copying it first. Difficult: a call can
    change the field meanwhile.

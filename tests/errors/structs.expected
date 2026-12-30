@@ -12,7 +12,7 @@ tests/errors/structs.azr:14:18: error E0129: expected a field name (field = valu
 tests/errors/structs.azr:14:21: error E0129: expected a field name (field = value) in a table of type: 'A'
 tests/errors/structs.azr:15:11: error E0127: unknown field: 'nama', did you mean 'name'?
 tests/errors/structs.azr:16:11: error E0133: value without fields, cannot look up 'x': expected struct, got int
-tests/errors/structs.azr:17:9: error E0112: wrong type for an argument of 'print': expected int, float, bool or string, got A
+tests/errors/structs.azr:17:9: error E0112: wrong type for an argument of 'print': expected int, float, bool, string or enum, got A
 tests/errors/structs.azr:18:9: error E0132: wrong type for field 'x': expected int, got bool
 tests/errors/structs.azr:19:5: error E0127: unknown field: 'z'
 tests/errors/structs.azr:20:7: error E0111: wrong type for variable 'a': expected A, got int

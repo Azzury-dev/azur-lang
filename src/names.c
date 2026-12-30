@@ -67,6 +67,14 @@ static void give_field(const Walk *walk, Token token, const Field *field, const 
                            .structure = owner != NULL ? owner->structure : NULL});
 }
 
+// structure is a type, an enum, or the case of an enum.
+static void give_structure(const Walk *walk, Token token, const Structure *structure) {
+    give_name(walk, (Name){.kind = structure->enumeration != NULL ? NAME_CASE : NAME_STRUCTURE,
+                           .token = token,
+                           .declaration = structure->name.start,
+                           .structure = structure});
+}
+
 static void give_module(const Walk *walk, Token token) {
     for (const Import *import = walk->module->imports; token.length > 0 && import != NULL;
          import = import->next) {
@@ -94,6 +102,9 @@ static void give_names_of(const Walk *walk, const Expression *expression) {
     }
     if (expression->field != NULL) {
         give_field(walk, expression->token, expression->field, expression->left->type);
+    }
+    if (expression->structure != NULL) {
+        give_structure(walk, expression->token, expression->structure);
     }
     if (expression->builtin != BUILTIN_NONE) {
         give_name(walk, (Name){.kind = NAME_BUILTIN,
@@ -125,6 +136,14 @@ static void walk_expressions(const Walk *walk, const Expression *expression,
     }
 }
 
+static void give_parameters(const Walk *walk, const Parameter *parameter) {
+    for (; parameter != NULL; parameter = parameter->next) {
+        if (parameter->variable.name.length > 0) {
+            give_declared(walk, &parameter->variable);
+        }
+    }
+}
+
 static void walk_block(const Walk *walk, const Statement *statement) {
     for (; statement != NULL; statement = statement->next) {
         const Variable *declared[] = {&statement->variable, &statement->pcall_result,
@@ -134,6 +153,7 @@ static void walk_block(const Walk *walk, const Statement *statement) {
                 give_declared(walk, declared[i]);
             }
         }
+        give_parameters(walk, statement->parameters);
         walk_expressions(walk, statement->place, NULL);
         walk_expressions(walk, statement->value, NULL);
         walk_expressions(walk, statement->limit, NULL);
@@ -145,12 +165,7 @@ static void walk_block(const Walk *walk, const Statement *statement) {
 
 // An anonymous function has no name to give: a local function is seen as a variable.
 static void walk_function(const Walk *walk, const Function *function) {
-    for (const Parameter *parameter = function->parameters; parameter != NULL;
-         parameter = parameter->next) {
-        if (parameter->variable.name.length > 0) {
-            give_declared(walk, &parameter->variable);
-        }
-    }
+    give_parameters(walk, function->parameters);
     for (const Contract *contract = function->contracts; contract != NULL;
          contract = contract->next) {
         walk_expressions(walk, contract->condition, NULL);
@@ -169,13 +184,10 @@ static void walk_module(const Walk *walk) {
 
 // --- Outside of the functions ---
 
-static void give_structures(const Walk *walk) {
-    for (const Structure *structure = walk->module->structures; structure != NULL;
-         structure = structure->next) {
-        give_name(walk, (Name){.kind = NAME_STRUCTURE,
-                               .token = structure->name,
-                               .declaration = structure->name.start,
-                               .structure = structure});
+static void give_structures(const Walk *walk, const Structure *structure) {
+    for (; structure != NULL; structure = structure->next) {
+        give_structure(walk, structure->name, structure);
+        give_structures(walk, structure->cases);
         const Type owner = {.kind = TYPE_STRUCT, .structure = (Structure *)structure};
         for (const Field *field = structure->fields; field != NULL; field = field->next) {
             give_field(walk, field->name, field, &owner);
@@ -197,15 +209,13 @@ static void give_imports(const Walk *walk) {
 static void give_types(const Walk *walk, const Program *program) {
     for (const Type *type = program->types.first; type != NULL; type = type->next) {
         const Structure *written = type->alias != NULL ? type->alias : type->structure;
-        bool is_name = type->alias != NULL || type->kind == TYPE_STRUCT;
+        bool is_name = type->alias != NULL || type->kind == TYPE_STRUCT ||
+                       type->kind == TYPE_ENUM;
         if (!is_name || !is_in_module(walk->module, type->token)) {
             continue;
         }
         give_module(walk, type->module);
-        give_name(walk, (Name){.kind = NAME_STRUCTURE,
-                               .token = type->token,
-                               .declaration = written->name.start,
-                               .structure = written});
+        give_structure(walk, type->token, written);
     }
 }
 
@@ -213,7 +223,7 @@ void names_visit(const Program *program, const Module *module, NameVisitor *visi
                  void *context) {
     Walk walk = {.visit_name = visit, .context = context, .module = module};
     give_imports(&walk);
-    give_structures(&walk);
+    give_structures(&walk, module->structures);
     give_types(&walk, program);
     walk_module(&walk);
 }

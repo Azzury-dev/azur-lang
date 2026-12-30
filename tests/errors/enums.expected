@@ -1,0 +1,31 @@
+tests/errors/enums.azr:4:28: error E0190: this enum already has a case with this name: 'Red' (line 4)
+tests/errors/enums.azr:5:26: error E0126: field already written in this table: 'x' (line 5)
+tests/errors/enums.azr:6:6: error E0124: type already defined: 'Shape' (line 3)
+tests/errors/enums.azr:7:21: error E0103: unknown type: 'Nope'
+tests/errors/enums.azr:8:6: error E0125: type provided by Azur, cannot be redefined: 'int'
+tests/errors/enums.azr:9:22: error E0169: weak needs a struct that can become nil, like weak parent: Node?, for field: 'shape'
+tests/errors/enums.azr:10:28: error E0146: type not allowed in an extern function (allowed: c_int c_string c_pointer int float bool, and functions of these types): 'Shape'
+tests/errors/enums.azr:12:16: error E0141: the first parameter of a method must be self, of the type written before the dot: 'other'
+tests/errors/enums.azr:16:11: error E0197: == does not compare an enum whose cases carry values, use match: 'Shape'
+tests/errors/enums.azr:17:11: error E0197: == does not compare an enum whose cases carry values, use match: 'Shape?'
+tests/errors/enums.azr:19:14: error E0197: == does not compare an enum whose cases carry values, use match: 'Shape'
+tests/errors/enums.azr:24:15: error E0193: this case carries no value, write it without parentheses: 'Empty'
+tests/errors/enums.azr:25:15: error E0192: wrong number of values for case 'Empty': expected 0, got 1
+tests/errors/enums.azr:26:15: error E0192: wrong number of values for case 'Circle': expected 1 (radius), got 0
+tests/errors/enums.azr:27:22: error E0112: wrong type for an argument of 'Circle': expected float, got string (to convert: s:to_int() or s:to_float())
+tests/errors/enums.azr:28:15: error E0192: wrong number of values for case 'Circle': expected 1 (radius), got 2
+tests/errors/enums.azr:29:15: error E0191: this enum has no such case: 'Cercle', did you mean 'Circle'?
+tests/errors/enums.azr:30:15: error E0191: this enum has no such case: 'Emty', did you mean 'Empty'?
+tests/errors/enums.azr:31:9: error E0101: unknown variable: 'Shape'
+tests/errors/enums.azr:32:16: error E0160: private to its file, declare it with export: 'Secret'
+tests/errors/enums.azr:33:24: error E0131: table given instead of a value of type: 'Shape'
+tests/errors/enums.azr:37:9: error E0198: the case of an enum cannot be changed: 'Empty'
+tests/errors/enums.azr:38:5: error E0133: value without fields, cannot look up 'radius': expected struct, got Shape
+tests/errors/enums.azr:39:5: error E0143: unknown method for this type: 'unknown'
+tests/errors/enums.azr:40:9: error E0109: wrong type for operator '<': expected int, got Shape
+tests/errors/enums.azr:40:13: error E0109: wrong type for operator '<': expected int, got Shape
+tests/errors/enums.azr:41:9: error E0109: wrong type for operator '..': expected string, got Shape
+tests/errors/enums.azr:42:15: error E0164: a dictionary key is a string or an int: '{[Shape]: int}'
+tests/errors/enums.azr:43:18: error E0111: wrong type for variable 'a': expected any, got Shape (an any holds an int, float, bool, string, nil or a table {...} written in place)
+tests/errors/enums.azr:44:42: error E0153: pcall needs a function written in Azur: 'Circle'
+tests/errors/enums.azr:45:12: error E0110: wrong type for the condition of 'if': expected bool, got Color

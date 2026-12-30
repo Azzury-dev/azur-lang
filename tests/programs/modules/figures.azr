@@ -1,0 +1,26 @@
+-- An enum given to other files, and its text.
+
+export enum Figure = { Round(radius: float), Square(side: float), Nothing }
+
+export type Drawing = Figure
+
+export function biggest(figures: {Figure}): Figure
+  local best = Figure.Nothing
+  local best_area = 0.0
+  for _, figure in ipairs(figures) do
+    local area = figure:area()
+    if area > best_area then
+      best = figure
+      best_area = area
+    end
+  end
+  return best
+end
+
+export function Figure.area(self: Figure): float
+  match self
+    case Round(radius) then return 3.0 * radius * radius
+    case Square(side) then return side * side
+    case Nothing then return 0.0
+  end
+end

@@ -1,1 +1,1 @@
-tests/errors/modules/syntax.azr:3:5: error E0018: expected 'export', 'function', 'type', 'local' or 'extern' before 'end'
+tests/errors/modules/syntax.azr:3:5: error E0018: expected 'export', 'function', 'type', 'enum', 'local' or 'extern' before 'end'

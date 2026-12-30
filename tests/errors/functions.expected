@@ -14,8 +14,8 @@ tests/errors/functions.azr:24:3: error E0175: this value cannot be called 'n': e
 tests/errors/functions.azr:26:5: error E0178: a local function cannot be replaced, declare it with local f = function(...): 'r'
 tests/errors/functions.azr:27:12: error E0102: unknown function: 'missing'
 tests/errors/functions.azr:29:3: error E0178: a local function cannot be replaced, declare it with local f = function(...): 'r'
-tests/errors/functions.azr:30:9: error E0112: wrong type for an argument of 'print': expected int, float, bool or string, got (int) -> int
+tests/errors/functions.azr:30:9: error E0112: wrong type for an argument of 'print': expected int, float, bool, string or enum, got (int) -> int
 tests/errors/functions.azr:31:18: error E0111: wrong type for variable 'q': expected any, got (int) -> int (an any holds an int, float, bool, string, nil or a table {...} written in place)
 tests/errors/functions.azr:33:26: error E0121: 'break' outside of a loop: 'break'
 tests/errors/functions.azr:35:13: error E0118: missing 'return' on at least one path of the function: 'function'
-tests/errors/functions.azr:40:11: error E0112: wrong type for an argument of 'print': expected int, float, bool or string, got string?
+tests/errors/functions.azr:40:11: error E0112: wrong type for an argument of 'print': expected int, float, bool, string or enum, got string?

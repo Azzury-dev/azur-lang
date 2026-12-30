@@ -1,0 +1,1 @@
+tests/errors/enum_untyped.azr:1:29: error E0010: expected ':' before ')'

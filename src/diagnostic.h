@@ -45,6 +45,8 @@ typedef enum {
     DIAG_EMPTY_VALUE,
     DIAG_CONTINUE_NOT_LAST,
     DIAG_RESERVED_WORD,
+    DIAG_EXPECTED_CASE,
+    DIAG_QUALIFIED_CASE,
     DIAG_UNKNOWN_VARIABLE,
     DIAG_UNKNOWN_FUNCTION,
     DIAG_UNKNOWN_TYPE,
@@ -70,6 +72,15 @@ typedef enum {
     DIAG_WRONG_BOUND,
     DIAG_DUPLICATE_TYPE,
     DIAG_ALIAS_CYCLE,
+    DIAG_DUPLICATE_CASE,
+    DIAG_UNKNOWN_CASE,
+    DIAG_CASE_VALUES,
+    DIAG_CASE_PARENTHESES,
+    DIAG_REPEATED_CASE,
+    DIAG_MISSING_CASE,
+    DIAG_WRONG_MATCH,
+    DIAG_ENUM_EQUALITY,
+    DIAG_CASE_ASSIGNED,
     DIAG_REDEFINED_TYPE,
     DIAG_DUPLICATE_FIELD,
     DIAG_UNKNOWN_FIELD,
@@ -233,6 +244,10 @@ void diagnostic_report_type(SourcePosition position, DiagnosticKind kind,
 
 void diagnostic_report_argument_count(SourcePosition position, SourceText function,
                                       int minimum, int maximum, int actual);
+
+// Wrong number of values for the case name. fields lists the wanted ones: "width, height".
+void diagnostic_report_case_values(SourcePosition position, SourceText name, const char *fields,
+                                   int expected, int actual);
 
 // not a == b, with numbers. opposite is the opposite comparison, ~= here, or NULL if
 // there is none.

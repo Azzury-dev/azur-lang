@@ -7,6 +7,8 @@ What changes for someone who writes programs in Azur. `docs/progress.md` has the
 - `import "std/os" as os`, then `os.exit(code)` stops the program with this exit code.
 - `"abc":upper()` works without parentheses around the text.
 - `type Formula = ({[string]: float}) -> float`: another name for any type.
+- `enum Shape = { Circle(radius: float), Empty }` and `match`: a value that is one of several cases. The
+  compiler refuses a `match` that forgets a case.
 
 ## 1.2.0, 29 December 2026
 

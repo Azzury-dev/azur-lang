@@ -22,6 +22,7 @@ typedef struct {
     Lexer lexer;
     Token previous; // Last token consumed.
     Token current;  // Next token to consume.
+    int match_depth; // Number of match around the current token.
     int depth; // Number of blocks and expressions being read.
     int tallest; // Height of the tallest expression of the function being read.
     Type *element; // For parser_parse_instance: what T and K designate. Otherwise NULL.
@@ -130,8 +131,7 @@ static bool has_error(const Parser *parser) {
 // Azur does not use these words yet. They are refused so that a future version can use them
 // without breaking programs.
 static bool is_reserved_word(TokenKind kind) {
-    return kind == TOKEN_CONST || kind == TOKEN_ENUM || kind == TOKEN_MATCH ||
-           kind == TOKEN_REPEAT || kind == TOKEN_UNTIL;
+    return kind == TOKEN_CONST || kind == TOKEN_REPEAT || kind == TOKEN_UNTIL;
 }
 
 // Returns false if the current token is not a reserved word. Otherwise, "expected a name"
@@ -322,12 +322,14 @@ static bool can_resume_block(TokenKind kind) {
     case TOKEN_ELSE:
     case TOKEN_ELSEIF:
     case TOKEN_END:
+    case TOKEN_ENUM:
     case TOKEN_EXPORT:
     case TOKEN_EXTERN:
     case TOKEN_FOR:
     case TOKEN_FUNCTION:
     case TOKEN_IF:
     case TOKEN_LOCAL:
+    case TOKEN_MATCH:
     case TOKEN_PCALL:
     case TOKEN_RETURN:
     case TOKEN_TYPE:
@@ -340,7 +342,8 @@ static bool can_resume_block(TokenKind kind) {
 
 static bool can_resume_module(TokenKind kind) {
     return kind == TOKEN_EXPORT || kind == TOKEN_EXTERN || kind == TOKEN_FUNCTION ||
-           kind == TOKEN_TYPE || kind == TOKEN_LOCAL || kind == TOKEN_IMPORT;
+           kind == TOKEN_TYPE || kind == TOKEN_ENUM || kind == TOKEN_LOCAL ||
+           kind == TOKEN_IMPORT;
 }
 
 // If the reading is stopped, continues at the first token of a line that can_resume accepts, or
@@ -969,14 +972,83 @@ static Statement *parse_for(Parser *parser) {
     return statement;
 }
 
-// function, type, extern and export are never allowed in a block: if one is seen, the
+static bool is_word(Token token, const char *word) {
+    return token.kind == TOKEN_IDENTIFIER && token.length == strlen(word) &&
+           memcmp(token.start, word, token.length) == 0;
+}
+
+// Is the current token the "case" of a match? It is not a keyword: a variable can have this name.
+// But only a case is two names in a row. Three in a row are a variable, then a case:
+// "return case" before "case Circle".
+static bool is_at_case(const Parser *parser) {
+    if (parser->match_depth == 0 || !is_word(parser->current, "case")) {
+        return false;
+    }
+    Lexer copy = parser->lexer;
+    Token name = lexer_next(&copy);
+    return name.kind == TOKEN_IDENTIFIER &&
+           (!is_word(name, "case") || lexer_next(&copy).kind != TOKEN_IDENTIFIER);
+}
+
+// function, type, enum, extern and export are never allowed in a block: if one is seen, the
 // end of the previous function was forgotten.
 static bool is_at_block_end(const Parser *parser) {
     return check(parser, TOKEN_END) || check(parser, TOKEN_ELSE) ||
            check(parser, TOKEN_ELSEIF) || check(parser, TOKEN_FUNCTION) ||
            check(parser, TOKEN_TYPE) || check(parser, TOKEN_EXTERN) ||
-           check(parser, TOKEN_EXPORT) ||
-           check(parser, TOKEN_END_OF_FILE);
+           check(parser, TOKEN_EXPORT) || check(parser, TOKEN_ENUM) ||
+           check(parser, TOKEN_END_OF_FILE) || is_at_case(parser);
+}
+
+// case = "case" NAME ["(" NAME {"," NAME} ")"] "then" block
+static Statement *parse_case(Parser *parser) {
+    advance(parser);
+    Token name = expect_name(parser);
+    Statement *statement = ast_new_statement(STATEMENT_CASE, name);
+    statement->value = ast_new_expression(EXPRESSION_CASE, name);
+    if (check(parser, TOKEN_DOT)) { // case Shape.Circle
+        report_syntax_error(parser, DIAG_QUALIFIED_CASE);
+    }
+    if (match(parser, TOKEN_LEFT_PAREN)) {
+        Parameter **slot = &statement->parameters; // Same principle as in parse_block.
+        do {
+            *slot = ast_new_parameter(expect_new_name(parser), NULL);
+            slot = &(*slot)->next;
+        } while (match(parser, TOKEN_COMMA));
+        expect(parser, TOKEN_RIGHT_PAREN);
+    }
+    expect_opener(parser, TOKEN_THEN);
+    statement->body = parse_block(parser);
+    return statement;
+}
+
+// match = "match" expression case {case} ["else" block] "end"
+static Statement *parse_match(Parser *parser) {
+    Token opener = parser->current;
+    Statement *statement = ast_new_statement(STATEMENT_MATCH, opener);
+    advance(parser);
+    statement->value = parse_expression(parser);
+    resume(parser, can_resume_block, TOKEN_END_OF_FILE, NULL);
+
+    parser->match_depth++;
+    // No statement can come first: here, "case" is always the start of a case.
+    bool has_case = is_word(parser->current, "case");
+    if (!has_case) {
+        report_syntax_error(parser, DIAG_EXPECTED_CASE);
+    }
+    Statement **slot = &statement->body;
+    for (; has_case; has_case = is_at_case(parser)) {
+        *slot = parse_case(parser);
+        slot = &(*slot)->next;
+    }
+    if (check(parser, TOKEN_ELSE)) {
+        statement->else_token = parser->current;
+        advance(parser);
+        statement->else_body = parse_block(parser);
+    }
+    parser->match_depth--;
+    expect_end(parser, opener);
+    return statement;
 }
 
 // return = "return" [expression]
@@ -1092,6 +1164,8 @@ static Statement *parse_statement(Parser *parser) {
         return parse_while(parser);
     case TOKEN_FOR:
         return parse_for(parser);
+    case TOKEN_MATCH:
+        return parse_match(parser);
     case TOKEN_BREAK:
         return parse_jump(parser, STATEMENT_BREAK, DIAG_BREAK_NOT_LAST);
     case TOKEN_CONTINUE:
@@ -1185,6 +1259,44 @@ static Structure *parse_structure(Parser *parser) {
     } while (match(parser, TOKEN_COMMA) && !check(parser, TOKEN_RIGHT_BRACE));
     expect(parser, TOKEN_RIGHT_BRACE);
     return structure;
+}
+
+// enum case = NAME ["(" NAME ":" type {"," NAME ":" type} ")"]
+static Structure *parse_enum_case(Parser *parser) {
+    Structure *choice = ast_new_structure(expect_name(parser));
+    if (!match(parser, TOKEN_LEFT_PAREN)) {
+        return choice;
+    }
+    Field **slot = &choice->fields; // Same principle as in parse_block.
+    unsigned index = 0;
+    do {
+        Token name = expect_field_name(parser);
+        expect(parser, TOKEN_COLON);
+        *slot = ast_new_field(name, parse_type(parser));
+        (*slot)->index = index++;
+        slot = &(*slot)->next;
+    } while (match(parser, TOKEN_COMMA));
+    expect(parser, TOKEN_RIGHT_PAREN);
+    return choice;
+}
+
+// enum declaration = "enum" NAME "=" "{" enum case {"," enum case} [","] "}"
+static Structure *parse_enum(Parser *parser) {
+    expect(parser, TOKEN_ENUM);
+    Structure *enumeration = ast_new_structure(expect_new_name(parser));
+    Structure **slot = &enumeration->cases; // Same principle as in parse_block.
+    unsigned index = 0;
+
+    expect(parser, TOKEN_ASSIGN);
+    expect(parser, TOKEN_LEFT_BRACE);
+    do {
+        *slot = parse_enum_case(parser);
+        (*slot)->enumeration = enumeration;
+        (*slot)->index = index++;
+        slot = &(*slot)->next;
+    } while (match(parser, TOKEN_COMMA) && !check(parser, TOKEN_RIGHT_BRACE));
+    expect(parser, TOKEN_RIGHT_BRACE);
+    return enumeration;
 }
 
 // parameters = "(" [NAME ":" TYPE {"," NAME ":" TYPE}] ")"
@@ -1344,7 +1456,7 @@ static void resume_module(Parser *parser, const char *start) {
 }
 
 // module = {import} {["export"] function | ["export"] extern function
-//          | ["export"] type declaration | local}
+//          | ["export"] type declaration | ["export"] enum declaration | local}
 bool parser_parse(Diagnostics *diagnostics, Module *module, TypeList *types,
                   bool is_tolerant) {
     Parser parser = {.diagnostics = diagnostics,
@@ -1374,8 +1486,9 @@ bool parser_parse(Diagnostics *diagnostics, Module *module, TypeList *types,
             (*function)->module = module;
             (*function)->is_exported = is_exported;
             function = &(*function)->next;
-        } else if (check(&parser, TOKEN_TYPE)) {
-            *structure = parse_structure(&parser);
+        } else if (check(&parser, TOKEN_TYPE) || check(&parser, TOKEN_ENUM)) {
+            *structure = check(&parser, TOKEN_TYPE) ? parse_structure(&parser)
+                                                    : parse_enum(&parser);
             (*structure)->is_exported = is_exported;
             structure = &(*structure)->next;
         } else if (is_exported) {

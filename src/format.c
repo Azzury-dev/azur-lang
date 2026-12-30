@@ -25,6 +25,7 @@ typedef struct {
     TokenKind kind;
     size_t indent; // Indentation of the line where it opens: that of the line that closes it.
     bool is_type;  // Brace or parenthesis of a type, like {int}: no spaces inside.
+    bool has_case; // For a match: its first case is written. What follows is one step further.
 } Opening;
 
 typedef struct {
@@ -195,8 +196,10 @@ static void push_opening(Formatter *formatter, Opening opening) {
     formatter->opening_count++;
 }
 
-static bool is_opener(const Formatter *formatter, Token token) {
+static bool is_opener(const Formatter *formatter, Token token, Token next) {
     switch (token.kind) {
+    case TOKEN_MATCH: // A field can have this name: { match = 1 }.
+        return next.kind != TOKEN_ASSIGN && next.kind != TOKEN_COLON;
     case TOKEN_FUNCTION: // extern "m" function has no body and no end.
         return formatter->before_previous.kind != TOKEN_EXTERN;
     case TOKEN_IF:
@@ -237,7 +240,7 @@ static bool opens_type(const Formatter *formatter, Token token) {
 
 static size_t content_indent(const Formatter *formatter) {
     const Opening *opening = last_opening(formatter);
-    return opening != NULL ? opening->indent + 1 : 0;
+    return opening == NULL ? 0 : opening->indent + (opening->has_case ? 2 : 1);
 }
 
 static bool is_binary_operator(TokenKind kind) {
@@ -262,11 +265,36 @@ static bool continues_line(const Formatter *formatter, Token token) {
            previous == TOKEN_COLON || previous == TOKEN_COMMA || previous == TOKEN_RETURN;
 }
 
-static size_t token_indent(const Formatter *formatter, Token token) {
+static bool is_word_case(Token token) {
+    return token.kind == TOKEN_IDENTIFIER && token.length == strlen("case") &&
+           memcmp(token.start, "case", token.length) == 0;
+}
+
+// Is token the "case" or the "else" of a match? A variable can also be named case: it is then
+// alone, or in the middle of an expression.
+static bool starts_case(const Formatter *formatter, Token token, Token next) {
     const Opening *opening = last_opening(formatter);
-    bool is_outside = is_closer(token.kind) || token.kind == TOKEN_ELSE ||
-                      token.kind == TOKEN_ELSEIF || token.kind == TOKEN_THEN ||
-                      token.kind == TOKEN_DO;
+    if (opening == NULL || opening->kind != TOKEN_MATCH) {
+        return false;
+    }
+    if (!is_word_case(token) || next.kind != TOKEN_IDENTIFIER) {
+        return token.kind == TOKEN_ELSE;
+    }
+    if (formatter->previous.kind == TOKEN_RETURN) { // return case, then case Circle
+        return !is_word_case(next);
+    }
+    return formatter->previous.kind != TOKEN_MATCH && !continues_line(formatter, token);
+}
+
+static size_t token_indent(const Formatter *formatter, Token token, Token next) {
+    if (starts_case(formatter, token, next)) {
+        return content_indent(formatter);
+    }
+    const Opening *opening = last_opening(formatter);
+    bool is_middle = token.kind == TOKEN_ELSE || token.kind == TOKEN_ELSEIF ||
+                     token.kind == TOKEN_THEN || token.kind == TOKEN_DO;
+    bool is_outside = is_closer(token.kind) ||
+                      (is_middle && opening != NULL && opening->kind != TOKEN_MATCH);
     if (is_outside && opening != NULL) {
         return opening->indent;
     }
@@ -382,7 +410,7 @@ static int write_comments(Formatter *formatter, const char *start, const char *e
 
 static void write_token(Formatter *formatter, Token token, Token next, int line_breaks) {
     if (formatter->output.length == 0 || line_breaks > 0) {
-        begin_line(formatter, line_breaks, token_indent(formatter, token));
+        begin_line(formatter, line_breaks, token_indent(formatter, token, next));
     } else if (needs_space(formatter, token, next)) {
         text_add(&formatter->output, " ", 1);
     }
@@ -390,7 +418,7 @@ static void write_token(Formatter *formatter, Token token, Token next, int line_
 
     if (is_closer(token.kind) && formatter->opening_count > 0) {
         formatter->opening_count--;
-    } else if (is_opener(formatter, token)) {
+    } else if (is_opener(formatter, token, next)) {
         push_opening(formatter, (Opening){.kind = token.kind,
                                           .indent = formatter->line_indent,
                                           .is_type = opens_type(formatter, token)});
@@ -459,8 +487,15 @@ static Text lay_out(const char *source, size_t length) {
         if (token.kind == TOKEN_DOT) { // Always a name, even x.type or x.match.
             next.kind = TOKEN_IDENTIFIER;
         }
+        bool is_case = starts_case(&formatter, token, next);
+        if (is_case) { // The comments above a case are aligned with it.
+            formatter.openings[formatter.opening_count - 1].has_case = false;
+        }
         int line_breaks = write_comments(&formatter, position, token.start);
         write_token(&formatter, token, next, line_breaks);
+        if (is_case) {
+            formatter.openings[formatter.opening_count - 1].has_case = true;
+        }
         position = token.start + token.length;
         token = next;
     }

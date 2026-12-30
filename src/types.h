@@ -29,6 +29,7 @@ typedef enum {
     TYPE_DICTIONARY, // {[K]: T}: keys, each with its element.
     TYPE_ANY,    // A value that carries its type, or nil.
     TYPE_STRUCT, // Table with fields, declared by "type".
+    TYPE_ENUM,   // One of several cases, each with its values. Declared by "enum".
     TYPE_FUNCTION, // (P1, P2) -> R: function used as a value.
 } TypeKind;
 
@@ -43,7 +44,8 @@ struct Field {
     Field *next;
 };
 
-// Declaration "type Name = { ... }", or "type Name = " followed by another type: an alias.
+// Declaration "type Name = { ... }", or "type Name = " followed by another type: an alias. Or
+// "enum Name = { ... }", whose cases are structures too: their fields are the values they carry.
 typedef struct Structure Structure;
 struct Structure {
     Token name;
@@ -51,11 +53,17 @@ struct Structure {
     Type *alias;        // The type that it names, or NULL for a struct.
     bool is_resolving;  // [checker] Its alias is being resolved: coming back here is a cycle.
     Field *fields;
+    Structure *cases;       // For an enum. Otherwise NULL.
+    Structure *enumeration; // For a case: its enum. Otherwise NULL.
+    unsigned index;         // For a case: its position in the enum, starting at 0.
+    const Type *type;       // [checker] For an enum: the type of its values.
     bool is_searched;    // [checker] See may_hold_function.
     bool has_weak_users; // [checker] A weak field can refer to this struct.
     Structure *next;
     void *layout;  // [codegen] Its shape in memory.
     void *destroy; // [codegen] Function that frees its fields, or NULL.
+    void *value;   // [codegen] For a case without values: the only object that represents it.
+    void *text;    // [codegen] For an enum: the function that writes a value, or NULL.
 };
 
 struct Type {
@@ -70,7 +78,7 @@ struct Type {
     Type *key;        // For TYPE_DICTIONARY.
     Type **parameters; // For TYPE_FUNCTION: list of parameter_count types.
     size_t parameter_count;
-    Structure *structure; // [checker] For TYPE_STRUCT.
+    Structure *structure; // [checker] For TYPE_STRUCT and TYPE_ENUM.
     Structure *alias; // [checker] The alias written here, or NULL. The rest is the real type.
     Type *next;       // Next type in the TypeList.
 };
@@ -114,6 +122,11 @@ void types_set_result(Type *function, Type *result);
 // type is the name of an alias: makes it the same type as target. It keeps its name, unless
 // target is as simple as int: the messages then explain how to convert it.
 void types_follow_alias(Type *type, const Type *target);
+
+// The enum that structure declares, or of which it is an alias once resolved. Otherwise NULL.
+const Structure *types_enum_of(const Structure *structure);
+// Has the enum a case that carries values?
+bool types_carries_values(const Structure *enumeration);
 
 void types_free(TypeList *list);
 

@@ -30,6 +30,7 @@ write_program() {
         types)       echo "local x: $(repeat '{' "$2")int$(repeat '}' "$2") = 1" ;;
         optionals)   echo "local x: int$(repeat '?' "$2") = 1" ;;
         tables)      echo "local x = $(repeat '{ ' "$2")$(repeat ' }' "$2")" ;;
+        matches)     echo "$(repeat 'match S.A case B then else ' "$2")$(repeat 'end ' "$2")" ;;
         functions)   echo "$(repeat 'local f = function() ' "$2")$(repeat 'end ' "$2")" ;;
         elseif)      echo "if true then $(repeat 'elseif true then ' "$2")end" ;;
         # Chains of 900 inside parentheses: each measure taken alone
@@ -37,6 +38,7 @@ write_program() {
         mixed)       echo "local x = $(repeat '(' "$2")1$(repeat "$(repeat ' + 1' 900))" "$2")" ;;
         esac
         echo "end"
+        [ "$1" = matches ] && echo "enum S = { A, B }"
     } >"$source"
 }
 
@@ -56,7 +58,7 @@ check() {
     fi
 }
 
-for shape in parentheses unary chain calls blocks fields methods indexes types tables elseif; do
+for shape in parentheses unary chain calls blocks fields methods indexes types tables elseif matches; do
     check "$shape" 900 0
     check "$shape" 1001 1
     check "$shape" 100000 1
@@ -75,7 +77,7 @@ check mixed 1 0
 check mixed 50 1
 
 # The code generator also walks the tree: it must accept what the parser accepts.
-for shape in parentheses unary chain elseif functions; do
+for shape in parentheses unary chain elseif matches functions; do
     depth=900
     if [ "$shape" = functions ]; then
         depth=450

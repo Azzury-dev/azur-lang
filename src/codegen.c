@@ -149,7 +149,7 @@ static bool is_counted(const Type *type) {
     }
     return type->kind == TYPE_STRING || type->kind == TYPE_STRUCT ||
            type->kind == TYPE_ARRAY || type->kind == TYPE_DICTIONARY ||
-           type->kind == TYPE_ANY || type->kind == TYPE_FUNCTION;
+           type->kind == TYPE_ANY || type->kind == TYPE_FUNCTION || type->kind == TYPE_ENUM;
 }
 
 // A counted T? is the address of the object, or the null address for nil. The others
@@ -169,6 +169,7 @@ static LLVMTypeRef llvm_type(const Codegen *codegen, const Type *type) {
         return codegen->bool_type;
     case TYPE_STRING:
     case TYPE_STRUCT:
+    case TYPE_ENUM:
     case TYPE_ARRAY:
     case TYPE_DICTIONARY:
     case TYPE_ANY:
@@ -375,16 +376,19 @@ static LLVMValueRef c_text_constant(Codegen *codegen, const char *text) {
     return global;
 }
 
-// --- Structs ---
+// --- Structs and enums ---
 
 // In memory, a struct starts like Object in runtime.c: the count and the destroy
 // function. Its fields come next, after the hidden weak field (WeakTarget) if a weak
-// field can point to it.
+// field can point to it. The case of an enum is the same, with its number in the place of the
+// weak field: a weak field never points to an enum.
 #define HEADER_FIELDS 2
 #define WEAK_FIELD HEADER_FIELDS
+#define CASE_NUMBER HEADER_FIELDS
 
 static unsigned first_field(const Structure *structure) {
-    return structure->has_weak_users ? HEADER_FIELDS + 1 : HEADER_FIELDS;
+    bool has_hidden_field = structure->has_weak_users || structure->enumeration != NULL;
+    return has_hidden_field ? HEADER_FIELDS + 1 : HEADER_FIELDS;
 }
 
 static LLVMValueRef field_address(const Codegen *codegen, const Structure *structure,
@@ -403,6 +407,9 @@ static LLVMTypeRef struct_layout(const Codegen *codegen, const Structure *struct
     types[1] = codegen->object_type;
     if (structure->has_weak_users) {
         types[WEAK_FIELD] = codegen->object_type;
+    }
+    if (structure->enumeration != NULL) {
+        types[CASE_NUMBER] = codegen->int_type;
     }
     for (const Field *field = structure->fields; field != NULL; field = field->next) {
         types[first_field(structure) + field->index] = llvm_type(codegen, field->type);
@@ -463,6 +470,37 @@ static void declare_structure(Codegen *codegen, Structure *structure) {
     structure->layout = struct_layout(codegen, structure);
     structure->destroy =
         needs_destroy(structure) ? create_destroy(codegen, structure) : NULL;
+}
+
+// A case without values is always the same object, a constant of the program: nothing to
+// create, and == only compares addresses. Its negative count says never to touch it.
+static LLVMValueRef case_constant(Codegen *codegen, const Structure *choice) {
+    LLVMValueRef fields[] = {
+        int_constant(codegen, -1),
+        LLVMConstNull(codegen->object_type),
+        int_constant(codegen, choice->index),
+    };
+    LLVMValueRef object = LLVMConstStructInContext(codegen->context, fields, 3, false);
+    LLVMValueRef global = LLVMAddGlobal(codegen->module, LLVMTypeOf(object), ".case");
+    LLVMSetInitializer(global, object);
+    LLVMSetGlobalConstant(global, true);
+    LLVMSetLinkage(global, LLVMPrivateLinkage);
+    return global;
+}
+
+static void declare_enum(Codegen *codegen, const Structure *enumeration) {
+    for (Structure *choice = enumeration->cases; choice != NULL; choice = choice->next) {
+        declare_structure(codegen, choice);
+        choice->value = choice->fields == NULL ? case_constant(codegen, choice) : NULL;
+    }
+}
+
+static LLVMValueRef load_case_number(const Codegen *codegen, const Structure *enumeration,
+                                     LLVMValueRef object) {
+    // The number is at the same place in every case.
+    LLVMValueRef address = LLVMBuildStructGEP2(codegen->builder, enumeration->cases->layout,
+                                               object, CASE_NUMBER, "case_number");
+    return LLVMBuildLoad2(codegen->builder, codegen->int_type, address, "case_number");
 }
 
 // --- Functions of the program ---
@@ -908,13 +946,139 @@ static LLVMValueRef reserve_stack(Codegen *codegen, LLVMTypeRef type, const char
     return slot;
 }
 
+static LLVMValueRef enum_text(Codegen *codegen, Structure *enumeration);
+
+// value is borrowed, the string is owned.
 static LLVMValueRef generate_string_conversion(Codegen *codegen, const Type *type,
                                                LLVMValueRef value) {
-    LLVMValueRef function = type->kind == TYPE_FLOAT  ? codegen->string_from_float
+    LLVMValueRef function = type->kind == TYPE_ENUM   ? enum_text(codegen, type->structure)
+                            : type->kind == TYPE_FLOAT  ? codegen->string_from_float
                             : type->kind == TYPE_BOOL ? codegen->string_from_bool
                             : type->kind == TYPE_ANY  ? codegen->string_from_any
                                                       : codegen->string_from_int;
     return call_function(codegen, function, &value, 1);
+}
+
+static LLVMValueRef concatenate(Codegen *codegen, const LLVMValueRef *strings, unsigned count) {
+    LLVMTypeRef type = LLVMArrayType2(codegen->object_type, count);
+    LLVMValueRef list = reserve_stack(codegen, type, "parts");
+    for (unsigned i = 0; i < count; i++) {
+        LLVMValueRef index = int_constant(codegen, i);
+        LLVMBuildStore(codegen->builder, strings[i],
+                       LLVMBuildGEP2(codegen->builder, codegen->object_type, list, &index, 1,
+                                     "part"));
+    }
+    LLVMValueRef arguments[] = {list, int_constant(codegen, count)};
+    return call_function(codegen, codegen->concatenate, arguments, 2);
+}
+
+// --- Text of an enum ---
+
+static LLVMValueRef text_constant(Codegen *codegen, const char *text) {
+    return string_constant(codegen, text, strlen(text));
+}
+
+static LLVMValueRef carried_text(Codegen *codegen, const Type *type, LLVMValueRef value);
+
+static LLVMValueRef optional_text(Codegen *codegen, const Type *type, LLVMValueRef value) {
+    LLVMBuilderRef builder = codegen->builder;
+    LLVMValueRef exists = is_counted(type)
+                              ? LLVMBuildIsNotNull(builder, value, "exists")
+                              : LLVMBuildExtractValue(builder, value, 0, "exists");
+    LLVMBasicBlockRef start = current_block(codegen);
+    LLVMBasicBlockRef found = new_block(codegen, "found");
+    LLVMBasicBlockRef end = new_block(codegen, "end_text");
+    LLVMBuildCondBr(builder, exists, found, end);
+
+    continue_in(codegen, found);
+    if (!is_counted(type)) {
+        value = LLVMBuildExtractValue(builder, value, 1, "value");
+    }
+    LLVMValueRef text = carried_text(codegen, type->element, value);
+    LLVMBasicBlockRef found_end = current_block(codegen);
+    LLVMBuildBr(builder, end);
+    return choose(codegen, end, text_constant(codegen, "nil"), start, text, found_end);
+}
+
+// Text of a value carried by a case. value is borrowed, the text is owned.
+static LLVMValueRef carried_text(Codegen *codegen, const Type *type, LLVMValueRef value) {
+    LLVMValueRef quote;
+    switch (type->kind) {
+    case TYPE_OPTIONAL:
+        return optional_text(codegen, type, value);
+    case TYPE_STRING:
+        quote = text_constant(codegen, "\"");
+        return concatenate(codegen, (LLVMValueRef[]){quote, value, quote}, 3);
+    case TYPE_INT:
+    case TYPE_FLOAT:
+    case TYPE_BOOL:
+    case TYPE_ANY:
+    case TYPE_ENUM:
+        return generate_string_conversion(codegen, type, value);
+    default: // As for print, a table or a function has no text.
+        return text_constant(codegen, "...");
+    }
+}
+
+// Returns the text of object, which is this case: Circle(2.0).
+static void generate_case_text(Codegen *codegen, const Structure *choice, LLVMValueRef object) {
+    LLVMValueRef name = string_constant(codegen, choice->name.start, choice->name.length);
+    if (choice->fields == NULL) {
+        LLVMBuildRet(codegen->builder, name);
+        return;
+    }
+    unsigned count = 2; // The name and the last parenthesis.
+    for (const Field *field = choice->fields; field != NULL; field = field->next) {
+        count += 2;
+    }
+    LLVMValueRef *parts = allocate(count * sizeof(LLVMValueRef));
+    parts[0] = name;
+    for (const Field *field = choice->fields; field != NULL; field = field->next) {
+        LLVMValueRef value =
+            LLVMBuildLoad2(codegen->builder, llvm_type(codegen, field->type),
+                           field_address(codegen, choice, object, field), "carried");
+        parts[2 * field->index + 1] = text_constant(codegen, field->index == 0 ? "(" : ", ");
+        parts[2 * field->index + 2] = carried_text(codegen, field->type, value);
+    }
+    parts[count - 1] = text_constant(codegen, ")");
+    LLVMValueRef text = concatenate(codegen, parts, count);
+    for (const Field *field = choice->fields; field != NULL; field = field->next) {
+        release(codegen, parts[2 * field->index + 2]);
+    }
+    LLVMBuildRet(codegen->builder, text);
+    free(parts);
+}
+
+// The function that gives the text of any value of this enum, written the first time it is
+// needed. It borrows the value, and the caller owns the text.
+static LLVMValueRef enum_text(Codegen *codegen, Structure *enumeration) {
+    if (enumeration->text != NULL) {
+        return enumeration->text;
+    }
+    LLVMBasicBlockRef current = current_block(codegen);
+    LLVMValueRef outer = codegen->function;
+    LLVMTypeRef type = LLVMFunctionType(codegen->object_type, &codegen->object_type, 1, false);
+    codegen->function = LLVMAddFunction(codegen->module, ".enum_text", type);
+    LLVMSetLinkage(codegen->function, LLVMInternalLinkage);
+    enumeration->text = codegen->function; // Known now, for an enum that contains itself.
+
+    LLVMBasicBlockRef entry = new_block(codegen, "entry");
+    LLVMBasicBlockRef impossible = new_block(codegen, "impossible");
+    continue_in(codegen, impossible);
+    LLVMBuildUnreachable(codegen->builder);
+    continue_in(codegen, entry);
+    LLVMValueRef object = LLVMGetParam(codegen->function, 0);
+    LLVMValueRef number = load_case_number(codegen, enumeration, object);
+    LLVMValueRef choices = LLVMBuildSwitch(codegen->builder, number, impossible, 0);
+    for (const Structure *choice = enumeration->cases; choice != NULL; choice = choice->next) {
+        LLVMBasicBlockRef block = new_block(codegen, "case");
+        LLVMAddCase(choices, int_constant(codegen, choice->index), block);
+        continue_in(codegen, block);
+        generate_case_text(codegen, choice, object);
+    }
+    codegen->function = outer;
+    continue_in(codegen, current);
+    return enumeration->text;
 }
 
 // Pieces of a concatenation, from left to right: those of a .. b .. c or of a text. Returns
@@ -958,27 +1122,21 @@ static LLVMValueRef generate_concatenation(Codegen *codegen, const Expression *e
     const Expression **parts = allocate(count * sizeof(Expression *));
     find_parts(expression, parts);
 
-    LLVMTypeRef type = LLVMArrayType2(codegen->object_type, count);
-    LLVMValueRef list = reserve_stack(codegen, type, "parts");
     Operand *operands = allocate(count * sizeof(Operand));
+    LLVMValueRef *strings = allocate(count * sizeof(LLVMValueRef));
     for (unsigned i = 0; i < count; i++) {
         bool used_now = true;
         for (unsigned j = i + 1; j < count; j++) {
             used_now = used_now && !contains_call(parts[j]);
         }
         operands[i] = generate_part(codegen, parts[i], used_now);
+        strings[i] = operands[i].value;
     }
-    for (unsigned i = 0; i < count; i++) {
-        LLVMValueRef index = int_constant(codegen, i);
-        LLVMBuildStore(codegen->builder, operands[i].value,
-                       LLVMBuildGEP2(codegen->builder, codegen->object_type, list, &index, 1,
-                                     "part"));
-    }
-    LLVMValueRef arguments[] = {list, int_constant(codegen, count)};
-    LLVMValueRef result = call_function(codegen, codegen->concatenate, arguments, 2);
+    LLVMValueRef result = concatenate(codegen, strings, count);
     for (unsigned i = 0; i < count; i++) {
         release_operand(codegen, operands[i]);
     }
+    free(strings);
     free(operands);
     free(parts);
     return result;
@@ -1487,6 +1645,13 @@ static LLVMValueRef generate_unary(Codegen *codegen, const Expression *unary) {
 
 static LLVMValueRef generate_print(Codegen *codegen, const Expression *argument) {
     Operand operand = generate_operand(codegen, argument, true);
+    if (argument->type->kind == TYPE_ENUM) {
+        LLVMValueRef text = generate_string_conversion(codegen, argument->type, operand.value);
+        LLVMValueRef printed = call_function(codegen, codegen->print_string, &text, 1);
+        release(codegen, text);
+        release_operand(codegen, operand);
+        return printed;
+    }
     LLVMValueRef function = argument->type->kind == TYPE_FLOAT    ? codegen->print_float
                             : argument->type->kind == TYPE_BOOL   ? codegen->print_bool
                             : argument->type->kind == TYPE_STRING ? codegen->print_string
@@ -1521,8 +1686,11 @@ static LLVMValueRef generate_builtin_call(Codegen *codegen, const Expression *ca
     if (call->builtin == BUILTIN_TYPE) {
         return generate_any_use(codegen, codegen->any_type, argument);
     }
-    if (call->builtin == BUILTIN_STRING && argument->type->kind == TYPE_ANY) {
-        return generate_any_use(codegen, codegen->string_from_any, argument);
+    if (call->builtin == BUILTIN_STRING) {
+        Operand operand = generate_operand(codegen, argument, true);
+        LLVMValueRef text = generate_string_conversion(codegen, argument->type, operand.value);
+        release_operand(codegen, operand);
+        return text;
     }
     if (call->builtin == BUILTIN_PRINT) {
         return generate_print(codegen, argument);
@@ -1538,7 +1706,6 @@ static LLVMValueRef generate_builtin_call(Codegen *codegen, const Expression *ca
     case BUILTIN_FLOAT:
         return int_to_float(codegen, value);
     case BUILTIN_STRING:
-        return generate_string_conversion(codegen, argument->type, value);
     case BUILTIN_PRINT:
     case BUILTIN_ERROR:
     case BUILTIN_TYPE:
@@ -2068,6 +2235,28 @@ static LLVMValueRef generate_struct(Codegen *codegen, const Expression *table) {
     return object;
 }
 
+// Shape.Circle(2.0): the values are in the order of the fields.
+static LLVMValueRef generate_case(Codegen *codegen, const Expression *expression) {
+    const Structure *choice = expression->structure;
+    if (choice->value != NULL) {
+        return choice->value;
+    }
+    LLVMValueRef *values = generate_entries(codegen, expression);
+    LLVMValueRef destroy =
+        choice->destroy != NULL ? choice->destroy : LLVMConstNull(codegen->object_type);
+    LLVMValueRef arguments[] = {LLVMSizeOf(choice->layout), destroy};
+    LLVMValueRef object = call_function(codegen, codegen->new_object, arguments, 2);
+    LLVMBuildStore(codegen->builder, int_constant(codegen, choice->index),
+                   LLVMBuildStructGEP2(codegen->builder, choice->layout, object, CASE_NUMBER,
+                                       "case_number"));
+    for (const Field *field = choice->fields; field != NULL; field = field->next) {
+        LLVMBuildStore(codegen->builder, values[field->index],
+                       field_address(codegen, choice, object, field));
+    }
+    free(values);
+    return object;
+}
+
 // Turns a T or nil into a T?.
 static LLVMValueRef convert_to_optional(Codegen *codegen, const Expression *expression,
                                         LLVMValueRef value) {
@@ -2206,6 +2395,8 @@ static LLVMValueRef generate_unconverted(Codegen *codegen, const Expression *exp
         return generate_call(codegen, expression);
     case EXPRESSION_TABLE:
         return generate_table(codegen, expression);
+    case EXPRESSION_CASE:
+        return generate_case(codegen, expression);
     case EXPRESSION_FIELD:
     case EXPRESSION_INDEX:
         return generate_access(codegen, expression, false);
@@ -2270,6 +2461,77 @@ static void generate_if(Codegen *codegen, Statement *statement) {
         LLVMBuildBr(codegen->builder, end);
     }
     continue_in(codegen, end);
+}
+
+// An object received as an argument is borrowed. If it is replaced in the function, the
+// variable must own what it contains, like a local.
+static void create_parameter(Codegen *codegen, Variable *variable, LLVMValueRef value) {
+    variable->is_lent = !variable->is_assigned && !variable->is_shared;
+    if (is_counted(variable->type) && !variable->is_lent) {
+        retain(codegen, value);
+    }
+    create_variable(codegen, variable, value);
+}
+
+// The variables of a case borrow what object carries: nothing can modify it, and the match
+// keeps it alive.
+static void generate_case_body(Codegen *codegen, Statement *statement, LLVMValueRef object) {
+    Variable *outer = codegen->variables;
+    const Structure *choice = statement->value->structure;
+    const Field *field = choice->fields;
+    for (Parameter *parameter = statement->parameters; parameter != NULL;
+         parameter = parameter->next) {
+        LLVMValueRef value =
+            LLVMBuildLoad2(codegen->builder, llvm_type(codegen, field->type),
+                           field_address(codegen, choice, object, field), "carried");
+        create_parameter(codegen, &parameter->variable, value);
+        field = field->next;
+    }
+    generate_block(codegen, statement->body);
+    if (!block_is_finished(codegen)) {
+        release_variables(codegen, outer);
+    }
+    codegen->variables = outer;
+}
+
+// Goes to end if the current block does not already leave.
+static void finish_path(const Codegen *codegen, LLVMBasicBlockRef end) {
+    if (!block_is_finished(codegen)) {
+        LLVMBuildBr(codegen->builder, end);
+    }
+}
+
+static void generate_match(Codegen *codegen, Statement *statement) {
+    Variable *outer = codegen->variables;
+    const Expression *matched = statement->value;
+    // A variable that never changes already keeps the value alive during the whole match.
+    statement->collection.is_lent =
+        reads_variable(matched) && !matched->variable->is_assigned;
+    LLVMValueRef object = statement->collection.is_lent ? generate_expression(codegen, matched)
+                                                        : generate_owned(codegen, matched);
+    create_variable(codegen, &statement->collection, object);
+
+    LLVMBasicBlockRef other = new_block(codegen, "else");
+    LLVMBasicBlockRef end = new_block(codegen, "end_match");
+    LLVMValueRef number = load_case_number(codegen, matched->type->structure, object);
+    LLVMValueRef choices = LLVMBuildSwitch(codegen->builder, number, other, 0);
+    for (Statement *choice = statement->body; choice != NULL; choice = choice->next) {
+        LLVMBasicBlockRef block = new_block(codegen, "case");
+        LLVMAddCase(choices, int_constant(codegen, choice->value->structure->index), block);
+        continue_in(codegen, block);
+        generate_case_body(codegen, choice, object);
+        finish_path(codegen, end);
+    }
+    continue_in(codegen, other);
+    if (statement->else_token.length > 0) {
+        generate_block(codegen, statement->else_body);
+        finish_path(codegen, end);
+    } else {
+        LLVMBuildUnreachable(codegen->builder); // The checker saw every case.
+    }
+    continue_in(codegen, end);
+    release_variables(codegen, outer);
+    codegen->variables = outer;
 }
 
 // Start of the body of a loop. Returns the outer loop, to give back to leave_loop.
@@ -2656,7 +2918,7 @@ static void generate_assign(Codegen *codegen, const Statement *statement) {
 }
 
 static void generate_ignored_call(Codegen *codegen, const Expression *call) {
-    LLVMValueRef result = generate_call(codegen, call);
+    LLVMValueRef result = generate_expression(codegen, call);
     if (is_counted(call->type)) {
         release(codegen, result);
     }
@@ -2715,6 +2977,11 @@ static void generate_statement(Codegen *codegen, Statement *statement) {
         break;
     case STATEMENT_IF:
         generate_if(codegen, statement);
+        break;
+    case STATEMENT_MATCH:
+        generate_match(codegen, statement);
+        break;
+    case STATEMENT_CASE: // Only inside a match: see generate_case_body.
         break;
     case STATEMENT_WHILE:
         generate_while(codegen, statement);
@@ -2823,16 +3090,6 @@ static void declare_function(Codegen *codegen, Function *function) {
                          : add_internal_function(codegen, name, type);
     free(name);
     free(types);
-}
-
-// An object received as an argument is borrowed. If it is replaced in the function, the
-// variable must own what it contains, like a local.
-static void create_parameter(Codegen *codegen, Variable *variable, LLVMValueRef value) {
-    variable->is_lent = !variable->is_assigned && !variable->is_shared;
-    if (is_counted(variable->type) && !variable->is_lent) {
-        retain(codegen, value);
-    }
-    create_variable(codegen, variable, value);
 }
 
 // Gives its place to each captured variable, from the closure received as an argument.
@@ -3206,7 +3463,9 @@ static void declare_module(Codegen *codegen, Module *module) {
     module->file_name = c_text_constant(codegen, module->file);
     for (Structure *structure = module->structures; structure != NULL;
          structure = structure->next) {
-        if (structure->alias == NULL) {
+        if (structure->cases != NULL) {
+            declare_enum(codegen, structure);
+        } else if (structure->alias == NULL) {
             declare_structure(codegen, structure);
         }
     }

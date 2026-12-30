@@ -4,5 +4,5 @@ tests/errors/global_types.azr:4:7: error E0104: variable already declared in thi
 tests/errors/global_types.azr:5:7: error E0120: this name is already a function: 'f'
 tests/errors/global_types.azr:6:19: error E0111: wrong type for variable 'd': expected string, got int
 tests/errors/global_types.azr:9:7: error E0135: type needed (local x: T? = nil) for variable: 'h'
-tests/errors/global_types.azr:17:11: error E0112: wrong type for an argument of 'print': expected int, float, bool or string, got int?
-tests/errors/global_types.azr:20:9: error E0112: wrong type for an argument of 'print': expected int, float, bool or string, got int?
+tests/errors/global_types.azr:17:11: error E0112: wrong type for an argument of 'print': expected int, float, bool, string or enum, got int?
+tests/errors/global_types.azr:20:9: error E0112: wrong type for an argument of 'print': expected int, float, bool, string or enum, got int?

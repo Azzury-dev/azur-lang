@@ -1,0 +1,7 @@
+enum Color = { Red, Green(n: int) }
+
+function main()
+  local c = Color.Red
+  match c
+  end
+end

@@ -1,0 +1,280 @@
+import "modules/figures" as figures
+
+enum Shape = { Circle(radius: float), Rect(width: float, height: float), Empty }
+
+-- An enum can contain itself.
+enum Expr = { Num(value: float), Add(left: Expr, right: Expr), Neg(of: Expr) }
+
+enum Color = { Red, Green, Blue }
+
+enum List = { Node(value: int, next: List), End }
+
+type Player = { name: string, color: Color, shape: Shape? }
+
+enum Event = {
+  Join(player: Player),
+  Say(text: string, to: string?),
+  Move(path: {int}, speed: int?, color: Color?),
+  Call(action: (int) -> int),
+  Data(value: any),
+  Quit,
+}
+
+type Hue = Color
+
+local start = Shape.Rect(1.0, 2.0)
+local favorite: Color = Color.Blue
+
+function area(shape: Shape): float
+  match shape
+    case Circle(r) then return 3.14 * r * r
+    case Rect(w, h) then return w * h
+    case Empty then return 0.0
+  end
+end
+
+function Expr.compute(self: Expr): float
+  match self
+    case Num(value) then return value
+    case Add(left, right) then return left:compute() + right:compute()
+    case Neg(of) then return -of:compute()
+  end
+end
+
+function next_color(color: Color): Color
+  match color
+    case Red then return Color.Green
+    case Green then return Color.Blue
+    else return Color.Red
+  end
+end
+
+function describe(event: Event): string
+  local text = "?"
+  match event
+    case Join(player) then
+      text = player.name
+      player.name = "seen"
+    case Say(message, to) then
+      if to == nil then
+        return message
+      end
+      text = `{message} to {to}`
+    case Move(path, _, _) then
+      path[#path + 1] = 4
+      text = `{#path} steps`
+    case Call(action) then text = string(action(20))
+    case Data(value) then text = string(value)
+    case Quit then
+  end
+  return text
+end
+
+function print_values()
+  print(Shape.Circle(2.0))
+  print(Shape.Empty)
+  print(start)
+  print(string(Color.Red) .. "!")
+  local sum = Expr.Add(Expr.Num(1.0), Expr.Neg(Expr.Add(Expr.Num(2.5), Expr.Num(3.0))))
+  print(`{sum} = {sum:compute()}`)
+  print(Event.Join({ name = "Bob", color = Color.Red }))
+  print(Event.Say("hi", nil))
+  print(Event.Say("hi", "Al"))
+  print(Event.Move({ 1 }, 3, Color.Green))
+  print(Event.Move({}, nil, nil))
+  print(Event.Call(function(n) return n end))
+  print(Event.Data(3))
+  print(Event.Data(nil))
+end
+
+function print_descriptions()
+  local bob: Player = { name = "Bob", color = Color.Red }
+  local join = Event.Join(bob)
+  local events = { join, join, Event.Say("hi", nil), Event.Say("hi", "Al"), Event.Quit }
+  events[#events + 1] = Event.Move({ 1, 2, 3 }, nil, nil)
+  events[#events + 1] = Event.Call(function(n) return n + #bob.name end)
+  events[#events + 1] = Event.Data("data")
+  for _, event in ipairs(events) do
+    print(describe(event))
+  end
+end
+
+function print_colors()
+  local color = Color.Red
+  for _ = 1, 4 do
+    print(`{color} {color == favorite} {color ~= Color.Red}`)
+    color = next_color(color)
+  end
+  local maybe: Color? = nil
+  print(maybe == Color.Red)
+  maybe = Color.Red
+  print(maybe == Color.Red)
+  local colors = { Color.Red, Hue.Blue }
+  print(colors:contains(Color.Blue))
+  print(colors:contains(Color.Green))
+  local ages: {[string]: Color} = { bob = Color.Green }
+  print(ages["bob"] == Color.Green)
+  local shape: Shape? = Shape.Empty
+  print(shape == nil)
+end
+
+-- break, continue and return leave a match in the middle of a loop.
+function walk(shapes: {Shape}): int
+  local circles = 0
+  for i, shape in ipairs(shapes) do
+    match shape
+      case Circle(r) then
+        circles += 1
+        local label = `circle {i}`
+        if r > 5.0 then
+          return -circles
+        end
+        print(label)
+        continue
+      case Rect(w, _) then
+        if w == 0.0 then
+          break
+        end
+      else
+    end
+    print(shape)
+  end
+  return circles
+end
+
+-- The matched variable changes, and so do the names of a case.
+function change()
+  local shape = Shape.Circle(1.0)
+  match shape
+    case Circle(r) then
+      shape = Shape.Empty
+      r += 0.5
+      print(r)
+    else print("never")
+  end
+  print(shape)
+
+  local text = "a"
+  match Event.Say(text .. "b", text .. "c")
+    case Say(message, to) then
+      message ..= "!"
+      to = nil
+      print(message)
+      print(to == nil)
+    else
+  end
+end
+
+function counters(shape: Shape): () -> float
+  match shape
+    case Circle(r) then
+      return function()
+        r += 1.0
+        return r
+      end
+    case Rect(w, h) then
+      return function() return w + h end
+    case Empty then
+      return function() return 0.0 end
+  end
+end
+
+function fail(event: Event)
+  match event
+    case Say(text, _) then
+      local copy = text .. "?"
+      error(copy)
+    else print("no error")
+  end
+end
+
+-- Only a match gives a meaning to case: elsewhere, it is a name like any other.
+function old_name(case: int): int
+  local match_result = 0
+  match Color.Red
+    case Red then
+      case += 1
+      match_result = case
+    case Green then return case
+    case Blue then
+      return case
+  end
+  return match_result
+end
+
+-- What each path leaves decides whether a variable can be nil.
+function track(color: Color, number: int?): int
+  match color
+    case Red then
+      if number == nil then
+        return 0
+      end
+    case Green then number = 5
+    case Blue then return -1
+  end
+  return number + 1
+end
+
+function build_list(count: int): List
+  local list = List.End
+  for i = 1, count do
+    list = List.Node(i, list)
+  end
+  return list
+end
+
+function List.sum(self: List): int
+  local total = 0
+  local rest = self
+  while true do
+    match rest
+      case Node(value, next) then
+        total += value
+        rest = next
+      case End then break
+    end
+  end
+  return total
+end
+
+function print_figures()
+  local list = { figures.Figure.Square(2.0), figures.Figure.Round(1.5), figures.Figure.Nothing }
+  local best = figures.biggest(list)
+  print(best)
+  print(figures.Drawing.Square(3.0):area())
+  match best
+    case Round(_) then print("round")
+    else print("other")
+  end
+end
+
+function main()
+  print(area(Shape.Circle(2.0)))
+  print(area(start))
+  print(area(Shape.Empty))
+  print_values()
+  print_descriptions()
+  print_colors()
+  print(walk({ Shape.Circle(1.0), Shape.Empty, Shape.Rect(1.0, 1.0), Shape.Rect(0.0, 1.0) }))
+  print(walk({ Shape.Circle(1.0), Shape.Circle(6.0), Shape.Circle(1.0) }))
+  change()
+  local count = counters(Shape.Circle(1.0))
+  count()
+  print(count())
+  print(counters(Shape.Rect(1.0, 2.0))())
+  local ok, message = pcall(fail, Event.Say("lost", "x"))
+  print(ok)
+  print(message or "no message")
+  fail(Event.Quit)
+  print(old_name(1))
+  print(track(Color.Red, nil) + track(Color.Red, 7) + track(Color.Green, nil))
+  -- Long enough to overflow the stack if each value freed the next one.
+  print(build_list(300000):sum())
+  print_figures()
+  Shape.Circle(1.0)
+  match next_color(Color.Green)
+    case Red then print("impossible")
+    case Green then print("impossible")
+    case Blue then print("blue")
+  end
+end

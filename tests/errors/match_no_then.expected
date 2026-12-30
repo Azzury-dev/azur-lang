@@ -1,0 +1,1 @@
+tests/errors/match_no_then.azr:6:14: error E0010: expected 'then' before 'print'

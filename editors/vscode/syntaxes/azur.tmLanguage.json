@@ -19,17 +19,25 @@
           }
         },
         {
-          "match": "^\\s*(?:(export)\\s+)?(type)\\s+([A-Za-z_]\\w*)\\s*(?==)",
+          "match": "^\\s*(?:(export)\\s+)?(type|enum)\\s+([A-Za-z_]\\w*)\\s*(?==)",
           "captures": {
             "1": { "name": "keyword.other.azur" },
             "2": { "name": "keyword.declaration.type.azur" },
             "3": { "name": "entity.name.type.azur" }
           }
         },
+        { "name": "keyword.control.azur", "match": "(?<![.:])\\bmatch\\b(?!\\s*[=:])" },
+        {
+          "match": "(?<![.:])\\b(case)\\s+([A-Za-z_]\\w*)(?=\\s*\\(|\\s+then\\b)",
+          "captures": {
+            "1": { "name": "keyword.control.azur" },
+            "2": { "name": "variable.other.enummember.azur" }
+          }
+        },
         { "name": "keyword.control.azur", "match": "(?<![.:])\\b(?:break|continue|do|else|elseif|end|for|if|in|return|then|while)\\b" },
         { "name": "keyword.operator.word.azur", "match": "(?<![.:])\\b(?:and|not|or)\\b" },
         { "name": "keyword.declaration.azur", "match": "(?<![.:])\\b(?:function|local)\\b" },
-        { "name": "keyword.other.azur", "match": "(?<![.:])\\b(?:as|const|ensures|enum|export|extern|import|match|repeat|requires|until|weak)\\b" },
+        { "name": "keyword.other.azur", "match": "(?<![.:])\\b(?:as|const|ensures|enum|export|extern|import|repeat|requires|until|weak)\\b" },
         { "name": "support.type.azur", "match": "(?<![.:])\\b(?:any|bool|c_int|c_pointer|c_string|float|int|string)\\b(?!\\s*\\()" },
         { "name": "support.function.azur", "match": "(?<![.:])\\b(?:char|error|float|int|ipairs|pairs|pcall|print|program_args|read_line|read_lines|string|type)\\b(?=\\s*\\()" },
         { "name": "entity.name.function.call.azur", "match": "\\b[A-Za-z_]\\w*(?=\\s*\\()" },

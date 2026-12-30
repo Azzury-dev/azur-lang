@@ -1,0 +1,1 @@
+tests/errors/enum_empty.azr:1:16: error E0011: expected a name before '}'

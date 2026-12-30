@@ -20,6 +20,9 @@ typedef struct {
     bool in_global;       // While computing a file-level local.
     bool in_extern;       // While checking an extern signature.
     bool loop_has_break;  // A break was seen in the current loop.
+    // While checking an instance of a generic method: the call that needs it, and its file.
+    Token instance_call;
+    const char *instance_file;
     Program *program;     // To note what codegen.c must know: has_pcall, has_callbacks.
 } Checker;
 

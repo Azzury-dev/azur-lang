@@ -1,0 +1,51 @@
+import "modules/hidden_enum" as hidden
+
+enum Shape = { Circle(radius: float), Rect(width: float, height: float), Empty }
+enum Color = { Red, Green, Red }
+enum Twice = { A(x: int, x: int) }
+enum Shape = { B }
+enum Wrong = { C(x: Nope) }
+enum int = { D }
+type Holder = { weak shape: Shape? }
+extern "c" function abs(s: Shape): int
+
+function Shape.other(self: int)
+end
+
+function compare(s: Shape, o: Shape?, list: {Shape}, colors: {Color})
+  print(s == s)
+  print(o ~= s)
+  print(o == nil)
+  print(list:contains(s))
+  print(colors:contains(Color.Red))
+end
+
+function create()
+  print(Shape.Empty())
+  print(Shape.Empty(1))
+  print(Shape.Circle)
+  print(Shape.Circle("a"))
+  print(Shape.Circle(1.0, 2.0))
+  print(Shape.Cercle(1.0))
+  print(Shape.Emty)
+  print(Shape)
+  print(hidden.Secret.A)
+  local shape: Shape = { radius = 1.0 }
+end
+
+function use(s: Shape)
+  Shape.Empty = s
+  s.radius = 1.0
+  s:unknown()
+  print(s < s)
+  print(s .. "a")
+  local keys: {[Shape]: int} = {}
+  local a: any = s
+  local ok, value, message = pcall(Shape.Circle, 1.0)
+  if Color.Red then
+    print(1)
+  end
+end
+
+function main()
+end

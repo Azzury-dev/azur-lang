@@ -13,7 +13,8 @@ typedef enum {
     NAME_VARIABLE,
     NAME_FUNCTION,
     NAME_FIELD,
-    NAME_STRUCTURE,
+    NAME_STRUCTURE, // A type, or an enum.
+    NAME_CASE,      // Of an enum: structure is the case.
     NAME_MODULE,  // The one after as, or before the dot in player.create.
     NAME_PATH,    // The text between quotes in an import.
     NAME_BUILTIN, // print, int... : see Builtin.

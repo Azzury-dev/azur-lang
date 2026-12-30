@@ -7,7 +7,7 @@ tests/errors/strings.azr:8:15: error E0109: wrong type for operator '#': expecte
 tests/errors/strings.azr:9:15: error E0109: wrong type for operator '-': expected int, got string
 tests/errors/strings.azr:10:19: error E0111: wrong type for variable 'r8': expected int, got string
 tests/errors/strings.azr:11:7: error E0111: wrong type for variable 's': expected string, got int
-tests/errors/strings.azr:12:16: error E0112: wrong type for an argument of 'string': expected int, float or bool, got string
+tests/errors/strings.azr:12:16: error E0112: wrong type for an argument of 'string': expected int, float, bool or enum, got string
 tests/errors/strings.azr:13:6: error E0110: wrong type for the condition of 'if': expected bool, got string
 tests/errors/strings.azr:15:6: error E0119: 'not' only applies to 's': write instead not (s == "b") or s ~= "b"
 tests/errors/strings.azr:17:6: error E0119: 'not' only applies to 's': write instead not (s < s) or s >= s

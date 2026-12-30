@@ -293,4 +293,11 @@ So the priorities are the library and `x or value`, before the shortcuts.
 | `os.exit` in a `pcall` | Stops the program | As in Lua. An exit that something can catch is an `error`. |
 | `"abc":upper()` | Accepted, Lua requires parentheses | Not ambiguous in Azur: nothing else puts a colon and a name after a text. |
 | Alias of a type | The same type, not a new one | `type Id = int` must be simple: a different type would require conversions everywhere. As in Luau. |
+| `case` | Not a keyword: it only has a meaning in a `match`, before a name (Azzury) | It was not reserved in v1.0: a program can have a variable called `case`. |
+| `match` | Only on an `enum` (Azzury) | On an `int` or a `string`, it would only be another way to write `if`, and the compiler could not say that a case is missing. |
+| `==` on an `enum` whose cases carry values | Refused, `match` instead (Azzury) | Comparing addresses would surprise, comparing contents would hide a long computation. |
+| Values of a case | All of them, always: no omitted `T?` | A forgotten value must be seen, the same rule when creating and in a `case`. |
+| Case without values | `Shape.Empty`, never `Shape.Empty()` | A single way to write it. |
+| `enum` | Its values cannot be modified | A value cannot contain itself: no cycle to free, and no endless text. |
+| Text of an `enum` | `Say("hi", 3)`: strings between quotes, `...` for a table or a function | The quotes separate `Say("a, b")` from `Say("a", "b")`. `print` does not write tables either. |
 | `(3):max(7)`, `({ 1, 2 }):sort()` | Still with parentheses | `{ 1, 2 }:sort()` would only change a table that nobody keeps, and numbers are read more easily. |

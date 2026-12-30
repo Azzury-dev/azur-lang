@@ -12,5 +12,5 @@ tests/errors/extern.azr:14:12: error E0145: type reserved for extern functions: 
 tests/errors/extern.azr:15:5: error E0112: wrong type for an argument of 'd': expected int, got string (to convert: s:to_int() or s:to_float())
 tests/errors/extern.azr:15:10: error E0112: wrong type for an argument of 'd': expected string, got int
 tests/errors/extern.azr:16:3: error E0114: wrong number of arguments for 'd': expected 2, got 1
-tests/errors/extern.azr:17:9: error E0112: wrong type for an argument of 'print': expected int, float, bool or string, got string?
+tests/errors/extern.azr:17:9: error E0112: wrong type for an argument of 'print': expected int, float, bool, string or enum, got string?
 tests/errors/extern.azr:18:10: error E0109: wrong type for operator '#': expected string, array or dictionary, got string?

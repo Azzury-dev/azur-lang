@@ -68,8 +68,17 @@ static void add_field(Text *output, const Field *field) {
     text_add_format(output, ": %s", field->type->name);
 }
 
+void describe_case(Text *output, const Structure *choice) {
+    add_token(output, choice->name);
+    for (const Field *field = choice->fields; field != NULL; field = field->next) {
+        text_add_string(output, field == choice->fields ? "(" : ", ");
+        add_field(output, field);
+    }
+    text_add_string(output, choice->fields != NULL ? ")" : "");
+}
+
 void describe_structure(Text *output, const Structure *structure) {
-    text_add_string(output, "type ");
+    text_add_string(output, structure->cases != NULL ? "enum " : "type ");
     add_token(output, structure->name);
     if (structure->alias != NULL) {
         text_add_format(output, " = %s", structure->alias->name);
@@ -79,6 +88,11 @@ void describe_structure(Text *output, const Structure *structure) {
     for (const Field *field = structure->fields; field != NULL; field = field->next) {
         text_add_string(output, "  ");
         add_field(output, field);
+        text_add_string(output, ",\n");
+    }
+    for (const Structure *choice = structure->cases; choice != NULL; choice = choice->next) {
+        text_add_string(output, "  ");
+        describe_case(output, choice);
         text_add_string(output, ",\n");
     }
     text_add_string(output, "}");
@@ -184,6 +198,11 @@ static void add_declaration(Text *output, const Name *name) {
     case NAME_STRUCTURE:
         describe_structure(output, name->structure);
         break;
+    case NAME_CASE:
+        add_token(output, name->structure->enumeration->name);
+        text_add_string(output, ".");
+        describe_case(output, name->structure);
+        break;
     case NAME_MODULE:
     case NAME_PATH:
         text_add_string(output, "import ");
@@ -209,7 +228,7 @@ void describe_name(Text *output, const Program *program, const Name *name) {
         const BuiltinDescription *builtin =
             describe_builtin(name->token.start, name->token.length);
         text_add_string(output, builtin != NULL ? builtin->comment : "");
-    } else if (name->kind == NAME_FIELD) {
+    } else if (name->kind == NAME_FIELD || name->kind == NAME_CASE) {
         describe_field_comment(output, program, name->declaration);
     } else if (name->kind == NAME_MODULE || name->kind == NAME_PATH) {
         add_file_comment(output, name->import->module);
