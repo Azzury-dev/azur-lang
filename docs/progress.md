@@ -177,6 +177,20 @@ this file. `git log` gives the detail of what is done.
    wrong `azur.toml` that stopped everything, an `import` that made Windows contact another computer.
 10. `make -j8 test` runs the tests together: 3 min 30 instead of 9 min on Windows. No slowdown on `benchmarks/`.
 
+## Summary of v1.3
+
+1. `std/os`: `os.exit(code)`. An error that nothing catches gives 1, and `azur run` passes the code on.
+2. `"abc":upper()` without parentheses, `type Rows = {{int}}` for another name of a type.
+3. `enum` and `match`: a missing case, a repeated one or a wrong number of values does not compile.
+4. An `enum` can contain itself, and `print` writes it: `Circle(2.0)`, `Empty`.
+5. `case` is not a keyword: a v1.0 program can keep a variable with this name.
+6. `std/terminal`: `read_key()`, tested in real terminals on both systems, Ctrl-C and Ctrl-Z included.
+7. `azur fmt`, `azur lsp` and the VS Code extension know all of it.
+8. The review found no wrong code in `enum` and `match`. The most serious: on Linux, a Ctrl-C in the middle of a
+   key was lost.
+9. The other defects are fixed too, except the rare ones, written in the known limits.
+10. No slowdown on `benchmarks/` compared with v1.2.0.
+
 ## In progress
 
 v1.3, on the branch `v1.3`. Not to be published without the agreement of Azzury.
