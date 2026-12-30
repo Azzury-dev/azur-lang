@@ -2,7 +2,7 @@
 
 ## Recursive fib(40)
 
-Measured by Robin on his machine, noted on 24 December 2026, with Azur v0.
+Measured by Azzury on his machine, noted on 24 December 2026, with Azur v0.
 
 | Program | Time | Compared to Azur |
 | --- | --- | --- |
@@ -94,7 +94,7 @@ by a test: `fib(40)`, which only makes calls, goes from 0.33 to 0.40 s (18% more
 ## Memory of the Discord bot
 
 The three `/ping` bots of `examples/discord_bot`, connected to the real Discord. Measured by
-Robin on one machine, noted on 28 December 2026: the memory of the process (RSS) after one
+Azzury on one machine, noted on 28 December 2026: the memory of the process (RSS) after one
 `/ping`.
 
 | Bot | Libraries | Memory (RSS) | Compared to Azur |

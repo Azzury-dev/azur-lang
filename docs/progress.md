@@ -23,13 +23,13 @@ this file. `git log` gives the detail of what is done.
 - v1.0-rc2 (tag `v1.0-rc2`): `==` between a `T?` and a `T`, redefining what Azur provides.
 - v1.0-rc3 (tag `v1.0-rc3`): a variable can have the name of a function provided by Azur.
 - v1.0-rc4 (tag `v1.0-rc4`): reserved words, tables of options for HTTP and WebSocket.
-- **v1.0** (tag `v1.0`), 28 December 2026: the same code as `v1.0-rc4`, tried by Robin with the real
+- **v1.0** (tag `v1.0`), 28 December 2026: the same code as `v1.0-rc4`, tried by Azzury with the real
   Discord. A GitHub release holds the VS Code extension.
 - v1.1-rc1 (tag `v1.1.0-rc1`): Windows, automatic releases.
-- **v1.1.0** (tag `v1.1.0`), 29 December 2026: the same code as `v1.1.0-rc1`, whose installer Robin
+- **v1.1.0** (tag `v1.1.0`), 29 December 2026: the same code as `v1.1.0-rc1`, whose installer Azzury
   tried on a real Windows, in a folder with a space.
 - v1.2-rc1 (tag `v1.2.0-rc1`): language server `azur lsp`, VS Code extension that uses it.
-- **v1.2.0** (tag `v1.2.0`), 29 December 2026: the compiler of `v1.2.0-rc1`, tried by Robin in VS Code. In the
+- **v1.2.0** (tag `v1.2.0`), 29 December 2026: the compiler of `v1.2.0-rc1`, tried by Azzury in VS Code. In the
   extension, the list of suggestions now opens while typing even with an AI assistant.
 
 ## Summary of v0.5
@@ -170,7 +170,7 @@ this file. `git log` gives the detail of what is done.
 4. The VS Code extension uses it on Linux and Windows, with snippets. Without azur, or with an old one, the colors
    and the snippets stay, and one message says what to do.
 5. `docs/editors.md`: Neovim, tried with 0.13, and Zed, not tried.
-6. 1,000 lines: from 6 to 47 ms between a change and the answer, on the computer of Robin. Memory is stable.
+6. 1,000 lines: from 6 to 47 ms between a change and the answer, on the computer of Azzury. Memory is stable.
 7. Tests: an imitation of an editor, thousands of files cut at random, also with AddressSanitizer.
 8. A crash of `azur check` found on the way, already in v1.1.0: `local ok, r, m = pcall(f)` if `f` returns nothing.
 9. The review made 16 remarks, all fixed. The most serious: a renaming that changed the meaning of a program, a

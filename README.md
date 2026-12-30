@@ -40,7 +40,7 @@ Alice has 30 HP
 **State**: version 1.1. A program that compiles today will continue to compile and to give the same
 result with every 1.x version: see [docs/v1-freeze.md](docs/v1-freeze.md).
 
-**The compiler is written with the help of an AI**, reviewed by a human. The code aims to be
+**Designed by Azzury, written with AI assistance.** The code is reviewed by a human and aims to be
 easy to read, and the tests run under Valgrind and AddressSanitizer, but judge for yourself.
 
 ## Installing
