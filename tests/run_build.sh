@@ -239,6 +239,21 @@ expect_code() {
     "$compiler" run "$directory/source/code.azr" >/dev/null 2>&1
     expect "exit code with run: $1" $? "$3"
 }
+# What print writes and what os.print_error writes are separate, but in order if together.
+printf 'import "std/os" as os\nfunction main()\n  print("one")\n  os.print_error("two é")\n  print("three")\n  os.print_error("")\nend\n' \
+    >"$directory/source/streams.azr"
+"$compiler" build "$directory/source/streams.azr"
+expect "output" "$("$directory/source/streams" 2>/dev/null | tr -d '\r')" "one
+three"
+expect "error output" "$("$directory/source/streams" 2>&1 >/dev/null | tr -d '\r'; echo end)" "two é
+
+end"
+expect "both outputs" "$("$directory/source/streams" 2>&1 | tr -d '\r'; echo end)" "one
+two é
+three
+
+end"
+
 expect_code "os.exit(0)" 'os.exit(0) error("not reached")' 0
 expect_code "os.exit(255)" 'os.exit(255)' 255
 expect_code "error" 'error("not caught")' 1

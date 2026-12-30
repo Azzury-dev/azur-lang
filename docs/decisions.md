@@ -306,4 +306,5 @@ So the priorities are the library and `x or value`, before the shortcuts.
 | Terminal of Linux during `read_key` | Changed only during the wait, except after a call with a limit of time | Whatever stops the program elsewhere, there is nothing to put back. But a game calls it again and again: a held key was written over it 7 times out of 10. The terminal then waits for the end of the program, a `read_line`, a `read_key()` or a signal. |
 | Indentation of `case` and `end` in VS Code | Given by `azur lsp` while typing | The rules of VS Code only know the line above: they cannot go back two steps at the `end` of a `match`. |
 | Ctrl-C during `read_key` | Stops the program, as usual | A program that forgets this case could no longer be stopped. |
+| Error output | `os.print_error(text)`, a `string` only | In `std/os`, so no name is taken from the existing programs. `` `{x}` `` already writes the other types. |
 | `(3):max(7)`, `({ 1, 2 }):sort()` | Still with parentheses | `{ 1, 2 }:sort()` would only change a table that nobody keeps, and numbers are read more easily. |

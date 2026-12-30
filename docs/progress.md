@@ -195,6 +195,17 @@ this file. `git log` gives the detail of what is done.
 
 ## In progress
 
+v1.4, on the branch `v1.4`: only additions. Neither merged nor published without the agreement of Azzury.
+
+1. Done: `os.print_error(text)`.
+2. To do: `t:slice(i, j)`.
+3. To do: an `any` table, for example from `json.decode`, converted to a type. An error gives the path of the field.
+4. To do: `azur init` writes `CLAUDE.md` and `AGENTS.md`, with the guide for AIs.
+
+None of these existed in v1.3. `azur init` did, without these two files.
+
+## Before that
+
 v1.3, on the branch `v1.3`. Not to be published without the agreement of Azzury.
 
 1. Done: `std/os` and `os.exit(code)`, exit codes tested.

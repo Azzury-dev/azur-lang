@@ -1,8 +1,9 @@
 -- Role: std/os, what a program asks of the system that started it.
--- Receives: an exit code.
--- Produces: the end of the program.
+-- Receives: an exit code, or a message for the user.
+-- Produces: the end of the program, or a line on the error output.
 
 extern "azur" function azur_rt_exit(code: int)
+extern "azur" function azur_rt_print_error(text: string)
 
 -- Stops the whole program, even inside a pcall or a coroutine. 0 says that all went well. The
 -- checker knows that this function never returns: see ends_program in checker.c.
@@ -12,4 +13,10 @@ export function exit(code: int)
     error(`os.exit: {code} is not an exit code, between 0 and 255`)
   end
   azur_rt_exit(code)
+end
+
+-- Writes a line on the error output: it stays in the terminal when print goes to a file, or to another
+-- program with |.
+export function print_error(text: string)
+  azur_rt_print_error(text)
 end

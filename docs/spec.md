@@ -309,7 +309,8 @@ Each version must compile real programs before moving to the next.
 15. **v1.1**: Windows, published files for both systems, made by GitHub.
 16. **v1.2**: language server `azur lsp`, used by the VS Code extension.
 17. **v1.3**: `os.exit`, methods right after a text, aliases of types, `enum` and `match`, reading a key.
-18. **Afterwards**: Luau transpiler for Roblox, then a compiler rewritten in Azur, able to compile itself.
+18. **v1.4**: error output, slices of arrays, `any` tables converted to a type, `azur init` for AI assistants.
+19. **Afterwards**: Luau transpiler for Roblox, then a compiler rewritten in Azur, able to compile itself.
 
 ### Details of v0
 
@@ -493,7 +494,7 @@ v0.1 extends some of these rules to `float` and `string`: see the next section.
 | `std/json` | `decode(text): any`, `encode(value: any): string` |
 | `std/file` | `read(path): string`, `write(path, text)`, `append(path, text)`, `exists(path): bool`, `is_folder(path): bool`, `list(path): {string}`, `create_folder(path)`, `remove(path)` |
 | `std/math` | `sqrt`, `pow`, `exp`, `log`, `log2`, `log10`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `pi()`, `floor(x): int`, `ceil(x): int`, `round(x): int`, `random(first, last): int`, `random_float(): float`, `seed(n)` |
-| `std/os` | `exit(code)` |
+| `std/os` | `exit(code)`, `print_error(text)` |
 | `std/terminal` | `read_key(seconds: float?): string?` |
 | `std/time` | `now(): float`, `clock(): float`, `sleep(seconds)`, `format(seconds, pattern): string`, `format_utc(seconds, pattern): string` |
 
@@ -507,6 +508,7 @@ v0.1 extends some of these rules to `float` and `string`: see the next section.
 - **`==` between enums** (v1.3): allowed if no case of the enum carries a value, otherwise refused (E0197), also through `find` and `contains`. Comparing with `nil` is always allowed.
 - **Text of an enum** (v1.3): `print`, `string(x)` and `` `{x}` `` give `Circle(2.0)`, `Empty`, `Add(Num(1.0), Num(2.0))`. A string is between quotes, and a table or a function is written `...`. This text is only meant for reading: a quote or a line break in a string is written as it is. A value nested hundreds of thousands of times fills the stack (E0210).
 - **`os.exit(code)`** (v1.3): stops the whole program at once, with this exit code, between 0 and 255. Neither `pcall` nor a coroutine catches it. What was printed stays visible. It counts as an exit from the function, like `error`: no `return` is needed after it.
+- **`os.print_error(text)`** (v1.4): writes a line on the error output, while `print` writes on the standard one. The user still sees it when the output goes to a file or to another program. What `print` wrote before comes first. It does not stop the program: `error` or `os.exit` do.
 - **`terminal.read_key()`** (v1.3): waits for a key, without Enter and without showing it. Gives its character (`"a"`, `"é"`, `" "`), or its name: `enter`, `escape`, `backspace`, `tab`, `up`, `down`, `left`, `right`, `home`, `end`, `page_up`, `page_down`, `insert`, `delete`, `f1` to `f12`, `ctrl+a` to `ctrl+z`. In a terminal, Ctrl-H, Ctrl-I, Ctrl-J and Ctrl-M are the same as `backspace`, `tab` and `enter`, and on Linux Ctrl-Z suspends the program. Shift only changes the characters, Alt is ignored, and a key without a name is skipped. Ctrl-C stops the program as usual. The terminal only changes during the wait, and is put back before the program goes on or stops. If the input is not a terminal, its characters are given one by one, then `nil`. With a number of seconds, as in `read_key(0.05)`, it waits at most this time then gives `"timeout"`; `0.0` only looks if a key was already pressed. On Linux, the terminal then does not show the keys between two calls either, until the end of the program, a `read_line` or a `read_key()` without a limit. Without a terminal, the limit is ignored.
 - **`random`**: good for a game, not for a secret.
 

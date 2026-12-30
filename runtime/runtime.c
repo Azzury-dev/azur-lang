@@ -89,6 +89,7 @@ void azur_rt_print_string(const String *string);
 void azur_rt_print_int(int64_t value);
 void azur_rt_print_float(double value);
 void azur_rt_print_bool(bool value);
+void azur_rt_print_error(const String *text);
 void azur_rt_overflow(const char *file, int64_t line, int64_t column);
 void azur_rt_division_by_zero(const char *file, int64_t line, int64_t column);
 void azur_rt_zero_step(const char *file, int64_t line, int64_t column);
@@ -1173,6 +1174,12 @@ void azur_rt_print_float(double value) {
 
 void azur_rt_print_bool(bool value) {
     puts(value ? "true" : "false");
+}
+
+void azur_rt_print_error(const String *text) {
+    fflush(stdout); // In a terminal, the lines stay in the order of the program.
+    fwrite(text->bytes, 1, (size_t)text->length, stderr);
+    fputc('\n', stderr);
 }
 
 // --- Start ---

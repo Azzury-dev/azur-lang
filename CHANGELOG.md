@@ -2,6 +2,10 @@
 
 What changes for someone who writes programs in Azur. `docs/progress.md` has the details.
 
+## 1.4.0, not published yet
+
+- `import "std/os" as os`, then `os.print_error(text)` writes on the error output.
+
 ## 1.3.0, not published yet
 
 - `import "std/os" as os`, then `os.exit(code)` stops the program with this exit code.
