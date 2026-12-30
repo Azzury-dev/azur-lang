@@ -1,0 +1,19 @@
+import "std/terminal" as terminal
+
+-- Writes the name of each key. l reads a whole line, e stops with an error, q stops.
+function main()
+  print("ready")
+  local key = terminal.read_key()
+  while key ~= nil do
+    print(`<{key}>`)
+    if key == "l" then
+      print(read_line() or "no line")
+    elseif key == "e" then
+      error("stopped")
+    elseif key == "q" then
+      return
+    end
+    key = terminal.read_key()
+  end
+  print("end")
+end

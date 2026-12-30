@@ -9,6 +9,9 @@ What changes for someone who writes programs in Azur. `docs/progress.md` has the
 - `type Formula = ({[string]: float}) -> float`: another name for any type.
 - `enum Shape = { Circle(radius: float), Empty }` and `match`: a value that is one of several cases. The
   compiler refuses a `match` that forgets a case.
+- `import "std/terminal" as terminal`, then `terminal.read_key()` gives a key without waiting for Enter: `"a"`,
+  `"up"`, `"enter"`... The terminal is always put back, even after Ctrl-C.
+- On Windows, Ctrl-C also puts back the way the terminal shows accents.
 
 ## 1.2.0, 29 December 2026
 

@@ -225,6 +225,7 @@ With an import at the top of the file, for example `import "std/json" as json`:
 | `std/file` | `file.read(path)`, `file.write(path, text)`, `file.append(path, text)`, `file.exists(path)`, `file.is_folder(path)`, `file.list(path)`, `file.create_folder(path)`, `file.remove(path)`. A failure calls `error` |
 | `std/math` | `math.floor(x)`, `math.ceil(x)`, `math.round(x)` give an `int`. `math.sqrt(x)`, `math.pow(x, y)`, `math.sin(x)`, `math.log(x)`..., `math.pi()` with its parentheses. `math.random(1, 6)`, `math.random_float()`, `math.seed(n)` |
 | `std/os` | `os.exit(1)` stops the program with this exit code, 0 to 255. An `error` that nothing catches gives 1 |
+| `std/terminal` | `terminal.read_key()` waits for a key, without Enter: `"a"`, `" "`, `"enter"`, `"escape"`, `"up"`, `"ctrl+a"`... It is a `string?`, `nil` at the end of an input that is not a terminal |
 | `std/time` | `time.now()`, `time.clock()`, `time.sleep(0.5)`, `time.format(time.now(), "%Y-%m-%d")`. In `float` seconds |
 
 ```lua

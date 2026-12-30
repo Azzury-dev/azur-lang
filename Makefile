@@ -103,7 +103,7 @@ build/%.o: runtime/%.c | build
 
 # In an archive, the linker only takes the files that the program needs.
 build/library.a: build/library.o build/coroutine.o build/network.o build/platform_$(SYSTEM).o \
-                 build/switch_$(SYSTEM).o
+                 build/switch_$(SYSTEM).o build/keyboard.o build/keyboard_$(SYSTEM).o
 	$(AR) rcs $@ $^
 
 build/%.o: tests/%.c | build
@@ -113,7 +113,7 @@ build build/std build/lib:
 	mkdir -p $@
 
 # Each test works in its own folder of build/: make -j8 test runs several of them together.
-TESTS = programs depth build format packages network discord guide leaks lsp extension
+TESTS = programs depth build format packages network discord guide leaks lsp extension terminal
 ASAN_TESTS = programs depth build format packages lsp
 
 test: $(TESTS:%=test_%) run_test_lexer

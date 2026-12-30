@@ -494,6 +494,7 @@ v0.1 extends some of these rules to `float` and `string`: see the next section.
 | `std/file` | `read(path): string`, `write(path, text)`, `append(path, text)`, `exists(path): bool`, `is_folder(path): bool`, `list(path): {string}`, `create_folder(path)`, `remove(path)` |
 | `std/math` | `sqrt`, `pow`, `exp`, `log`, `log2`, `log10`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `pi()`, `floor(x): int`, `ceil(x): int`, `round(x): int`, `random(first, last): int`, `random_float(): float`, `seed(n)` |
 | `std/os` | `exit(code)` |
+| `std/terminal` | `read_key()` |
 | `std/time` | `now(): float`, `clock(): float`, `sleep(seconds)`, `format(seconds, pattern): string`, `format_utc(seconds, pattern): string` |
 
 - **Failures**: they call `error`, with the reason: `cannot read "a.txt": No such file or directory`. `pcall` catches them.
@@ -506,6 +507,7 @@ v0.1 extends some of these rules to `float` and `string`: see the next section.
 - **`==` between enums** (v1.3): allowed if no case of the enum carries a value, otherwise refused (E0197), also through `find` and `contains`. Comparing with `nil` is always allowed.
 - **Text of an enum** (v1.3): `print`, `string(x)` and `` `{x}` `` give `Circle(2.0)`, `Empty`, `Add(Num(1.0), Num(2.0))`. A string is between quotes, and a table or a function is written `...`.
 - **`os.exit(code)`** (v1.3): stops the whole program at once, with this exit code, between 0 and 255. Neither `pcall` nor a coroutine catches it. What was printed stays visible. It counts as an exit from the function, like `error`: no `return` is needed after it.
+- **`terminal.read_key()`** (v1.3): waits for a key, without Enter and without showing it. Gives its character (`"a"`, `"é"`, `" "`), or its name: `enter`, `escape`, `backspace`, `tab`, `up`, `down`, `left`, `right`, `home`, `end`, `page_up`, `page_down`, `insert`, `delete`, `f1` to `f12`, `ctrl+a` to `ctrl+z`. Shift only changes the characters, Alt is ignored, and a key without a name is skipped. Ctrl-C stops the program as usual. The terminal only changes during the wait, and is put back before the program goes on or stops. If the input is not a terminal, its characters are given one by one, then `nil`.
 - **`random`**: good for a game, not for a secret.
 
 ### Details of v0.6

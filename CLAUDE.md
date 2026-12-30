@@ -30,11 +30,12 @@ examples, commit messages.
   - files.c, sha256.c, version.c: files and folders, fingerprints, version numbers.
 - runtime/prelude.azr: functions provided by Azur, written in Azur.
 - runtime/std/*.azr: what `import "std/..."` gives: json, file, math, time,
-  os, coroutine, http, websocket.
+  os, terminal, coroutine, http, websocket.
 - runtime/runtime.c: linked into every Azur program (print, runtime errors).
 - runtime/library.c: the C part of runtime/std (files, time, random numbers).
 - runtime/coroutine.c: the C part of std/coroutine. switch_linux.c, switch_windows.c: its stacks.
 - runtime/platform_linux.c, platform_windows.c: what the runtime asks of the system.
+- runtime/keyboard.c, keyboard_linux.c, keyboard_windows.c: the C part of std/terminal.
 - runtime/network.c: the C part of std/http and std/websocket, the only file that uses libcurl.
 - Makefile: build, tests, Valgrind.
 - windows/: manifest, installer and libraries given with azur.exe.

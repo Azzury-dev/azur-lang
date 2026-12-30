@@ -298,6 +298,9 @@ So the priorities are the library and `x or value`, before the shortcuts.
 | `==` on an `enum` whose cases carry values | Refused, `match` instead (Azzury) | Comparing addresses would surprise, comparing contents would hide a long computation. |
 | Values of a case | All of them, always: no omitted `T?` | A forgotten value must be seen, the same rule when creating and in a `case`. |
 | Case without values | `Shape.Empty`, never `Shape.Empty()` | A single way to write it. |
-| `enum` | Its values cannot be modified | A value cannot contain itself: no cycle to free, and no endless text. |
+| `enum` | Its values cannot be modified | Without a struct in between, a value cannot contain itself: its text always ends. |
 | Text of an `enum` | `Say("hi", 3)`: strings between quotes, `...` for a table or a function | The quotes separate `Say("a, b")` from `Say("a", "b")`. `print` does not write tables either. |
+| `read_key` | In `std/terminal`, gives a `string?` | An enum would be heavier: a key is often a letter, compared with `==`. The names have at least two letters, so they are never a character. |
+| Terminal during `read_key` | Changed only during the wait | Whatever stops the program elsewhere, there is nothing to put back. In exchange, on Linux, what is typed between two calls is shown. |
+| Ctrl-C during `read_key` | Stops the program, as usual | A program that forgets this case could no longer be stopped. |
 | `(3):max(7)`, `({ 1, 2 }):sort()` | Still with parentheses | `{ 1, 2 }:sort()` would only change a table that nobody keeps, and numbers are read more easily. |

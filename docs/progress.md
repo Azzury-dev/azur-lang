@@ -185,7 +185,7 @@ v1.3, on the branch `v1.3`. Not to be published without the agreement of Azzury.
 2. Done: `"abc":upper()` without parentheses.
 3. Done: `type Rows = {{int}}`, another name for a type.
 4. Done: `enum` and `match`, syntax approved by Azzury. A `match` that forgets a case does not compile.
-5. To do: read a key without Enter, with the terminal always restored.
+5. Done: `std/terminal` and `read_key()`. The terminal only changes while waiting for a key.
 
 ## To do
 
@@ -204,4 +204,6 @@ v1.3, on the branch `v1.3`. Not to be published without the agreement of Azzury.
 - An `any` cannot contain a struct, nor a typed array or dictionary.
 - `azur fmt` does not break lines that are too long.
 - An infinite recursion gives a message without line or column.
-- On Windows, a program stopped by Ctrl-C leaves the terminal in UTF-8 (`chcp 65001`).
+- `read_key` on Linux: what is typed between two calls is shown. `kill -9` during a wait leaves the terminal
+  without echo (`reset` repairs it). On Windows, the window of Git Bash is not a terminal for the programs: it
+  waits for Enter.

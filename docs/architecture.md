@@ -438,6 +438,7 @@ Makefile chooses one of the two:
 | `src/system.h` | `system_linux.c` | `system_windows.c` | files, folders, other programs, Ctrl-C |
 | `src/linker.h` | `linker_linux.c` | `linker_windows.c` | the command of the linker; `linker.c` has the rest |
 | `runtime/platform.h` | `platform_linux.c` | `platform_windows.c` | stack overflow, console, clock, network waits |
+| `runtime/keyboard.h` | `keyboard_linux.c` | `keyboard_windows.c` | one key of the terminal, for `std/terminal`. `keyboard.c` names it |
 | `runtime/switch.h` | `switch_linux.c` | `switch_windows.c` | stacks of the coroutines |
 
 - `long` has 32 bits on Windows: use `int64_t` or `size_t`. Print them with `PRId64` and `%zu`.
@@ -478,6 +479,8 @@ certificates: it accepts the wrong ones.
   - `tests/lsp/stress.py`: files cut at random, memory, less than 100 ms for 1,000 lines. A file that stops
     the server stays in `build/`, and the message says where.
 - `tests/run_extension.sh`: the VS Code extension, with an imitation of VS Code and Node.
+- `tests/run_terminal.sh`: `std/terminal`, with a real terminal that Python controls. It checks that the
+  terminal is put back after Ctrl-C, Ctrl-Z, a signal and an error.
 - `tests/run_guide.sh`: compiles and runs the examples of `docs/ai-guide.md`.
 - `tests/run_build.sh`: difficult file names, temporary files.
 - `tests/run_installed.sh` and `tests/windows/installed.py`: the published files, as a user has them.

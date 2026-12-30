@@ -1,0 +1,13 @@
+-- Role: std/terminal, what the user does in the terminal.
+-- Receives: the keys.
+-- Produces: their names.
+
+extern "azur" function azur_rt_read_key(): string?
+
+-- Waits for a key, without Enter, and does not show it. Gives its character, "a" or "é", or the name
+-- of the key: "enter", "escape", "backspace", "tab", "up", "down", "left", "right", "home", "end",
+-- "page_up", "page_down", "insert", "delete", "f1" to "f12", "ctrl+a"... The space is " ".
+-- If the input is a file, gives its characters one by one, then nil at the end.
+export function read_key(): string?
+  return azur_rt_read_key()
+end

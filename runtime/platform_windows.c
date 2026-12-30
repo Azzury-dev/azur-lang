@@ -38,6 +38,8 @@ static void write_error(const char *text) {
     WriteFile(GetStdHandle(STD_ERROR_HANDLE), text, (DWORD)strlen(text), &written, NULL);
 }
 
+static void restore_terminal(void);
+
 static DWORD WINAPI report_overflow(void *data) {
     (void)data;
     // What print has already written must not be lost. The stopped thread may hold the lock of
@@ -57,6 +59,7 @@ static LONG WINAPI handle_exception(EXCEPTION_POINTERS *exception) {
     } else {
         write_error(azur_rt_stack_message);
     }
+    restore_terminal();
     TerminateProcess(GetCurrentProcess(), EXIT_FAILURE);
     return EXCEPTION_CONTINUE_SEARCH;
 }
@@ -66,7 +69,16 @@ static LONG WINAPI handle_exception(EXCEPTION_POINTERS *exception) {
 static UINT previous_code_page;
 
 static void restore_terminal(void) {
-    SetConsoleOutputCP(previous_code_page);
+    if (previous_code_page != 0) { // 0: no terminal.
+        SetConsoleOutputCP(previous_code_page);
+    }
+}
+
+// Ctrl-C stops the program without calling restore_terminal.
+static BOOL WINAPI restore_after_stop(DWORD request) {
+    (void)request;
+    restore_terminal();
+    return FALSE; // Windows then stops the program as usual.
 }
 
 // By default, C stops the program if strftime receives an unknown pattern, for example. It must
@@ -89,9 +101,10 @@ void azur_sys_start(void) {
     _setmode(_fileno(stdout), _O_BINARY);
     _setmode(_fileno(stderr), _O_BINARY);
     previous_code_page = GetConsoleOutputCP();
-    if (previous_code_page != 0 && previous_code_page != CP_UTF8) { // 0: no terminal.
+    if (previous_code_page != 0 && previous_code_page != CP_UTF8) {
         SetConsoleOutputCP(CP_UTF8);
         atexit(restore_terminal);
+        SetConsoleCtrlHandler(restore_after_stop, TRUE);
     }
 }
 
