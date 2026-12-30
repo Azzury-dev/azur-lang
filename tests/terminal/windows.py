@@ -101,6 +101,24 @@ def test_line(terminal):
     assert program.stop() == 1
 
 
+def test_limits(terminal):
+    program = Program(terminal)
+    program.type("t")
+    program.expect("<t>")
+    program.type("\0", 0x10)  # Shift alone does not end the wait.
+    program.expect("<timeout> true")
+    program.expect("sleep")
+    program.type("\0", 0x26)
+    program.type("\0", 0x26, down=False)
+    for wanted in ["<up>", "<timeout>", "long"]:
+        program.expect(wanted)
+    program.type("b")
+    program.expect("<b>")
+    program.type("w")
+    program.expect("<w>")
+    assert program.stop() == 1
+
+
 def test_ctrl_c(terminal):
     program = Program(terminal)
     # Both programs of this terminal receive it. Only once it is started: it would inherit this.

@@ -301,6 +301,9 @@ So the priorities are the library and `x or value`, before the shortcuts.
 | `enum` | Its values cannot be modified | So its text always ends: what can be modified, like a table, is written `...`. |
 | Text of an `enum` | `Say("hi", 3)`: strings between quotes, `...` for a table or a function | The quotes show where a string starts and ends. `print` does not write tables either. |
 | `read_key` | In `std/terminal`, gives a `string?` | An enum would be heavier: a key is often a letter, compared with `==`. The names have at least two letters, so they are never a character. |
-| Terminal during `read_key` | Changed only during the wait | Whatever stops the program elsewhere, there is nothing to put back. In exchange, on Linux, what is typed between two calls is shown. |
+| Limit of time of `read_key` | `read_key(0.05)` gives `"timeout"` | `nil` is already the end of the input: a game that confused them would never end. `"timeout"` is not a key, so `if key == "up"` needs nothing more. In seconds, like `time.sleep`. |
+| Limit of time without a terminal | Ignored | A file answers at once. |
+| Terminal of Linux during `read_key` | Changed only during the wait, except after a call with a limit of time | Whatever stops the program elsewhere, there is nothing to put back. But a game calls it again and again: a held key was written over it 7 times out of 10. The terminal then waits for the end of the program, a `read_line`, a `read_key()` or a signal. |
+| Indentation of `case` and `end` in VS Code | Given by `azur lsp` while typing | The rules of VS Code only know the line above: they cannot go back two steps at the `end` of a `match`. |
 | Ctrl-C during `read_key` | Stops the program, as usual | A program that forgets this case could no longer be stopped. |
 | `(3):max(7)`, `({ 1, 2 }):sort()` | Still with parentheses | `{ 1, 2 }:sort()` would only change a table that nobody keeps, and numbers are read more easily. |

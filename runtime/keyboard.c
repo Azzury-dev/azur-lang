@@ -99,6 +99,10 @@ bool azur_key_from_bytes(ReadByte *read_byte, void *context, char *key) {
         if (byte == AZUR_NO_BYTE) {
             return false;
         }
+        if (byte == AZUR_TOO_LATE) {
+            strcpy(key, AZUR_TIMEOUT);
+            return true;
+        }
         if (byte == ESCAPE) {
             do { // Alt and an arrow can give two ESC.
                 byte = read_byte(context, true);
@@ -144,9 +148,9 @@ bool azur_key_from_file(char *key) {
     return azur_key_from_bytes(read_file_byte, NULL, key);
 }
 
-// NULL at the end of the input.
-String *azur_rt_read_key(void) {
+// NULL at the end of the input. A negative number of seconds: no limit.
+String *azur_rt_read_key(double seconds) {
     char key[AZUR_KEY_SIZE];
     fflush(stdout); // The question must be visible.
-    return azur_sys_read_key(key) ? azur_rt_copy_bytes(key, strlen(key)) : NULL;
+    return azur_sys_read_key(seconds, key) ? azur_rt_copy_bytes(key, strlen(key)) : NULL;
 }

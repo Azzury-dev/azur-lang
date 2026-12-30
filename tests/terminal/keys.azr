@@ -1,6 +1,38 @@
 import "std/terminal" as terminal
+import "std/time" as time
 
--- Writes the name of each key. l reads a whole line, e stops with an error, q stops.
+-- Reads keys with a limit of time: one that is over, one already pressed, one not yet.
+function test_limits()
+  local start = time.clock()
+  local first = terminal.read_key(0.2)
+  print(`<{first or "end"}> {time.clock() - start >= 0.199}`)
+  print("sleep")
+  time.sleep(0.5)
+  print(`<{terminal.read_key(0.0) or "end"}>`)
+  print(`<{terminal.read_key(0.0) or "end"}>`)
+  print("long")
+  print(`<{terminal.read_key(20.0) or "end"}>`)
+end
+
+function count(n: int): int
+  return 1 + count(n + 1)
+end
+
+-- After a limit of time, the terminal of Linux still does not show the keys. What follows must put it
+-- back: the end of the program, an error, an infinite recursion, a line to read.
+function stop_after_limit()
+  local key = terminal.read_key(20.0)
+  if key == "e" then
+    error("stopped")
+  elseif key == "r" then
+    print(count(0))
+  elseif key == "l" then
+    print(read_line() or "no line")
+  end
+end
+
+-- Writes the name of each key. l reads a whole line, t tests the limits of time, e stops with an
+-- error, w waits for a wrong time, s stops after a limit of time, q stops.
 function main()
   print("ready")
   local key = terminal.read_key()
@@ -8,6 +40,13 @@ function main()
     print(`<{key}>`)
     if key == "l" then
       print(read_line() or "no line")
+    elseif key == "t" then
+      test_limits()
+    elseif key == "s" then
+      stop_after_limit()
+      return
+    elseif key == "w" then
+      key = terminal.read_key(-1.0)
     elseif key == "e" then
       error("stopped")
     elseif key == "q" then

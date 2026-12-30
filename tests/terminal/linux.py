@@ -92,6 +92,73 @@ def test_line():
     assert program.stop() == 0
 
 
+def test_limits():
+    program = Program()
+    program.type(b"t", "<timeout> true")
+    program.wait_for("sleep")
+    os.write(program.screen, b"\x1b[A")
+    program.wait_for("<up>")
+    program.wait_for("long")
+    assert program.text.count("<timeout>") == 2, program.text
+    assert "[A" not in program.text, program.text  # Not even between two calls.
+    program.type(b"b", "<b>")
+    program.type(b"q", "<q>")
+    assert program.stop() == 0
+
+
+def test_stop_with_a_limit():
+    program = Program()
+    program.type(b"t", "long")
+    program.wait_for_mode(False)
+    os.write(program.screen, b"\x03")
+    assert program.stop() == -signal.SIGINT
+
+
+def test_signals_between_limits():
+    for number in [signal.SIGINT, signal.SIGTERM, signal.SIGQUIT, signal.SIGPIPE]:
+        # Python ignores SIGPIPE, and the program would inherit it.
+        program = Program(lambda: signal.signal(signal.SIGPIPE, signal.SIG_DFL))
+        program.type(b"t", "sleep")
+        os.kill(program.pid, number)
+        assert program.stop() == -number
+
+
+def test_pause_between_limits():
+    program = Program()
+    program.type(b"t", "sleep")
+    os.kill(program.pid, signal.SIGTSTP)  # As in test_pause, the program goes on.
+    program.wait_for_mode(True)
+    program.wait_for("long")
+    program.type(b"b", "<b>")
+    program.type(b"q", "<q>")
+    assert program.stop() == 0
+
+
+def test_stop_after_limit():
+    for key, shown, code in [(b"x", "", 0), (b"e", "stopped", 1), (b"r", "too many nested", 1)]:
+        program = Program()
+        program.type(b"s", "<s>")
+        program.type(key, shown)
+        assert program.stop() == code
+
+
+def test_line_after_limit():
+    program = Program()
+    program.type(b"s", "<s>")
+    program.type(b"l", "")
+    program.wait_for_mode(True)
+    os.write(program.screen, b"hello")
+    program.wait_for("hello")
+    os.write(program.screen, b"\r")
+    assert program.stop() == 0
+
+
+def test_wrong_limit():
+    program = Program()
+    program.type(b"w", "read_key: -1.0 is not a possible duration")
+    assert program.stop() == 1
+
+
 def test_error():
     program = Program()
     program.type(b"e", "stopped")

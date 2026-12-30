@@ -184,8 +184,10 @@ this file. `git log` gives the detail of what is done.
 3. `enum` and `match`: a missing case, a repeated one or a wrong number of values does not compile.
 4. An `enum` can contain itself, and `print` writes it: `Circle(2.0)`, `Empty`.
 5. `case` is not a keyword: a v1.0 program can keep a variable with this name.
-6. `std/terminal`: `read_key()`, tested in real terminals on both systems, Ctrl-C and Ctrl-Z included.
-7. `azur fmt`, `azur lsp` and the VS Code extension know all of it.
+6. `std/terminal`: `read_key()`, with a limit of time for games. Tested in real terminals on both systems, Ctrl-C
+   and Ctrl-Z included.
+7. `azur fmt`, `azur lsp` and the VS Code extension know all of it. VS Code places `case` and `end` while typing,
+   tried in the real one.
 8. The review found no wrong code in `enum` and `match`. The most serious: on Linux, a Ctrl-C in the middle of a
    key was lost.
 9. The other defects are fixed too, except the rare ones, written in the known limits.
@@ -199,7 +201,9 @@ v1.3, on the branch `v1.3`. Not to be published without the agreement of Azzury.
 2. Done: `"abc":upper()` without parentheses.
 3. Done: `type Rows = {{int}}`, another name for a type.
 4. Done: `enum` and `match`, syntax approved by Azzury. A `match` that forgets a case does not compile.
-5. Done: `std/terminal` and `read_key()`. The terminal only changes while waiting for a key.
+5. Done: `std/terminal` and `read_key()`, then its limit of time: `read_key(0.05)`.
+6. Done: indentation of `case` and `end` in VS Code.
+7. Next: `v1.3.0-rc1`, that Azzury tries before `v1.3.0`.
 
 ## To do
 
@@ -221,7 +225,6 @@ v1.3, on the branch `v1.3`. Not to be published without the agreement of Azzury.
 - An enum that carries an array or a dictionary of itself can be in a cycle, never freed: `weak` only marks
   the field of a struct.
 - Tens of thousands of aliases that use each other in a chain stop the compiler (stack, or time).
-- In VS Code, the second `case` of a `match` starts one step too far, until the file is formatted.
-- `read_key` on Linux: what is typed between two calls is shown. `kill -9` during a wait leaves the terminal
-  without echo (`reset` repairs it). On Windows, the window of Git Bash is not a terminal for the programs: it
+- `read_key` on Linux: without a limit of time, what is typed between two calls is shown. `kill -9` during a
+  wait leaves the terminal without echo (`reset` repairs it). On Windows, the window of Git Bash is not a terminal for the programs: it
   waits for Enter.

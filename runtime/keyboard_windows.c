@@ -7,8 +7,13 @@
 
 #include "keyboard.h"
 
+#include "platform.h"
+
+#include <math.h>
 #include <string.h>
 #include <windows.h>
+
+#define MAX_WAIT 1000000000 // In milliseconds. A longer wait is done in several times.
 
 typedef struct {
     WORD code;
@@ -63,15 +68,34 @@ static void name_event(const INPUT_RECORD *event, wchar_t *high, char *key) {
     }
 }
 
-bool azur_sys_read_key(char *key) {
+// Returns false if nothing happens in the terminal before end, for azur_sys_clock.
+static bool wait_until(HANDLE input, double end) {
+    double seconds;
+    do {
+        seconds = end - azur_sys_clock();
+        double milliseconds = seconds > 0 ? ceil(seconds * 1000) : 0;
+        DWORD limit = milliseconds < MAX_WAIT ? (DWORD)milliseconds : MAX_WAIT;
+        if (WaitForSingleObject(input, limit) != WAIT_TIMEOUT) {
+            return true;
+        }
+    } while (seconds > 0);
+    return false;
+}
+
+bool azur_sys_read_key(double seconds, char *key) {
     HANDLE input = GetStdHandle(STD_INPUT_HANDLE);
     DWORD mode;
     if (!GetConsoleMode(input, &mode)) {
         return azur_key_from_file(key);
     }
+    double end = azur_sys_clock() + seconds;
     wchar_t high = 0;
     key[0] = '\0';
     while (key[0] == '\0') {
+        if (seconds >= 0 && !wait_until(input, end)) {
+            strcpy(key, AZUR_TIMEOUT);
+            return true;
+        }
         INPUT_RECORD event;
         DWORD count = 0;
         if (!ReadConsoleInputW(input, &event, 1, &count) || count == 0) {

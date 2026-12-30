@@ -26,6 +26,7 @@ CASES = [
     (b"\x1b[", []),
     (b"\xe2\x82", []),
     (b"labc\nd", ["l", "d"]),  # read_line takes the rest of the line.
+    (b"tabcd", ["t", "a", "b", "c", "d"]),  # A file never makes anyone wait.
     (b"", []),
 ]
 
@@ -35,7 +36,7 @@ def main():
     for typed, expected in CASES:
         result = subprocess.run([sys.argv[1]], input=typed, capture_output=True, timeout=20)
         lines = result.stdout.decode().replace("\r", "").splitlines()
-        names = [line[1:-1] for line in lines if line.startswith("<")]
+        names = [line[1:line.rindex(">")] for line in lines if line.startswith("<")]
         if names != expected or lines[-1] != "end" or result.returncode != 0:
             print(f"FAILED {typed}: {lines} {result.stderr}")
             failures += 1

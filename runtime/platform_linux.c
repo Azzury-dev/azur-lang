@@ -34,6 +34,8 @@ static char signal_stack[64 * 1024];
 
 char *azur_sys_stack_guard;
 
+void (*azur_sys_put_terminal_back)(void);
+
 static bool is_stack_overflow(const char *address) {
     if (azur_sys_stack_guard != NULL) {
         return address >= azur_sys_stack_guard &&
@@ -52,6 +54,9 @@ static bool is_stack_overflow(const char *address) {
 
 static void handle_segfault(int signal_number, siginfo_t *information, void *context) {
     (void)context;
+    if (azur_sys_put_terminal_back != NULL) {
+        azur_sys_put_terminal_back();
+    }
     if (is_stack_overflow(information->si_addr)) {
         fflush(stdout); // What print has already written must not be lost.
         ssize_t written =
@@ -76,6 +81,9 @@ void azur_sys_start(void) {
 // --- Texts ---
 
 char *azur_sys_read_line(size_t *length) {
+    if (azur_sys_put_terminal_back != NULL) { // To see what is typed.
+        azur_sys_put_terminal_back();
+    }
     char *line = NULL;
     size_t capacity = 0;
     ssize_t count = getline(&line, &capacity, stdin);
