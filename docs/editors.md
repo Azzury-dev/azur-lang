@@ -11,7 +11,7 @@ it by itself, and talks with it on its standard input and output. It gives:
 - the way to the declaration of a name;
 - renaming, in all the files of the project. It is refused if the new name would change the meaning of the
   program, or if a file that uses the name has errors;
-- the formatting of `azur fmt`.
+- the formatting of `azur fmt`, and the place of `case`, `else` and `end` while you type.
 
 You need azur 1.2 or later: `azur --version`.
 

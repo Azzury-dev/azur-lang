@@ -290,6 +290,44 @@ def test_formatting(editor):
         assert editor.ask("textDocument/formatting", options) == [], text
 
 
+def test_typed_indent(editor):
+    match = "function f(s: Shape)\n    match s\n        case Circle(r) then\n"
+    for text, width, expected in [
+        (match + "            print(1)\n            case|", 4, 8),
+        (match + "            print(1)\n            case Empty|", 4, 8),
+        (match + "            print(1)\n        case = 2|", 4, 12),  # A variable.
+        (match + "            print(1)\n            else|", 4, 8),
+        (match + "            print(1)\n        end|", 4, 4),
+        (match + "            if r > 1.0 then\n        else|", 4, 12),
+        (match + "    case|", 4, 8),
+        (match + "        case| Empty then\n  end\nend\n", 4, None),  # Already right.
+        ("function f(s: Shape)\n  match s\n    case|", 2, None),
+        ("function f(s: Shape)\n  match s\n  case|", 2, 4),
+        # Nothing closed above: another function starts again from the edge.
+        (match + "export function g(s: Shape)\n  match s\n    case A then\n    end|", 2, 2),
+        ("function g()\n    x = 1|", 2, None),
+        ("  end|", 2, 0),
+        ("|", 2, None),
+    ]:
+        content, offset = without_mark(text)
+        for line_end in ["\n", "\r\n"]:
+            changed = content.replace("\n", line_end)
+            position = offset + content[:offset].count("\n") * (len(line_end) - 1)
+            editor.change(MAIN, changed)
+            options = {"tabSize": width, "insertSpaces": True}
+            edits = editor.ask("textDocument/onTypeFormatting",
+                               {**at(MAIN, changed, position), "ch": "e", "options": options})
+            assert [edit["newText"] for edit in edits] == (
+                [] if expected is None else [" " * expected]), f"{text}: {edits}"
+    editor.change(MAIN, "function f(s: Shape)\n\tmatch s\n\tcase")
+    [edit] = editor.ask("textDocument/onTypeFormatting", {
+        **at(MAIN, "function f(s: Shape)\n\tmatch s\n\tcase", 35), "ch": "e",
+        "options": {"tabSize": 4, "insertSpaces": False}})
+    assert edit["newText"] == "\t\t", edit
+    assert edit["range"] == {"start": {"line": 2, "character": 0},
+                             "end": {"line": 2, "character": 1}}, edit
+
+
 # --- Errors ---
 
 def test_errors(editor):

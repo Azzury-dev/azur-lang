@@ -34,7 +34,8 @@
     ],
     "configurationDefaults": {
       "[azur]": {
-        "editor.quickSuggestions": { "other": "on" }
+        "editor.quickSuggestions": { "other": "on" },
+        "editor.formatOnType": true
       }
     },
     "configuration": {

@@ -133,6 +133,15 @@ const formattingProvider = {
   },
 };
 
+// The rules of language-configuration.json cannot place the second case of a match, nor its end.
+const typingProvider = {
+  async provideOnTypeFormattingEdits(document, position, character, options) {
+    const { tabSize, insertSpaces } = options;
+    const more = { ch: character, options: { tabSize, insertSpaces } };
+    return (await askQuietly("onTypeFormatting", document, position, more))?.map(toEdit);
+  },
+};
+
 // --- Texts sent to the server ---
 
 function open(document) {
@@ -276,6 +285,7 @@ function activate(context) {
     languages.registerDefinitionProvider(SELECTOR, definitionProvider),
     languages.registerRenameProvider(SELECTOR, renameProvider),
     languages.registerDocumentFormattingEditProvider(SELECTOR, formattingProvider),
+    languages.registerOnTypeFormattingEditProvider(SELECTOR, typingProvider, "e", "d", "f", " "),
   );
   start();
 }

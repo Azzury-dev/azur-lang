@@ -53,7 +53,7 @@ def damage(chance, text):
 
 
 REQUESTS = ["completion", "hover", "signatureHelp", "definition", "prepareRename", "rename",
-            "formatting"]
+            "formatting", "onTypeFormatting"]
 
 
 def ask_about_damaged(editor, method, text, offset):

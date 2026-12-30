@@ -473,6 +473,30 @@ static bool has_same_characters(const char *source, size_t length,
     }
 }
 
+// Returns the end of the last token written.
+static const char *write_tokens(Formatter *formatter, Lexer *lexer) {
+    const char *position = lexer->current;
+    Token token = lexer_next(lexer);
+    while (token.kind != TOKEN_END_OF_FILE) {
+        Token next = lexer_next(lexer);
+        if (token.kind == TOKEN_DOT) { // Always a name, even x.type or x.match.
+            next.kind = TOKEN_IDENTIFIER;
+        }
+        bool is_case = starts_case(formatter, token, next);
+        if (is_case) { // The comments above a case are aligned with it.
+            formatter->openings[formatter->opening_count - 1].has_case = false;
+        }
+        int line_breaks = write_comments(formatter, position, token.start);
+        write_token(formatter, token, next, line_breaks);
+        if (is_case) {
+            formatter->openings[formatter->opening_count - 1].has_case = true;
+        }
+        position = token.start + token.length;
+        token = next;
+    }
+    return position;
+}
+
 static Text lay_out(const char *source, size_t length) {
     Formatter formatter = {0};
     text_add(&formatter.output, "", 0); // An empty file gives an empty text, not NULL.
@@ -480,25 +504,7 @@ static Text lay_out(const char *source, size_t length) {
     length -= (size_t)(lexer.current - source); // The lexer can skip a mark at the start.
     source = lexer.current;
     formatter.source_end = source + length;
-    const char *position = source; // End of the last token written.
-    Token token = lexer_next(&lexer);
-    while (token.kind != TOKEN_END_OF_FILE) {
-        Token next = lexer_next(&lexer);
-        if (token.kind == TOKEN_DOT) { // Always a name, even x.type or x.match.
-            next.kind = TOKEN_IDENTIFIER;
-        }
-        bool is_case = starts_case(&formatter, token, next);
-        if (is_case) { // The comments above a case are aligned with it.
-            formatter.openings[formatter.opening_count - 1].has_case = false;
-        }
-        int line_breaks = write_comments(&formatter, position, token.start);
-        write_token(&formatter, token, next, line_breaks);
-        if (is_case) {
-            formatter.openings[formatter.opening_count - 1].has_case = true;
-        }
-        position = token.start + token.length;
-        token = next;
-    }
+    const char *position = write_tokens(&formatter, &lexer);
     write_comments(&formatter, position, source + length);
     if (formatter.output.length > 0) {
         text_add(&formatter.output, "\n", 1);
@@ -524,4 +530,50 @@ Text format_module(const Module *module) {
         result.bytes = text;
     }
     return result;
+}
+
+// --- A line being written ---
+
+// The start of the last function before the line, so that an "end" forgotten above it does not
+// matter.
+static size_t find_function(const char *source, size_t line_start) {
+    for (size_t start = line_start; start > 0;) {
+        start--; // The line break that ends the line above.
+        while (start > 0 && source[start - 1] != '\n') {
+            start--;
+        }
+        Lexer lexer = lexer_create(source + start, line_start - start);
+        Token token = lexer_next(&lexer);
+        bool is_function = token.kind == TOKEN_FUNCTION || token.kind == TOKEN_EXPORT;
+        if (is_function && token.start == source + start) {
+            return start;
+        }
+    }
+    return 0;
+}
+
+bool format_line_indent(const char *source, size_t length, size_t line_start, size_t *indent) {
+    const char *line = source + line_start;
+    const char *line_end = memchr(line, '\n', length - line_start);
+    Lexer lexer = lexer_create(line, line_end != NULL ? (size_t)(line_end - line)
+                                                     : length - line_start);
+    Token token = lexer_next(&lexer);
+    Token next = lexer_next(&lexer);
+    if (is_word_case(token) && next.kind == TOKEN_END_OF_FILE) {
+        next = (Token){.kind = TOKEN_IDENTIFIER, .start = ""}; // Its name is about to come.
+    }
+
+    size_t start = find_function(source, line_start);
+    Formatter formatter = {.source_end = line};
+    Lexer before = lexer_create(source + start, line_start - start);
+    write_tokens(&formatter, &before);
+    bool is_case = starts_case(&formatter, token, next);
+    if (is_case) {
+        formatter.openings[formatter.opening_count - 1].has_case = false;
+    }
+    *indent = token_indent(&formatter, token, next);
+    free(formatter.openings);
+    free(formatter.output.bytes);
+    return is_word_case(token) || token.kind == TOKEN_ELSE || token.kind == TOKEN_ELSEIF ||
+           token.kind == TOKEN_END;
 }

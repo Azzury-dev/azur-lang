@@ -56,6 +56,7 @@ const vscode = {
     registerDefinitionProvider: register("definition"),
     registerRenameProvider: register("rename"),
     registerDocumentFormattingEditProvider: register("formatting"),
+    registerOnTypeFormattingEditProvider: register("typing"),
   },
   workspace: {
     textDocuments: documents,
@@ -127,7 +128,16 @@ async function testFeatures() {
   change("function main()\nprint( 1 )\nend\n");
   const [format] = await providers.formatting.provideDocumentFormattingEdits(document, {});
   assert.match(format.values[1], /^ {2}print\(1\)$/m);
+  change("function f(s: Shape)\n  match s\n  end");
+  assert.deepEqual(await typeAt(2, 5), []);
+  change("function f(s: Shape)\n  match s\n  case");
+  assert.equal((await typeAt(2, 6))[0].values[1], "    ");
   assert.deepEqual(warnings, []);
+}
+
+function typeAt(line, character) {
+  return providers.typing.provideOnTypeFormattingEdits(
+    document, new Position(line, character), "e", { tabSize: 2, insertSpaces: true });
 }
 
 async function testRestart() {
@@ -176,6 +186,7 @@ function testDefaultSettings() {
   const settings = description.contributes.configurationDefaults["[azur]"];
   // Without comments nor strings: VS Code takes those of the user, if they are given one by one.
   assert.deepEqual(settings["editor.quickSuggestions"], { other: "on" });
+  assert.equal(settings["editor.formatOnType"], true); // For the cases of a match.
 }
 
 async function main() {

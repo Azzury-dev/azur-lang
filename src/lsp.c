@@ -39,6 +39,8 @@
 
 #define MAX_ERRORS 100 // For each file.
 
+#define MAX_TAB_SIZE 100 // Beyond, the editor is wrong.
+
 // Much more than any source file: a larger number is a mistake.
 #define MAX_MESSAGE (256u * 1024 * 1024)
 
@@ -289,7 +291,9 @@ static char *initialize(Server *server, const JsonValue *parameters, Text *outpu
                     "\"signatureHelpProvider\":{\"triggerCharacters\":[\"(\",\",\"]},"
                     "\"definitionProvider\":true,"
                     "\"renameProvider\":{\"prepareProvider\":true},"
-                    "\"documentFormattingProvider\":true},"
+                    "\"documentFormattingProvider\":true,"
+                    "\"documentOnTypeFormattingProvider\":{\"firstTriggerCharacter\":\"e\","
+                    "\"moreTriggerCharacter\":[\"d\",\"f\",\" \"]}},"
                     "\"serverInfo\":{\"name\":\"azur\",\"version\":\"" AZUR_VERSION "\"}}");
     return NULL;
 }
@@ -456,6 +460,51 @@ static char *format_document(Server *server, const JsonValue *parameters, Text *
     return NULL;
 }
 
+// The editor puts "case" and "end" too far to the right: only the program tells where a match
+// starts. steps is what must be before the line, written as the editor asks.
+static void write_indent(Text *output, const Document *document, size_t line_start, size_t steps,
+                         const JsonValue *options) {
+    size_t end = line_start;
+    while (document->text[end] == ' ' || document->text[end] == '\t') {
+        end++;
+    }
+    const JsonValue *spaces = json_get(options, "insertSpaces");
+    bool uses_tabs = spaces != NULL && spaces->number == 0;
+    int tab_size = json_int(json_get(options, "tabSize"));
+    int width = uses_tabs ? 1 : tab_size > 0 && tab_size <= MAX_TAB_SIZE ? tab_size : 2;
+    Text indent = {0};
+    text_add(&indent, "", 0);
+    for (size_t i = 0; i < steps * (size_t)width; i++) {
+        text_add(&indent, uses_tabs ? "\t" : " ", 1);
+    }
+    if (indent.length != end - line_start ||
+        memcmp(indent.bytes, document->text + line_start, indent.length) != 0) {
+        text_add_string(output, "{\"range\":");
+        write_range(output, document->text, line_start, end);
+        text_add_string(output, ",\"newText\":");
+        json_write(output, indent.bytes, indent.length);
+        text_add_string(output, "}");
+    }
+    free(indent.bytes);
+}
+
+static char *indent_typed_line(Server *server, const JsonValue *parameters, Text *output) {
+    size_t offset;
+    size_t steps;
+    const Document *document = find_place(server, parameters, &offset);
+    text_add_string(output, "[");
+    if (document != NULL) {
+        while (offset > 0 && document->text[offset - 1] != '\n') {
+            offset--;
+        }
+        if (format_line_indent(document->text, document->length, offset, &steps)) {
+            write_indent(output, document, offset, steps, json_get(parameters, "options"));
+        }
+    }
+    text_add_string(output, "]");
+    return NULL;
+}
+
 // --- Choice of the function ---
 
 typedef struct {
@@ -473,6 +522,7 @@ static const Request requests[] = {
     {"textDocument/prepareRename", prepare_rename},
     {"textDocument/rename", rename_name},
     {"textDocument/formatting", format_document},
+    {"textDocument/onTypeFormatting", indent_typed_line},
 };
 
 typedef struct {
