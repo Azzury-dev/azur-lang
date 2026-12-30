@@ -3,7 +3,7 @@
 Each line is a point the spec left unclear. Criteria: the simplest,
 close to Lua, compatible with a future Luau transpiler.
 
-Robin validated the choices of v0.1 and v0.2 on 24 December 2026.
+Azzury validated the choices of v0.1 and v0.2 on 24 December 2026.
 
 ## v0.1
 
@@ -218,24 +218,24 @@ So the priorities are the library and `x or value`, before the shortcuts.
 
 | Subject | Decision | Reason |
 | --- | --- | --- |
-| `==` between a `T?` and a `T` | Allowed, `nil` is different (Robin) | The first cause of errors of the AIs, and Lua accepts it. |
+| `==` between a `T?` and a `T` | Allowed, `nil` is different (Azzury) | The first cause of errors of the AIs, and Lua accepts it. |
 | `if x == 5 then` | Does not make `x` a `T` | Only a test of `nil` does: a single rule. Can be added later. |
-| Redefining what Azur provides | Allowed, for the file that does it only (Robin) | A function added to Azur later does not break the programs that already have it. |
+| Redefining what Azur provides | Allowed, for the file that does it only (Azzury) | A function added to Azur later does not break the programs that already have it. |
 | `print`, `error`, `int`... | Can be redefined too | The same rule for everything that Azur provides. |
 | Methods of the types of `std/` | Can be redefined too | They are also provided by Azur. |
 | Exporting a redefined method | Error E0188 | `s:trim()` has no room for the name of a module: another file would not know which one it calls. |
-| Variable with the name of a provided function | Allowed, it hides the function until the end of its block (Robin) | As in Lua. A function added to Azur later does not break the programs that have such a variable. |
+| Variable with the name of a provided function | Allowed, it hides the function until the end of its block (Azzury) | As in Lua. A function added to Azur later does not break the programs that have such a variable. |
 | `local string: string? = nil`, assigned, when an anonymous function of the same function calls `string(n)` | The test of `nil` may be ignored: E0109, rename the variable | `is_shared_name` only compares names, as for two variables with the same name. It can refuse a correct program, never accept a wrong one. |
-| Variable with the name of a function of the file | Still refused (Robin) | In a file, a name designates a variable or a function, never both. |
+| Variable with the name of a function of the file | Still refused (Azzury) | In a file, a name designates a variable or a function, never both. |
 
 ## v1.0-rc4
 
 | Subject | Decision | Reason |
 | --- | --- | --- |
-| `match`, `enum`, `const`, `repeat`, `until` | Reserved, error E0037 (Robin) | Adding them after v1 would break the programs that use them as names. |
-| `goto` | Not reserved (Robin) | Azur will never have it. |
+| `match`, `enum`, `const`, `repeat`, `until` | Reserved, error E0037 (Azzury) | Adding them after v1 would break the programs that use them as names. |
+| `goto` | Not reserved (Azzury) | Azur will never have it. |
 | Fields called `match`, `enum`, `const` | Allowed, not `repeat` nor `until` | The rule of the other keywords: refused only if Lua refuses them. |
-| `http.request`, `websocket.connect` | One table of options (Robin) | A new option is a new field, without `nil, nil` in the calls. |
+| `http.request`, `websocket.connect` | One table of options (Azzury) | A new option is a new field, without `nil, nil` in the calls. |
 | `http.get`, `http.post` | Keep `headers` as last parameter | They are short forms. The rest is for `http.request`. |
 | `Socket.receive(timeout)`, `Socket.close(code)`, `Bot.command` | Not changed | At most one optional parameter. A table can still be added at the end later, without breaking the calls. |
 | Keys `7` and `"7"` in `json.encode` | `error` | Writing the same key twice loses one of them without a word. |

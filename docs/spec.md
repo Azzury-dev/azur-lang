@@ -281,7 +281,7 @@ Each version must compile real programs before moving to the next.
 11. **v1.0-rc2**: `==` between a `T?` and a `T`, a file can redefine what Azur provides.
 12. **v1.0-rc3**: a variable or a parameter can have the name of a function provided by Azur.
 13. **v1.0-rc4**: words reserved for later, tables of options in `std/http` and `std/websocket`.
-14. **v1.0**: published on 28 December 2026, after Robin's trial with the real Discord.
+14. **v1.0**: published on 28 December 2026, after Azzury's trial with the real Discord.
 15. **v1.1**: Windows, published files for both systems, made by GitHub.
 16. **v1.2**: language server `azur lsp`, used by the VS Code extension.
 17. **Afterwards**: Luau transpiler for Roblox, then a compiler rewritten in Azur, able to compile itself.

@@ -1,19 +1,11 @@
 # Azur
 Compiled language, Lua-style syntax, .azr files.
-Compiler written in C (C17) with LLVM, Linux first.
+Compiler written in C (C17) with LLVM, for Linux and Windows.
 docs/spec.md is the reference. If the code and the spec disagree, say so.
+Everything in the repository is in English: code, comments, error messages, docs, tests,
+examples, commit messages.
 
-## Role
-Claude writes all the code. Robin reviews it and must be able to maintain and
-change it alone. When in doubt, choose the solution that is easiest to
-understand, not the cleverest one.
-
-## Language
-- Everything in the repository is in English: code, comments, error messages,
-  docs, tests, examples, commit messages.
-- Answer Robin in French, briefly and directly.
-
-## Readable code
+## Architecture
 - One file = one step. In src/:
   - main.c: command line, chains the steps.
   - linker.c, with linker_linux.c or linker_windows.c: runs the linker.
@@ -50,6 +42,13 @@ understand, not the cleverest one.
 - packages/discord/: the discord package. examples/discord_bot/: its bot.
 - editors/vscode/: the VS Code extension, a client of azur lsp. .github/workflows/: tests at each push.
 - examples/: programs to try. benchmarks/: comparison programs and their results.
+
+docs/architecture.md gives the path of a program through the compiler, and "how to add a
+keyword, an operator, a type". Keep it up to date.
+
+## Readable code
+- One person must be able to maintain and change all of it alone. When in doubt, choose the
+  solution that is easiest to understand, not the cleverest one.
 - Short functions (aim for 40 lines at most), one job each.
 - Explicit names.
 - Comments explain why, not what the line already says.
@@ -59,33 +58,20 @@ understand, not the cleverest one.
   libcurl, linked only into the programs that import them.
 - Every LLVM call stays in src/codegen.c.
 
-## Method
+## Changes
 - v1.0 is published. Nothing listed in docs/v1-freeze.md may break before a 2.0.
-- Work autonomously up to v1.0-rc1, without waiting for approval between steps:
-  v0.5 (English, functions as values, standard library, shorthands),
-  v0.6 (packages), v0.7 (network, coroutines), v0.8 (install, README, VS Code,
-  CI), v1.0-rc1 (discord package, AI test, full review). The detailed list is in
-  the roadmap of docs/spec.md. Windows, the Luau transpiler and the compiler in
-  Azur come after v1.
-- One commit per feature. make test and make asan green before each commit,
-  make valgrind before each tag.
-- No mention of Claude or Co-Authored-By in commits and pull requests. Robin is
-  the only author.
-- Before each tag: review by a subagent (bugs, leaks, overcomplicated code),
-  then fixes. Then a 10-line summary in docs/progress.md.
-- Push to https://github.com/Azzury-dev/azur-lang.git only, after each feature
-  if the tests are green, and push the tags too. Never force-push. No sudo.
-- Before each tag, run benchmarks/measure.py again. Report any slowdown above
-  5 %.
-- Never weaken or remove a test to make it pass.
+- A change updates the compiler, a test and the spec.
 - Unclear point: the simplest solution, close to Lua and compatible with a
   future Luau transpiler. Write it in docs/decisions.md with its reason.
-- Keep docs/progress.md up to date: a new session must be able to resume.
-- Stop only if a choice contradicts the spec, or if a bug resists three
-  approaches. If a system package is missing, note it and move on.
-- No leak in compiled programs, even with return or break in the middle of a
-  loop.
-- Compile with -Wall -Wextra -Werror. Zero leaks in our code under Valgrind.
-- A change updates the compiler, a test and the spec.
-- Keep docs/architecture.md up to date: the path of a program through the
-  compiler, and "how to add a keyword, an operator, a type".
+- One commit per feature. Keep docs/progress.md up to date.
+- Never force-push, never move a published tag.
+
+## Tests
+- Compile with -Wall -Wextra -Werror.
+- make test and make asan green before each commit, make valgrind before each tag.
+- Never weaken or remove a test to make it pass.
+- Zero leaks in our code under Valgrind. No leak in compiled programs, even with return or
+  break in the middle of a loop.
+- Before each tag: a review (bugs, leaks, overcomplicated code), then fixes, then a 10-line
+  summary in docs/progress.md. Run benchmarks/measure.py again, and report any slowdown
+  above 5 %. docs/releasing.md: how to publish.
