@@ -179,12 +179,12 @@ this file. `git log` gives the detail of what is done.
 
 ## In progress
 
-v1.3, on the branch `v1.3`. Not to be published without the agreement of Robin.
+v1.3, on the branch `v1.3`. Not to be published without the agreement of Azzury.
 
 1. Done: `std/os` and `os.exit(code)`, exit codes tested.
 2. Done: `"abc":upper()` without parentheses.
 3. Done: `type Rows = {{int}}`, another name for a type.
-4. `enum` and `match`: the syntax is proposed to Robin, nothing is written before the answer.
+4. `enum` and `match`: the syntax is approved by Azzury, in progress.
 5. To do: read a key without Enter, with the terminal always restored.
 
 ## To do
