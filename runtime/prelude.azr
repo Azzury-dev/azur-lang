@@ -223,6 +223,20 @@ export function {T}.filter(self: {T}, keep: (T) -> bool): {T}
   return kept
 end
 
+-- New array with the elements first to last. As in s:sub: a negative position counts from the end, last is
+-- -1 if missing, and what is outside of the array is left out.
+export function {T}.slice(self: {T}, first: int, last: int?): {T}
+  local start = first
+  if start < 0 then start += #self + 1 end
+  if start < 1 then start = 1 end
+  local finish = last or -1
+  if finish < 0 then finish += #self + 1 end
+  if finish > #self then finish = #self end
+  local kept: {T} = {}
+  for i = start, finish do kept[#kept + 1] = self[i] end
+  return kept
+end
+
 -- Sorts the array itself. before(a, b) says if a must come before b. Two equal elements
 -- keep their order.
 export function {T}.sort(self: {T}, before: (T, T) -> bool)

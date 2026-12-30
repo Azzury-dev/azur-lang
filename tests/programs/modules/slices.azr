@@ -1,0 +1,9 @@
+-- A method that v1.0 allowed: Azur provided no slice yet.
+export function {float}.slice(self: {float}, first: int): string
+  return `own slice from {first}`
+end
+
+export function own(): string
+  local numbers = { 0.5 }
+  return numbers:slice(7)
+end

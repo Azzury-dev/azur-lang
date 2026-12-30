@@ -1,0 +1,35 @@
+import "modules/slices" as slices
+
+type Player = { name: string }
+
+function show(numbers: {int}): string
+  local texts: {string} = {}
+  for i, n in ipairs(numbers) do texts[i] = string(n) end
+  return `[{texts:join(" ")}]`
+end
+
+function main()
+  local n = { 10, 20, 30, 40 }
+  print(show(n:slice(2, 3)) .. show(n:slice(1)) .. show(n:slice(3)) .. show(n:slice(4, 4)))
+  -- From the end, as s:sub.
+  print(show(n:slice(-2)) .. show(n:slice(2, -2)) .. show(n:slice(-3, -3)) .. show(n:slice(1, -1)))
+  -- Outside of the array, or nothing between.
+  print(show(n:slice(0)) .. show(n:slice(-9, 9)) .. show(n:slice(3, 2)) .. show(n:slice(5)) .. show(n:slice(1, 0)))
+  local least = -9223372036854775807 - 1
+  print(show(n:slice(least, 9223372036854775807)) .. show(n:slice(9223372036854775807, least)))
+  local empty: {int} = {}
+  print(show(empty:slice(1)) .. show(empty:slice(-1, 5)))
+  -- A new array, with the same tables inside.
+  local part = n:slice(1, 2)
+  part[1] = 99
+  print(`{n[1]} {part[1]}`)
+  local players: {Player} = { { name = "a" .. "1" }, { name = "b" .. "2" }, { name = "c" .. "3" } }
+  local last = players:slice(-1)
+  last[1].name ..= "!"
+  print(`{#last} {players[3].name}`)
+  print(({ "x", "y", "z" }):slice(2):join(","))
+  -- A program of v1.0 with its own exported method keeps it, in all its files.
+  local floats = { 1.5, 2.5 }
+  print(floats:slice(2))
+  print(slices.own())
+end

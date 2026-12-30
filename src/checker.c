@@ -2552,6 +2552,12 @@ static void check_function_name(Checker *checker, const Function *function) {
     }
 }
 
+// The methods that Azur provides since v1.0. A program of v1.0 could already have its own, exported:
+// it must still compile, and its other files must still call it.
+static bool is_new_method(Token name) {
+    return name.length == strlen("slice") && memcmp(name.start, "slice", name.length) == 0;
+}
+
 // Another file, visible from here, already gives this method to this type. A program can
 // redefine what Azur provides, but only for its own file: so without export.
 static void check_method_elsewhere(Checker *checker, const Function *method) {
@@ -2559,7 +2565,8 @@ static void check_method_elsewhere(Checker *checker, const Function *method) {
     if (other == NULL && !method->module->is_library) {
         other = find_generic_method(checker, method->receiver, method->name);
     }
-    if (other == NULL || (other->module->is_library && !method->is_exported)) {
+    bool is_allowed = !method->is_exported || is_new_method(method->name);
+    if (other == NULL || (other->module->is_library && is_allowed)) {
         return;
     }
     diagnostic_report_source(error_at(checker, method->name),

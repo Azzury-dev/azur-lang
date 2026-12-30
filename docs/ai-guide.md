@@ -207,6 +207,7 @@ the end of its block. But a variable cannot have the name of a function of the s
 | `t:find(v)`, `t:contains(v)` | Position (`int?`), `bool` |
 | `t:insert(i, v)`, `t:remove(i)`, `t:remove()` | `remove` gives the removed element, the last one by default |
 | `t:filter(function(p) return p.hp > 0 end)` | New array |
+| `t:slice(2, 4)`, `t:slice(2)`, `t:slice(-3)` | New array, with the positions of `s:sub`: here the elements 2 to 4, all from 2, the last 3 |
 | `d:keys()` | `{K}`, to sort the keys: `local names = d:keys()` then `names:sort()` |
 | `"a,b":split(",")` | A method can directly follow a text. A number needs parentheses: `(-3):abs()` |
 | `char(65)` | `"A"`, the opposite of `s:byte(1)` |

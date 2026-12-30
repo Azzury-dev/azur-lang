@@ -307,4 +307,6 @@ So the priorities are the library and `x or value`, before the shortcuts.
 | Indentation of `case` and `end` in VS Code | Given by `azur lsp` while typing | The rules of VS Code only know the line above: they cannot go back two steps at the `end` of a `match`. |
 | Ctrl-C during `read_key` | Stops the program, as usual | A program that forgets this case could no longer be stopped. |
 | Error output | `os.print_error(text)`, a `string` only | In `std/os`, so no name is taken from the existing programs. `` `{x}` `` already writes the other types. |
+| `t:slice(i, j)` | The positions of `s:sub` | One rule to remember for both. The name was already chosen in `docs/v1-freeze.md`. |
+| A program that already exports a method `slice` | Allowed, it keeps its own | E0188 would have refused a program of v1.0. |
 | `(3):max(7)`, `({ 1, 2 }):sort()` | Still with parentheses | `{ 1, 2 }:sort()` would only change a table that nobody keeps, and numbers are read more easily. |

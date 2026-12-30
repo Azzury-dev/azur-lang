@@ -5,6 +5,7 @@ What changes for someone who writes programs in Azur. `docs/progress.md` has the
 ## 1.4.0, not published yet
 
 - `import "std/os" as os`, then `os.print_error(text)` writes on the error output.
+- `t:slice(2, 4)` gives a part of an array, with the positions of `s:sub`.
 
 ## 1.3.0, not published yet
 

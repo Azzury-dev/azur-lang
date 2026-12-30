@@ -79,7 +79,7 @@ breaking anything. The order comes from the third round of
 1. **`==` between two `T?`**, equal if both are `nil`. Between a `T?` and a `T`, it is done in
    `v1.0-rc2`.
 2. **`t:add(v)`**, in place of `t[#t + 1] = v`, asked by three AIs out of four. 74 lines in the 8 programs.
-3. **`t:map(f)`, `t:slice(i, j)`, `t:copy()`, `d:copy()`**. `filter` exists, not these.
+3. **`t:map(f)`, `t:slice(i, j)`, `t:copy()`, `d:copy()`**. `filter` exists, not these. `t:slice` is done in v1.4.
 4. **`local x = if a then b else c`**, as in Luau. No choice expression today.
 5. **`json.encode(player)`**: a struct or a typed array in an `any`, and back with a check.
 6. **Variants**: a value that is one of several kinds, each with its fields. Today, a
